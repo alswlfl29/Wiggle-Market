@@ -39,7 +39,7 @@ Node 24.14.1에서 설치 가능하도록 `js-beautify>nopt`만 9.0.0으로 제�
 
 ## 2. 프로젝트 구성
 
-`wiggle-market` 저장소에 backend/ · frontend/ · docs/ · .github/를 함께 둡니다. 로컬 폴더명은 식별 이름과 별개입니다. Java 패키지는 `com.ssafy.market`, 시작 클래스는 `com.ssafy.market.MarketApplication`이며 운영·테스트 경로는 backend/src/main/java/com/ssafy/market/ · backend/src/test/java/com/ssafy/market/입니다.
+서비스 이름은 **꼬물장터**, 프로젝트 식별 이름은 `wiggle-market`입니다. 저장소에 backend/ · frontend/ · docs/ · .github/를 함께 둡니다. 로컬 폴더명은 식별 이름과 별개입니다. Java 패키지는 `com.ssafy.market`, 시작 클래스는 `com.ssafy.market.MarketApplication`이며 운영·테스트 경로는 backend/src/main/java/com/ssafy/market/ · backend/src/test/java/com/ssafy/market/입니다.
 
 ## 3. 백엔드 구조
 
