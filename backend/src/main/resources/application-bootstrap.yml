@@ -1,0 +1,6 @@
+# DB 연결이 필요 없는 프로젝트 골격 실행용 프로필.
+# 실제 DB 기능은 db 프로필에서 검증한다.
+spring:
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration

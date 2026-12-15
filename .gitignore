@@ -1,0 +1,14 @@
+.DS_Store
+.env
+.env.*
+!.env.example
+node_modules/
+dist/
+.gradle/
+build/
+*.log
+
+# Maven and browser test output
+target/
+playwright-report/
+test-results/
