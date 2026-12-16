@@ -1,4 +1,6 @@
-# 육아용품 판매 서비스
+# 꼬물장터
+
+![꼬물장터 서비스 로고](docs/assets/thumbnail.png)
 
 프로젝트 식별 이름은 `wiggle-market`입니다. 백엔드·프론트 골격의 실행·빌드와 `wiggle_market` DB 연결을 검증했습니다. 업무 테이블·서비스 기능·CI는 아직 구성하지 않았습니다. 실행 방법은 [setup.md](docs/setup.md)를 참고합니다.
 
