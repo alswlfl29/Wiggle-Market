@@ -1,6 +1,6 @@
 # 아키텍처와 공통 규약
 
-확정 버전으로 골격의 설치·실행·빌드를 검증했습니다. 로컬 MySQL 서버·MyBatis 읽기 연결은 확인했으며 업무 테이블·외부 API 연동은 미검증입니다. 변경 결정은 [decisions.md](decisions.md), 실행·검증 결과는 [setup.md](setup.md), 검증 원칙은 [testing.md](testing.md)를 따릅니다.
+확정 버전으로 골격의 설치·실행·빌드를 검증했습니다. 로컬 MySQL 서버·MyBatis 읽기 연결은 확인했으며 업무 테이블·외부 API 연동은 미검증입니다. 변경 결정은 [decisions.md](decisions.md), 실행·검증 명령과 결과·검증 원칙은 [setup.md](setup.md)의 관련 절을 따릅니다.
 
 ## 1. 기술 스택
 
@@ -74,7 +74,7 @@ Node 24.14.1에서 설치 가능하도록 `js-beautify>nopt`만 9.0.0으로 제�
 
 ## 6. 검증 도구
 
-백엔드는 JUnit Jupiter·Mockito(단위), MockMvc(API), MyBatis 테스트 지원·로컬 MySQL(DB), @SpringBootTest(통합)를 사용합니다. 프론트는 Vitest·Vue Test Utils·jsdom, 사용자 흐름은 Playwright를 사용하며 vue-tsc를 빌드와 별도로 실행합니다. 검사 선택·CI·리뷰는 [testing.md](testing.md)를 따릅니다.
+백엔드는 JUnit Jupiter·Mockito(단위), MockMvc(API), MyBatis 테스트 지원·로컬 MySQL(DB), @SpringBootTest(통합)를 사용합니다. 프론트는 Vitest·Vue Test Utils·jsdom, 사용자 흐름은 Playwright를 사용하며 vue-tsc를 빌드와 별도로 실행합니다. 검사 선택·CI·리뷰는 [setup.md의 검증·CI·리뷰](setup.md#검증ci리뷰)를 따릅니다.
 
 ## 7. 코드 스타일
 
