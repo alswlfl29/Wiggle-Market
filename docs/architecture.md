@@ -66,8 +66,8 @@ Node 24.14.1에서 설치 가능하도록 `js-beautify>nopt`만 9.0.0으로 제�
 
 ## 5. 서비스·데이터 정책
 
-- 응답·오류·JSON 필드·인증·재시도는 API 계약을 따릅니다. 확인된 [공통 HTTP·전송 스키마](API/common-http.md)와 [API 누락·충돌 대조](API/contract-review.md)를 함께 확인하며, 미정 항목은 구현 전에 확정합니다. JWT를 사용하며 권한·입력은 서버가 최종 검증하고 프론트는 사용성을 보완합니다.
-- **쪽지:** HTTP+SSE 방향과 API의 HTTP 폴링 계약이 충돌하여 전환 보류 중입니다. 구현 전 확인하며 SSE 인증·재연결은 미확정입니다.
+응답·오류·JSON 필드·인증·재시도는 API 계약을 따릅니다. 확인된 공통 HTTP·전송 스키마와 API 누락·충돌 대조를 함께 확인하며, 미정 항목은 구현 전에 확정합니다. JWT를 사용하며 권한·입력은 서버가 최종 검증하고 프론트는 사용성을 보완합니다.
+쪽지: HTTP + SSE 전환이 확정되었습니다(decisions.md, sse-contract.md). 기존 MSG-01~06 HTTP 계약과 E01 목록 조회는 유지하고, E02 대화방 실시간 수신에 GET /api/v1/conversations/{conversation_id}/stream(fetch 스트리밍 Authorization: Bearer 인증)과 재연결 시 MSG-04(after_sequence) 누락 복구를 적용합니다.
 - **DB:** 로컬 MySQL을 사용하며 별도 테스트 DB는 사용하지 않습니다. DB 자동 검증은 기본적으로 읽기 전용으로 수행하고 데이터 변경·초기화가 필요한 검증은 대상과 영향을 먼저 확인합니다. Flyway·Liquibase·Testcontainers는 기본 구성에서 사용하지 않습니다.
 - docs/db/schema.sql에 현재 스키마, docs/db/changes/에 번호순 변경 SQL을 수동 관리합니다. 신규 DB는 최신 스키마만, 기존 DB는 후속 변경만 적용합니다. 적용 SQL은 수정하지 않고 후속 파일로 보완하며 원본 DDL을 추측하지 않습니다.
 - 컬럼·제약·인덱스 변경은 이유·영향을 먼저 확인받고 스키마·명세·코드·테스트를 함께 갱신합니다. 적용 번호·일시·결과는 시크릿 없는 로컬 기록으로 관리하고 Git에 올리지 않습니다.

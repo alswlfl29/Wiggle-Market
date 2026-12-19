@@ -14,6 +14,8 @@
 
 - **ORDER-10 · ORDER-01 · 요구사항정의서 §6 · 기능명세서 F-19~21** → 선확보(`ORDER-10`: `POST /api/v1/order-reservations`, 양의 정수 문자열 `id`, `400 INVALID_INPUT` 통일, `409 PRODUCT_RESTRICTED` 추가), 주문 연결 오류(`ORDER-01`: 비소유/미존재 `404 RESOURCE_NOT_FOUND`, 만료 `409 RESERVATION_EXPIRED`, 사용·해제됨 `409 RESERVATION_NOT_AVAILABLE`, 불일치 `409 RESERVATION_MISMATCH`, 금액 불일치 `422 PAYMENT_AMOUNT_MISMATCH` 유지), 이탈 시 즉시 자동 해제 정책 및 해제 API(`ORDER-11`: `DELETE /api/v1/order-reservations/{reservation_id}`) 확정. 상세는 [reservation-contract.md](API/주문∙결제/reservation-contract.md) 참조. → **2026-12-19 · 사용자 승인 (`#77`)**
 
-SSE 전환은 검토·보류 상태이며 이번 DB 개정에서 확정하지 않았다.
+## 쪽지 HTTP + SSE 전환 · 2026-12-19
+
+- **기능명세서 F-11 · architecture.md §5 · MSG-04~06 · Figma WF05/E02** → 쪽지 전달 방식을 HTTP 주기 조회에서 **HTTP + SSE**로 전환 확정. 기존 `MSG-01~06` HTTP 계약과 `E01` 목록 HTTP 조회는 유지하고, `E02` 대화방 단위 SSE 구독(`MSG-07`: `GET /api/v1/conversations/{conversation_id}/stream`, `fetch` 스트리밍으로 `Authorization: Bearer` 헤더 직접 전송) 및 재연결 시 `MSG-04(after_sequence)` 누락 복구·`E02CONNECT`/`E02RECONNECT`/`E02RECOVER` 상태 매핑을 확정. 상세는 [sse-contract.md](API/쪽지/sse-contract.md) 참조. → **2026-12-19 · 사용자 승인 (`#78`)**
 
 확정 시 **대상 명세·절/API ID → 변경 내용 → 확정일·사용자 결정 근거**만 짧게 남깁니다. 제안·보류·작업 경과는 변경 결정으로 기록하지 않습니다.
