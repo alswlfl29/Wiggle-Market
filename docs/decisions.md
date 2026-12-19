@@ -10,6 +10,10 @@
 - `birth_date_enc`와 `reports.trade_post_id`의 NULL 허용은 컬럼표대로 유지한다. 생년월일은 입력 시 검증하고, 현재 신규 신고 접수는 서버가 거래글을 필수로 연결한다. 실제 DB 삭제·이관은 이번 요청 범위가 아니다.
 - **공통 HTTP 인증 · AUTH** → `member_tokens` 제거에 따라 서버 측 `jti` 폐기·`TOKEN_REVOKED`를 제거하고 12시간 만료 기반 stateless JWT(로그아웃은 클라이언트 토큰 삭제)로 단순화한다. 상세는 [common-http.md](API/common-http.md) 참조. → **2026-12-19 · 사용자 승인 (`#74`)**
 
+## 선확보·주문 연결 · 2026-12-19
+
+- **ORDER-10 · ORDER-01 · 요구사항정의서 §6 · 기능명세서 F-19~21** → 선확보(`ORDER-10`: `POST /api/v1/order-reservations`, 양의 정수 문자열 `id`, `400 INVALID_INPUT` 통일, `409 PRODUCT_RESTRICTED` 추가), 주문 연결 오류(`ORDER-01`: 비소유/미존재 `404 RESOURCE_NOT_FOUND`, 만료 `409 RESERVATION_EXPIRED`, 사용·해제됨 `409 RESERVATION_NOT_AVAILABLE`, 불일치 `409 RESERVATION_MISMATCH`, 금액 불일치 `422 PAYMENT_AMOUNT_MISMATCH` 유지), 이탈 시 즉시 자동 해제 정책 및 해제 API(`ORDER-11`: `DELETE /api/v1/order-reservations/{reservation_id}`) 확정. 상세는 [reservation-contract.md](API/주문∙결제/reservation-contract.md) 참조. → **2026-12-19 · 사용자 승인 (`#77`)**
+
 SSE 전환은 검토·보류 상태이며 이번 DB 개정에서 확정하지 않았다.
 
 확정 시 **대상 명세·절/API ID → 변경 내용 → 확정일·사용자 결정 근거**만 짧게 남깁니다. 제안·보류·작업 경과는 변경 결정으로 기록하지 않습니다.
