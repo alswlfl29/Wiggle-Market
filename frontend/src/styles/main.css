@@ -1,2 +1,36 @@
 @import 'tailwindcss';
 @import './tokens.css';
+
+@theme {
+  --color-brand-primary: var(--wm-color-brand-primary);
+  --color-brand-secondary: var(--wm-color-brand-secondary);
+  --color-brand-accent: var(--wm-color-brand-accent);
+  --color-brand-surface: var(--wm-color-brand-surface);
+  --color-action: var(--wm-color-action);
+  --color-positive: var(--wm-color-positive);
+  --color-info: var(--wm-color-info);
+  --color-error: var(--wm-color-error);
+  --color-delay: var(--wm-color-delay);
+  --color-ink: var(--wm-color-ink);
+  --color-sub: var(--wm-color-sub);
+  --color-muted: var(--wm-color-muted);
+  --color-line: var(--wm-color-line);
+  --color-soft: var(--wm-color-soft);
+  --color-gray: var(--wm-color-gray);
+
+  --font-sans: var(--wm-font-sans);
+
+  --radius-sm: var(--wm-radius-sm);
+  --radius-md: var(--wm-radius-md);
+  --radius-card: var(--wm-radius-card);
+}
+
+body {
+  margin: 0;
+  font-family: var(--wm-font-sans);
+  font-size: var(--wm-text-body-size);
+  line-height: var(--wm-text-body-line);
+  color: var(--wm-color-ink);
+  background-color: var(--wm-color-white);
+  -webkit-font-smoothing: antialiased;
+}
