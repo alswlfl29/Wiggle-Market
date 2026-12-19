@@ -1,0 +1,83 @@
+name: Notify issue dependents
+
+on:
+  issues:
+    types: [closed]
+
+permissions: {}
+
+jobs:
+  notify:
+    if: github.event.issue.state_reason == 'completed'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    concurrency:
+      group: issue-dependents-${{ github.event.issue.number }}
+      cancel-in-progress: false
+    steps:
+      - name: Mention downstream assignees
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const issue = context.payload.issue;
+            const completed = (item) => item.state === 'closed' && item.state_reason === 'completed';
+            if (context.eventName !== 'issues' || context.payload.action !== 'closed' ||
+                !issue || issue.pull_request || !completed(issue)) return;
+
+            const { owner, repo } = context.repo;
+            const params = { owner, repo };
+            const repositoryUrl = `${context.serverUrl}/${owner}/${repo}`;
+            const { data: source } = await github.rest.issues.get({ ...params, issue_number: issue.number });
+            // Ignore stale deliveries after reopening or a later completion cycle.
+            if (!completed(source) || source.closed_at !== issue.closed_at) return;
+
+            const dependents = await github.paginate(
+              'GET /repos/{owner}/{repo}/issues/{issue_number}/dependencies/blocking',
+              { ...params, issue_number: source.number, per_page: 100 },
+            );
+            const marker = `<!-- dependency-notification:${owner}/${repo}:${source.id}:${source.closed_at} -->`;
+            let failures = 0;
+
+            for (const dependent of dependents) {
+              if (dependent.repository_url.toLowerCase() !== source.repository_url.toLowerCase()) continue;
+              try {
+                const targetParams = { ...params, issue_number: dependent.number };
+                const { data: target } = await github.rest.issues.get(targetParams);
+                if (target.state !== 'open' || target.pull_request || !target.assignees?.length) continue;
+
+                const prerequisites = await github.paginate(
+                  'GET /repos/{owner}/{repo}/issues/{issue_number}/dependencies/blocked_by',
+                  { ...targetParams, per_page: 100 },
+                );
+                // The relationship or source state may have changed since the event.
+                if (!prerequisites.some((item) => item.id === source.id && completed(item))) continue;
+
+                const comments = await github.paginate(
+                  github.rest.issues.listComments, { ...targetParams, per_page: 100 },
+                );
+                if (comments.some((comment) => comment.user?.login === 'github-actions[bot]' &&
+                    comment.body?.includes(marker))) continue;
+
+                const mentions = [...new Set(target.assignees.map((user) => `@${user.login}`))].join(' ');
+                const remaining = prerequisites.filter((item) => !completed(item));
+                const status = remaining.length
+                  ? `아직 완료되지 않은 선행 이슈: ${remaining.map((item) =>
+                      `#${item.number}${item.state === 'closed' ? ' (완료 아님 종료)' : ''}`).join(', ')}.\n` +
+                    '남은 선행 조건이 완료되면 착수할 수 있습니다.'
+                  : '현재 연결된 선행 이슈가 모두 완료되었습니다.';
+                await github.rest.issues.createComment({
+                  ...targetParams,
+                  body: `${mentions}\n\n선행 이슈 #${source.number}가 **완료**되었습니다.\n\n${status}\n\n` +
+                    '착수 전 필요한 PR의 main 병합 여부와 이슈 본문의 추가 조건을 확인해주세요.\n\n' +
+                    `[완료 이슈](${repositoryUrl}/issues/${source.number}) · ` +
+                    `[알림 실행 기록](${repositoryUrl}/actions/runs/${context.runId})\n\n${marker}`,
+                });
+                core.info(`Notified #${target.number}`);
+              } catch (error) {
+                failures += 1;
+                core.error(`Notification failed for #${dependent.number} (HTTP ${error.status ?? 'unknown'})`);
+              }
+            }
+            if (failures) core.setFailed(`${failures} downstream notification(s) failed; rerun this job.`);
