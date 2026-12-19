@@ -39,7 +39,7 @@ DB 없는 골격 실행은 `SPRING_PROFILES_ACTIVE=bootstrap ./mvnw spring-boot:
 
 ## 검증·CI·리뷰
 
-검증 도구는 [architecture.md](architecture.md#6-검증-도구), 실행 명령은 위의 [실행·검증 명령](#실행검증-명령)을 참고합니다. 골격·로컬 MySQL 읽기 연결의 검증 기록은 아래에 있으며, 서비스·업무 테이블·외부 API 연동은 미검증입니다. CI는 미구성입니다.
+검증 도구는 [architecture.md](architecture.md#6-검증-도구), 실행 명령은 위의 [실행·검증 명령](#실행검증-명령)을 참고합니다. 골격·로컬 MySQL 읽기 연결의 검증 기록은 아래에 있으며, 서비스·업무 테이블·외부 API 연동은 미검증입니다. PR·기본 브랜치 자동 검사는 `.github/workflows/ci.yml`로 구성되어 있으며(DB·시크릿 없는 `bootstrap` 검증 범위), 필수 체크 설정은 저장소 관리자가 적용합니다.
 
 ### 검증 원칙
 
@@ -54,6 +54,18 @@ DB 없는 골격 실행은 `SPRING_PROFILES_ACTIVE=bootstrap ./mvnw spring-boot:
 로컬 설치·검증이 재현되면 같은 런타임·잠금 파일·명령으로 `.github/workflows/ci.yml`을 구성하고 PR·기본 브랜치 업로드 시 검증합니다. 빈 검사로 통과 처리하지 않으며 의도적인 실패가 감지되는지 확인한 뒤 필수 체크를 설정합니다.
 
 CI는 자동 검사, 사람 리뷰는 요구사항·설계·사용성 판단입니다. Codex는 일반 PR에 변경·검증·남은 사항을 남기고 검토 의견을 반영합니다. Draft는 사용자가 요청한 경우에만 사용합니다. 필수 체크 결과를 확인하고 사람이 리뷰·병합을 결정합니다. 병합에는 최소 1명의 승인이 필요하며, 예외 절차는 아직 정하지 않았습니다. 개발 중 검증과 개발 완료 후 전체 QA는 구분하며 CD는 현재 범위에서 제외합니다.
+
+### 선행 이슈 완료 알림
+
+`.github/workflows/notify-issue-dependents.yml`이 기본 브랜치에 병합되면 이후 `Completed`로 닫는 이슈에서 실행됩니다. 같은 저장소의 실제 `Blocking` 관계를 조회해 열린 후속 이슈의 현재 Assignees를 댓글로 멘션합니다. 본문의 `#번호` 언급이나 Sub-issues 소속만으로는 알리지 않습니다.
+
+- 남은 선행 이슈와 PR의 `main` 병합·추가 착수 조건 확인을 안내합니다. `Not planned`로 닫은 선행 이슈는 완료로 간주하지 않습니다.
+- 담당자 없는 후속 이슈와 이미 닫힌 후속 이슈는 건너뜁니다. 담당자 지정은 자동 변경하지 않습니다.
+- 완료 이슈 ID·완료 시각의 봇 댓글 표식으로 재실행 중복을 막습니다. 재오픈 후 새로 완료하면 다시 알립니다. 담당자를 나중에 바꾸어도 과거 알림을 자동 재발송하지 않습니다.
+- API 오류는 Actions 실패로 표시합니다. **Actions → Notify issue dependents → 실패한 실행 → Re-run failed jobs**로 재시도하면 이미 게시한 댓글은 건너뜁니다.
+- 별도 PAT·시크릿 없이 작업별 `GITHUB_TOKEN`의 `issues: write` 권한을 사용합니다. 실제 수신은 각 담당자의 GitHub 알림 설정을 따릅니다.
+
+로컬 대역 검증: 저장소 루트에서 `node --test .github/tests/notify-issue-dependents.test.cjs`. 실제 이슈를 닫거나 댓글을 보내지 않습니다. 운영 실발송은 병합 후 실제 선행 이슈 완료 시 Actions 실행 기록과 후속 이슈 댓글로 확인합니다.
 
 ## 검증 기록 — 2026-12-16
 
