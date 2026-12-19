@@ -81,7 +81,7 @@ after_sequence는 Seq, before_sequence는 양의 Seq이며 동시 지정 금지,
 
 출처: [내 업체 프로필 수정 PDF](인증회원/내%20업체%20프로필%20수정.pdf) p.2·4~5, [상세 원문](https://app.notion.com/p/68a599fcb5db8231a36901a602abe34e) 요청·처리·검증, 변환 전 API 원문 §3 SELLER-02. 회원 문자열 기준은 [기능명세서](../기능명세서.pdf) §1·F-02(p.1~3), [DB 설계](../데이터베이스%20설계도.pdf) 서두·§4.1 members(p.5)·§5.1이다. 연관 API는 [AUTH-04](인증회원/일반%20회원%20가입.pdf) p.4~5다.
 
-**확인:** `PATCH /api/v1/seller/profile`, SELLER, `200 SellerSelf`. seller_type을 제외한 변경 필드 하나 이상이며 주소 변경 시 `region_code: string 1~32`, `region_level: SIGUNGU/DONG`을 함께 보낸다. 오류는 `400 INVALID_INPUT`, `409 STATE_CONFLICT`, `422 REGION_MAPPING_FAILED`다.
+**확인:** `PATCH /api/v1/seller/profile`, SELLER, `200 SellerSelf`. DB ver6(`seller_profiles`)에서 `seller_type`·사업자·담당자·업체 확인 컬럼 10개가 제거되었으므로 유지되는 프로필 필드 중 변경 필드 하나 이상을 보내며, 주소 변경 시 `region_code: string 1~32`, `region_level: SIGUNGU/DONG`을 함께 보낸다. 오류는 `400 INVALID_INPUT`, `409 STATE_CONFLICT`, `422 REGION_MAPPING_FAILED`다.
 
 | 근거 | 지역 표현 |
 | --- | --- |

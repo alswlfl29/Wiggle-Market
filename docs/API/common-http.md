@@ -7,7 +7,7 @@
 ## HTTP와 입력
 
 - Base Path는 `/api/v1`, 배포 호스트는 미정이다. JSON 요청은 `Accept: application/json`과 본문이 있을 때 `Content-Type: application/json`을 사용한다. FILE-01은 `multipart/form-data`이며 boundary는 클라이언트가 구성한다.
-- 인증 필요 API는 `Authorization: Bearer {access_token}`을 사용한다. JWT 12시간·jti 폐기이며 회원 세션 쿠키·refresh token·자동 갱신은 없다. OAuth 왕복용 임시 state와 회원 인증을 구분한다.
+- 인증 필요 API는 `Authorization: Bearer {access_token}`을 사용한다. JWT 12시간 만료 기반(stateless)이며, DB ver6(`member_tokens` 제거) 사용자 결정에 따라 서버 측 `jti` 폐기와 `TOKEN_REVOKED`는 사용하지 않고 로그아웃은 클라이언트 토큰 삭제로 처리한다. 회원 세션 쿠키·refresh token·자동 갱신은 없으며 OAuth 왕복용 임시 state와 회원 인증을 구분한다.
 - 역할은 `MEMBER / SELLER / ADMIN` 중 하나다. ADMIN이 다른 역할 API에 자동 접근하지 않는다. 미인증 401, 역할 불일치 403, 비공개 개별 자원의 비소유·비참여는 404이며 목록에도 소유권 필터를 적용한다.
 - 필수 문자열은 trim 후 공백만인 값을 거부하며 길이는 Unicode 코드 포인트 기준이다. 선택 공백은 null, 전화는 공백·하이픈 제거 후 숫자 9~11자리다.
 - 명세에 없는 쓰기 키와 작성자·구매자·판매자 ID, 관리자 역할, 암호문·내부 작업키의 직접 입력을 거부한다. PATCH는 보낸 키만 변경하고 nullable 필드에만 null을 허용한다. PUT은 명시한 집계 입력 전체를 교체한다.
@@ -58,9 +58,9 @@ Page<T> = { items: T[], page: number, size: number, has_next: boolean }
 | 200 | 조회·수정·명확한 업무 결과·기존 멱등 결과. 결제 성공 자체를 뜻하지 않음 |
 | 201 | 신규 자원 생성·Location은 상세 경로. 신규 0원 주문도 포함 |
 | 202 | 승인·취소·결과 확인 미해결, 현재 OrderResult 반환. 성공 확정 아님 |
-| 204 | 로그아웃·논리 삭제 완료, 본문 없음 |
+| 204 | 논리 삭제 완료 등 본문 없는 정상 처리 (로그아웃은 클라이언트 토큰 삭제) |
 | 400 | `INVALID_INPUT`, `UNKNOWN_FIELD`, `INVALID_CURSOR`, `OAUTH_STATE_INVALID` |
-| 401 | `UNAUTHENTICATED`, `TOKEN_EXPIRED`, `TOKEN_REVOKED`, `SIGNUP_TICKET_EXPIRED` |
+| 401 | `UNAUTHENTICATED`, `TOKEN_EXPIRED`, `SIGNUP_TICKET_EXPIRED` |
 | 403 | `FORBIDDEN`, `OWN_POST`, `FILE_ACCESS_DENIED` |
 | 404 | `RESOURCE_NOT_FOUND`, `ORDER_REQUEST_NOT_FOUND` |
 | 409 | `VERSION_CONFLICT`, `IDEMPOTENCY_CONFLICT`, `STATE_CONFLICT`, `DUPLICATE_ACCOUNT`, `DUPLICATE_REPORT`, `ANSWER_EXISTS`, `QUESTION_ALREADY_ANSWERED` |
