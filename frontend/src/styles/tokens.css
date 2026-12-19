@@ -1,4 +1,102 @@
-/* 브랜드 토큰은 승인된 디자인을 확인한 뒤 정의합니다. */
+/* 꼬물장터 (Wiggle Market) · Siltstone / Wanted 기반 디자인 토큰 */
 :root {
-  font-family: system-ui, sans-serif;
+  /* Brand (탐색·등록) */
+  --wm-color-brand-primary: #ffb16e;
+  --wm-color-brand-secondary: #cca25a;
+  --wm-color-brand-accent: #cbbd93;
+  --wm-color-brand-surface: #fff5b8;
+  --wm-color-brand-on-primary: #222222;
+
+  /* Action (Shared Blue · 구매·결제·취소 CTA) */
+  --wm-color-action: #0028ac;
+  --wm-color-action-hover: #00208a;
+  --wm-color-action-surface: #eef2ff;
+  --wm-color-action-on: #ffffff;
+
+  /* State */
+  --wm-color-positive: #00c400;
+  --wm-color-info: #067dfd;
+  --wm-color-error: #ef2b2a;
+  --wm-color-error-hover: #cc1f1e;
+  --wm-color-error-surface: #fff1f1;
+  --wm-color-delay: #f9560e;
+
+  /* Neutral */
+  --wm-color-ink: #222222;
+  --wm-color-ink-hover: #3a3a3a;
+  --wm-color-sub: #616161;
+  --wm-color-muted: #9e9e9e;
+  --wm-color-line: #eeeeee;
+  --wm-color-white: #ffffff;
+  --wm-color-soft: #fafafa;
+  --wm-color-gray: #f5f5f5;
+
+  /* Navigation (하단 탭 활성) */
+  --wm-color-nav-active-icon: #da4000;
+  --wm-color-nav-active-label: #b43200;
+  --wm-color-nav-active-bg: #fff5b8;
+
+  /* Focus */
+  --wm-color-focus-ring: #067dfd;
+  --wm-focus-width: 2px;
+  --wm-focus-offset: 2px;
+
+  /* Typography (Pretendard) */
+  --wm-font-sans:
+    'Pretendard Variable', 'Pretendard', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo',
+    'Noto Sans KR', system-ui, sans-serif;
+
+  --wm-text-display-size: 1.75rem; /* 28px */
+  --wm-text-display-line: 2.25rem; /* 36px */
+  --wm-text-h1-size: 1.5rem; /* 24px */
+  --wm-text-h1-line: 2rem; /* 32px */
+  --wm-text-h2-size: 1.25rem; /* 20px */
+  --wm-text-h2-line: 1.75rem; /* 28px */
+  --wm-text-title-size: 1.125rem; /* 18px */
+  --wm-text-title-line: 1.625rem; /* 26px */
+  --wm-text-body-size: 1rem; /* 16px */
+  --wm-text-body-line: 1.5rem; /* 24px */
+  --wm-text-label-size: 0.875rem; /* 14px */
+  --wm-text-label-line: 1.25rem; /* 20px */
+  --wm-text-caption-size: 0.75rem; /* 12px */
+  --wm-text-caption-line: 1.125rem; /* 18px */
+
+  /* Spacing & Layout */
+  --wm-space-1: 4px;
+  --wm-space-2: 8px;
+  --wm-space-3: 12px;
+  --wm-space-4: 16px;
+  --wm-space-5: 20px;
+  --wm-space-6: 24px;
+  --wm-space-8: 32px;
+
+  --wm-viewport-mobile: 390px;
+  --wm-gutter: 20px;
+  --wm-card-padding: 16px;
+
+  /* Radius */
+  --wm-radius-sm: 8px;
+  --wm-radius-md: 10px;
+  --wm-radius-card: 12px;
+  --wm-radius-full: 9999px;
+
+  /* Control & Touch Targets */
+  --wm-touch-min: 44px;
+  --wm-control-height-sm: 44px;
+  --wm-control-height: 48px;
+  --wm-control-height-lg: 52px;
+  --wm-icon-size: 24px;
+
+  /* Motion */
+  --wm-transition-fast: 150ms ease;
+
+  font-family: var(--wm-font-sans);
+  color: var(--wm-color-ink);
+  background-color: var(--wm-color-white);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --wm-transition-fast: 0ms linear;
+  }
 }
