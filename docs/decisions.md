@@ -8,6 +8,11 @@
 - 사용자 확정: ver5의 수정된 컬럼표를 기준으로 불필요한 구조·기능을 제거하되 `order_reservations`는 11개 속성과 선확보→주문 전환을 유지한다. 총 26개 테이블·269개 컬럼.
 - 제거: `member_tokens`·`seller_review_logs`·`report_processing_logs`, 업체 유형·사업자·별도 담당자·업체 확인 컬럼 10개, 판매글 신고·신고 처리 관련 컬럼 5개와 해당 기능·종속 제약/인덱스. 업체 등록정보 조회와 개인 거래 신고 접수·조회는 유지한다.
 - `birth_date_enc`와 `reports.trade_post_id`의 NULL 허용은 컬럼표대로 유지한다. 생년월일은 입력 시 검증하고, 현재 신규 신고 접수는 서버가 거래글을 필수로 연결한다. 실제 DB 삭제·이관은 이번 요청 범위가 아니다.
+- **공통 HTTP 인증 · AUTH** → `member_tokens` 제거에 따라 서버 측 `jti` 폐기·`TOKEN_REVOKED`를 제거하고 12시간 만료 기반 stateless JWT(로그아웃은 클라이언트 토큰 삭제)로 단순화한다. 상세는 [common-http.md](API/common-http.md) 참조. → **2026-12-19 · 사용자 승인 (`#74`)**
+
+## 선확보·주문 연결 · 2026-12-19
+
+- **ORDER-10 · ORDER-01 · 요구사항정의서 §6 · 기능명세서 F-19~21** → 선확보(`ORDER-10`: `POST /api/v1/order-reservations`, 양의 정수 문자열 `id`, `400 INVALID_INPUT` 통일, `409 PRODUCT_RESTRICTED` 추가), 주문 연결 오류(`ORDER-01`: 비소유/미존재 `404 RESOURCE_NOT_FOUND`, 만료 `409 RESERVATION_EXPIRED`, 사용·해제됨 `409 RESERVATION_NOT_AVAILABLE`, 불일치 `409 RESERVATION_MISMATCH`, 금액 불일치 `422 PAYMENT_AMOUNT_MISMATCH` 유지), 이탈 시 즉시 자동 해제 정책 및 해제 API(`ORDER-11`: `DELETE /api/v1/order-reservations/{reservation_id}`) 확정. 상세는 [reservation-contract.md](API/주문∙결제/reservation-contract.md) 참조. → **2026-12-19 · 사용자 승인 (`#77`)**
 
 ## 쪽지 HTTP + SSE 전환 · 2026-12-19
 
