@@ -1,19 +1,20 @@
--- 꼬물마켓 schema.sql
+-- 꼬물장터 schema.sql · DB ver6
 -- MySQL 8.4 / InnoDB / utf8mb4 / UTC DATETIME(6)
--- Fresh, empty schema only. No database name, DROP, TRUNCATE, seed, or production migration.
--- Sources: DB ver5 column tables, ERD, constraint sections and server requirements.
--- Supplemental definitions: seller profile/review fields, JWT jti table, management logs,
--- report sale/status fields; these are marked in the Notion page, not claimed as literal transcription.
--- members.region stores the lowest selected region name (user decision); trade_posts keeps region_id.
--- Role, ownership, encrypted plaintext validation, category policies and state transitions are server checks.
--- This DDL does not grant API permissions or implement inventory transactions/recovery workers.
+-- Fresh, empty schema only. No database name, data deletion, seed, or production migration.
+-- Source: edited DB ver5 column tables + 2026-12-19 user decision; 26 tables / 269 columns.
+-- Retain order_reservations with 11 columns and one-time conversion to orders.
+-- Removed structures are not supplemented from the old ERD or server requirements.
+-- members.region is a string; trade_posts keeps region_id.
+-- New reports require trade_post_id in the server; nullable storage follows the edited column table.
+-- Role, ownership, encrypted plaintext, category policy and state transitions are server checks.
+-- This DDL does not implement API permissions, inventory transactions or recovery workers.
 SET NAMES utf8mb4 COLLATE utf8mb4_0900_ai_ci;
 SET time_zone = '+00:00';
 SET SESSION sql_mode = 'STRICT_TRANS_TABLES,NO_ZERO_DATE,NO_ZERO_IN_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION';
--- Pre-order holds: count HELD order_reservations plus HELD/SOLD orders.
--- CONSUMED holds are not counted again; transfer hold -> order atomically.
--- orders.expires_at must equal its reservation.expires_at (server cross-row check).
--- Unused HELD expires; CONSUMED is historical and order allocation becomes the single authority.
+-- Count HELD order_reservations plus HELD/SOLD orders; never count CONSUMED holds again.
+-- Convert hold to order atomically without extending the original 30-minute expiration.
+-- orders.expires_at equals its reservation.expires_at (server cross-row check).
+-- CONSUMED is historical; subsequent allocation belongs to the order.
 
 CREATE TABLE `regions` (
   `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
@@ -80,11 +81,8 @@ CREATE TABLE `member_roles` (
 
 CREATE TABLE `seller_profiles` (
   `member_id` BIGINT UNSIGNED NOT NULL,
-  `seller_type` VARCHAR(16) NOT NULL,
   `legal_name` VARCHAR(100) NOT NULL,
   `birth_date_enc` TEXT NULL,
-  `business_name` VARCHAR(100) NULL,
-  `business_number` CHAR(10) CHARACTER SET ascii COLLATE ascii_bin NULL,
   `postal_code` CHAR(5) NOT NULL,
   `road_address_enc` TEXT NOT NULL,
   `detail_address_enc` TEXT NULL,
@@ -92,67 +90,17 @@ CREATE TABLE `seller_profiles` (
   `store_url` VARCHAR(2048) NULL,
   `introduction` VARCHAR(50) NOT NULL,
   `customer_phone` VARCHAR(11) NOT NULL,
-  `contact_name` VARCHAR(100) NOT NULL,
-  `contact_phone` VARCHAR(11) NOT NULL,
-  `contact_email` VARCHAR(320) NOT NULL,
-  `review_status` VARCHAR(16) NOT NULL DEFAULT 'NEEDS_REVIEW',
-  `review_note` VARCHAR(2000) NULL,
-  `reviewed_by` BIGINT UNSIGNED NULL,
-  `reviewed_at` DATETIME(6) NULL,
   `created_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   `updated_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
   PRIMARY KEY (`member_id`),
-  KEY `ix_seller_profiles_1` (`review_status`, `created_at`, `member_id`),
   KEY `ix_seller_profiles_2` (`display_name`, `member_id`),
   CONSTRAINT `fk_seller_profiles_1` FOREIGN KEY (`member_id`) REFERENCES `members` (`id`),
-  CONSTRAINT `fk_seller_profiles_2` FOREIGN KEY (`reviewed_by`) REFERENCES `members` (`id`),
-  CONSTRAINT `ck_seller_profiles_1` CHECK (`seller_type` IN ('PERSONAL', 'BUSINESS')),
   CONSTRAINT `ck_seller_profiles_2` CHECK (CHAR_LENGTH(TRIM(`legal_name`)) BETWEEN 1 AND 100),
   CONSTRAINT `ck_seller_profiles_3` CHECK (CHAR_LENGTH(TRIM(`display_name`)) BETWEEN 2 AND 100),
   CONSTRAINT `ck_seller_profiles_4` CHECK (CHAR_LENGTH(TRIM(`introduction`)) BETWEEN 1 AND 50),
-  CONSTRAINT `ck_seller_profiles_5` CHECK (CHAR_LENGTH(TRIM(`contact_name`)) BETWEEN 1 AND 100),
-  CONSTRAINT `ck_seller_profiles_6` CHECK (`review_status` IN ('NEEDS_REVIEW', 'REVIEWED')),
-  CONSTRAINT `ck_seller_profiles_7` CHECK ((`seller_type`='PERSONAL' AND `birth_date_enc` IS NOT NULL AND `business_name` IS NULL AND `business_number` IS NULL) OR (`seller_type`='BUSINESS' AND `birth_date_enc` IS NULL AND `business_name` IS NOT NULL AND `business_number` IS NOT NULL)),
-  CONSTRAINT `ck_seller_profiles_8` CHECK (`business_number` IS NULL OR `business_number` REGEXP '^[0-9]{10}$'),
   CONSTRAINT `ck_seller_profiles_9` CHECK (`postal_code` REGEXP '^[0-9]{5}$'),
   CONSTRAINT `ck_seller_profiles_10` CHECK (`customer_phone` REGEXP '^[0-9]{9,11}$'),
-  CONSTRAINT `ck_seller_profiles_11` CHECK (`contact_phone` REGEXP '^[0-9]{9,11}$'),
-  CONSTRAINT `ck_seller_profiles_12` CHECK (`store_url` IS NULL OR `store_url` LIKE 'https://%'),
-  CONSTRAINT `ck_seller_profiles_13` CHECK ((`reviewed_by` IS NULL AND `reviewed_at` IS NULL) OR (`reviewed_by` IS NOT NULL AND `reviewed_at` IS NOT NULL))
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
-
-CREATE TABLE `seller_review_logs` (
-  `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-  `seller_id` BIGINT UNSIGNED NOT NULL,
-  `actor_id` BIGINT UNSIGNED NOT NULL,
-  `event_type` VARCHAR(24) NOT NULL,
-  `previous_status` VARCHAR(16) NOT NULL,
-  `new_status` VARCHAR(16) NOT NULL,
-  `note` VARCHAR(2000) NULL,
-  `created_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
-  `updated_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
-  PRIMARY KEY (`id`),
-  KEY `ix_seller_review_logs_1` (`seller_id`, `created_at`, `id`),
-  CONSTRAINT `fk_seller_review_logs_1` FOREIGN KEY (`seller_id`) REFERENCES `seller_profiles` (`member_id`),
-  CONSTRAINT `fk_seller_review_logs_2` FOREIGN KEY (`actor_id`) REFERENCES `members` (`id`),
-  CONSTRAINT `ck_seller_review_logs_1` CHECK (`previous_status` IN ('NEEDS_REVIEW', 'REVIEWED')),
-  CONSTRAINT `ck_seller_review_logs_2` CHECK (`new_status` IN ('NEEDS_REVIEW', 'REVIEWED')),
-  CONSTRAINT `ck_seller_review_logs_3` CHECK (`event_type` IN ('ADMIN_REVIEW', 'PROFILE_CHANGED'))
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
-
-CREATE TABLE `member_tokens` (
-  `jti` CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
-  `member_id` BIGINT UNSIGNED NOT NULL,
-  `issued_at` DATETIME(6) NOT NULL,
-  `expires_at` DATETIME(6) NOT NULL,
-  `revoked_at` DATETIME(6) NULL,
-  `created_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
-  `updated_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
-  PRIMARY KEY (`jti`),
-  KEY `ix_member_tokens_1` (`member_id`, `revoked_at`, `expires_at`),
-  CONSTRAINT `fk_member_tokens_1` FOREIGN KEY (`member_id`) REFERENCES `members` (`id`),
-  CONSTRAINT `ck_member_tokens_1` CHECK (`expires_at` > `issued_at`),
-  CONSTRAINT `ck_member_tokens_2` CHECK (`revoked_at` IS NULL OR `revoked_at` >= `issued_at`)
+  CONSTRAINT `ck_seller_profiles_12` CHECK (`store_url` IS NULL OR `store_url` LIKE 'https://%')
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE `category_product_fields` (
@@ -515,8 +463,8 @@ CREATE TABLE `order_reservations` (
 
 CREATE TABLE `orders` (
   `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-  `order_number` VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
   `reservation_id` BIGINT UNSIGNED NOT NULL,
+  `order_number` VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
   `sale_id` BIGINT UNSIGNED NOT NULL,
   `buyer_id` BIGINT UNSIGNED NOT NULL,
   `client_request_id` CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
@@ -645,52 +593,23 @@ CREATE TABLE `reports` (
   `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   `reporter_id` BIGINT UNSIGNED NOT NULL,
   `trade_post_id` BIGINT UNSIGNED NULL,
-  `sale_id` BIGINT UNSIGNED NULL,
   `conversation_id` BIGINT UNSIGNED NULL,
   `reported_member_id` BIGINT UNSIGNED NOT NULL,
   `reason_code` VARCHAR(32) NOT NULL,
   `body` TEXT NOT NULL,
-  `status` VARCHAR(16) NOT NULL DEFAULT 'RECEIVED',
-  `processing_note` VARCHAR(2000) NULL,
-  `processed_by` BIGINT UNSIGNED NULL,
-  `processed_at` DATETIME(6) NULL,
   `created_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   `updated_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_reports_1` (`reporter_id`, `trade_post_id`, `reported_member_id`),
-  UNIQUE KEY `uq_reports_2` (`reporter_id`, `sale_id`),
-  KEY `ix_reports_1` (`status`, `created_at`, `id`),
+  KEY `ix_reports_1` (`created_at`, `id`),
   KEY `ix_reports_2` (`reporter_id`, `created_at`, `id`),
   CONSTRAINT `fk_reports_1` FOREIGN KEY (`reporter_id`) REFERENCES `members` (`id`),
   CONSTRAINT `fk_reports_2` FOREIGN KEY (`reported_member_id`) REFERENCES `members` (`id`),
   CONSTRAINT `fk_reports_3` FOREIGN KEY (`trade_post_id`) REFERENCES `trade_posts` (`id`),
-  CONSTRAINT `fk_reports_4` FOREIGN KEY (`sale_id`) REFERENCES `sales` (`id`),
   CONSTRAINT `fk_reports_5` FOREIGN KEY (`conversation_id`) REFERENCES `conversations` (`id`),
-  CONSTRAINT `fk_reports_6` FOREIGN KEY (`processed_by`) REFERENCES `members` (`id`),
   CONSTRAINT `ck_reports_1` CHECK (`reason_code` IN ('NO_SHOW', 'CONDITION_MISMATCH', 'ADVANCE_PAYMENT', 'PERSONAL_DATA', 'OTHER')),
-  CONSTRAINT `ck_reports_2` CHECK (`status` IN ('RECEIVED', 'REVIEWING', 'RESOLVED')),
   CONSTRAINT `ck_reports_3` CHECK (CHAR_LENGTH(TRIM(`body`)) BETWEEN 1 AND 2000),
-  CONSTRAINT `ck_reports_4` CHECK ((`trade_post_id` IS NOT NULL AND `sale_id` IS NULL) OR (`trade_post_id` IS NULL AND `sale_id` IS NOT NULL AND `conversation_id` IS NULL)),
-  CONSTRAINT `ck_reports_5` CHECK (`reporter_id` <> `reported_member_id`),
-  CONSTRAINT `ck_reports_6` CHECK ((`processed_by` IS NULL AND `processed_at` IS NULL) OR (`processed_by` IS NOT NULL AND `processed_at` IS NOT NULL)),
-  CONSTRAINT `ck_reports_7` CHECK (`status`<>'RESOLVED' OR (`processed_by` IS NOT NULL AND `processed_at` IS NOT NULL))
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
-
-CREATE TABLE `report_processing_logs` (
-  `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-  `report_id` BIGINT UNSIGNED NOT NULL,
-  `actor_id` BIGINT UNSIGNED NOT NULL,
-  `previous_status` VARCHAR(16) NOT NULL,
-  `new_status` VARCHAR(16) NOT NULL,
-  `note` VARCHAR(2000) NULL,
-  `created_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
-  `updated_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
-  PRIMARY KEY (`id`),
-  KEY `ix_report_processing_logs_1` (`report_id`, `created_at`, `id`),
-  CONSTRAINT `fk_report_processing_logs_1` FOREIGN KEY (`report_id`) REFERENCES `reports` (`id`),
-  CONSTRAINT `fk_report_processing_logs_2` FOREIGN KEY (`actor_id`) REFERENCES `members` (`id`),
-  CONSTRAINT `ck_report_processing_logs_1` CHECK (`previous_status` IN ('RECEIVED', 'REVIEWING', 'RESOLVED')),
-  CONSTRAINT `ck_report_processing_logs_2` CHECK (`new_status` IN ('RECEIVED', 'REVIEWING', 'RESOLVED'))
+  CONSTRAINT `ck_reports_5` CHECK (`reporter_id` <> `reported_member_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 ALTER TABLE `product_questions` ADD CONSTRAINT `fk_product_questions_current_answer` FOREIGN KEY (`answer_id`) REFERENCES `question_answers` (`id`);
