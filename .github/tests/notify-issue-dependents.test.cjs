@@ -60,6 +60,7 @@ function fixture(options = {}) {
         },
         listComments: 'listComments',
         createComment: async (params) => {
+          assert.equal(params.per_page, undefined);
           created.push(params);
           if (!commentsByIssue.has(params.issue_number))
             commentsByIssue.set(params.issue_number, []);

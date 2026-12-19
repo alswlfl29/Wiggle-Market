@@ -27,7 +27,7 @@ jobs:
                 !issue || issue.pull_request || !completed(issue)) return;
 
             const { owner, repo } = context.repo;
-            const params = { owner, repo, per_page: 100 };
+            const params = { owner, repo };
             const repositoryUrl = `${context.serverUrl}/${owner}/${repo}`;
             const { data: source } = await github.rest.issues.get({ ...params, issue_number: issue.number });
             // Ignore stale deliveries after reopening or a later completion cycle.
@@ -35,7 +35,7 @@ jobs:
 
             const dependents = await github.paginate(
               'GET /repos/{owner}/{repo}/issues/{issue_number}/dependencies/blocking',
-              { ...params, issue_number: source.number },
+              { ...params, issue_number: source.number, per_page: 100 },
             );
             const marker = `<!-- dependency-notification:${owner}/${repo}:${source.id}:${source.closed_at} -->`;
             let failures = 0;
@@ -49,12 +49,14 @@ jobs:
 
                 const prerequisites = await github.paginate(
                   'GET /repos/{owner}/{repo}/issues/{issue_number}/dependencies/blocked_by',
-                  targetParams,
+                  { ...targetParams, per_page: 100 },
                 );
                 // The relationship or source state may have changed since the event.
                 if (!prerequisites.some((item) => item.id === source.id && completed(item))) continue;
 
-                const comments = await github.paginate(github.rest.issues.listComments, targetParams);
+                const comments = await github.paginate(
+                  github.rest.issues.listComments, { ...targetParams, per_page: 100 },
+                );
                 if (comments.some((comment) => comment.user?.login === 'github-actions[bot]' &&
                     comment.body?.includes(marker))) continue;
 
