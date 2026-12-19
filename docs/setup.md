@@ -39,7 +39,7 @@ DB 없는 골격 실행은 `SPRING_PROFILES_ACTIVE=bootstrap ./mvnw spring-boot:
 
 ## 검증·CI·리뷰
 
-검증 도구는 [architecture.md](architecture.md#6-검증-도구), 실행 명령은 위의 [실행·검증 명령](#실행검증-명령)을 참고합니다. 골격·로컬 MySQL 읽기 연결의 검증 기록은 아래에 있으며, 서비스·업무 테이블·외부 API 연동은 미검증입니다. CI는 미구성입니다.
+검증 도구는 [architecture.md](architecture.md#6-검증-도구), 실행 명령은 위의 [실행·검증 명령](#실행검증-명령)을 참고합니다. 골격·로컬 MySQL 읽기 연결의 검증 기록은 아래에 있으며, 서비스·업무 테이블·외부 API 연동은 미검증입니다. PR·기본 브랜치 자동 검사는 `.github/workflows/ci.yml`로 구성되어 있으며(DB·시크릿 없는 `bootstrap` 검증 범위), 필수 체크 설정은 저장소 관리자가 적용합니다.
 
 ### 검증 원칙
 

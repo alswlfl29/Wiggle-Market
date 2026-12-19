@@ -1,0 +1,112 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  frontend:
+    name: Frontend CI
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.34.10
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: frontend/.node-version
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - name: Verify runtime versions
+        run: |
+          node -v
+          pnpm -v
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --strict-peer-dependencies
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Format check
+        run: pnpm format:check
+
+      - name: Typecheck and build
+        run: pnpm build
+
+      - name: Unit and component tests
+        run: pnpm test
+
+      - name: Install Playwright Chromium
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Browser smoke tests (built preview, no live backend/DB)
+        run: pnpm test:e2e
+
+      - name: Write verification scope summary
+        if: always()
+        run: |
+          {
+            echo "### Frontend CI 범위"
+            echo "- 실행: \`pnpm install --frozen-lockfile --strict-peer-dependencies\`, \`pnpm lint\`, \`pnpm format:check\`, \`pnpm build\` (\`vue-tsc\` 포함), \`pnpm test\`, \`pnpm test:e2e\` (Chromium, 빌드 preview 대상)"
+            echo "- 미포함: 실제 백엔드 서버·MySQL·외부 API 연동 E2E 검증"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  backend:
+    name: Backend CI (no-DB bootstrap)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java (Eclipse Temurin 21)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: backend/pom.xml
+
+      - name: Verify runtime versions
+        run: |
+          java -version
+          ./mvnw -v
+
+      - name: Format check, bootstrap tests, and package verify
+        run: ./mvnw --batch-mode --no-transfer-progress verify
+
+      - name: Write verification scope summary
+        if: always()
+        run: |
+          {
+            echo "### Backend CI 범위"
+            echo "- 실행: \`./mvnw verify\` (Spotless 포맷 검사, \`bootstrap\` 프로필 단위/기동 테스트, 실행 JAR 패키징)"
+            echo "- 미포함: \`MySqlConnectionIT\` 및 실제 MySQL·외부 API 연동 검증 (로컬 \`.env\` 또는 별도 DB 환경에서 명시 실행)"
+          } >> "$GITHUB_STEP_SUMMARY"
