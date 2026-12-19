@@ -55,7 +55,7 @@
 
 | HTTP 상태 | 오류 코드 | 조건 | 클라이언트 처리 |
 | --- | --- | --- | --- |
-| `401` | `UNAUTHORIZED` | 미인증·JWT 만료·`jti` 폐기 | 재연결 즉시 중단, 로그인 복귀 처리 |
+| `401` | `UNAUTHENTICATED` / `TOKEN_EXPIRED` | 미인증·JWT 만료 (stateless JWT 기준, 서버 `jti` 폐기 미사용) | 재연결 즉시 중단, 로그인 복귀 처리 |
 | `403` | `FORBIDDEN` | `MEMBER` 역할 불일치 | 재연결 즉시 중단 |
 | `404` | `RESOURCE_NOT_FOUND` | 대화방 미존재 또는 비참여 회원 | 재연결 즉시 중단 (비공개 대화 존재 노출 방지) |
 
