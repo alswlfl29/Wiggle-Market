@@ -44,3 +44,20 @@ export type { UiChipProps, UiChipSize, UiChipTone, UiChipVariant } from './UiChi
 
 export { default as UiBadge } from './UiBadge.vue';
 export type { UiBadgeProps, UiBadgeSize, UiBadgeTone, UiBadgeVariant } from './UiBadge.vue';
+
+export { default as UiTopNavigation } from './UiTopNavigation.vue';
+export type {
+  UiTopNavigationAlign,
+  UiTopNavigationProps,
+  UiTopNavigationVariant,
+} from './UiTopNavigation.vue';
+
+export { default as UiBottomNavigation, isBottomNavItemActive } from './UiBottomNavigation.vue';
+export type {
+  UiBottomNavIconName,
+  UiBottomNavItem,
+  UiBottomNavigationProps,
+} from './UiBottomNavigation.vue';
+
+export { default as UiStickyActionBar } from './UiStickyActionBar.vue';
+export type { UiStickyActionBarProps } from './UiStickyActionBar.vue';

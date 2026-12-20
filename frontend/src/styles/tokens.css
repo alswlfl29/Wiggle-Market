@@ -71,8 +71,20 @@
   --wm-space-8: 32px;
 
   --wm-viewport-mobile: 390px;
+  --wm-shell-max-width: 480px;
   --wm-gutter: 20px;
+  --wm-gutter-narrow: 16px;
   --wm-card-padding: 16px;
+
+  /* Navigation & Fixed Chrome */
+  --wm-header-height: 56px;
+  --wm-bottom-nav-height: 64px;
+  --wm-sticky-action-height: 76px;
+  --wm-safe-area-top: env(safe-area-inset-top, 0px);
+  --wm-safe-area-bottom: env(safe-area-inset-bottom, 0px);
+  --wm-z-header: 20;
+  --wm-z-sticky-action: 25;
+  --wm-z-bottom-nav: 30;
 
   /* Radius */
   --wm-radius-sm: 8px;
