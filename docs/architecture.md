@@ -4,7 +4,7 @@
 
 ## 1. 기술 스택
 
-- **백엔드:** Eclipse Temurin JDK 21.0.13.1+2 · Spring Boot 4.1.3 · Maven 3.10.3 + Maven Wrapper · MyBatis Spring Boot Starter 4.1.0 · Lombok(Spring Boot 관리 버전).
+- **백엔드:** Eclipse Temurin JDK 21.0.13.1+2 · Spring Boot 4.1.3 · Maven 3.10.3 + Maven Wrapper · MyBatis Spring Boot Starter 4.1.0 · Lombok(Spring Boot 관리 버전) · SpringDoc OpenAPI 3.3.0(`/swagger-ui/index.html`, `/v3/api-docs`).
 - **DB:** 로컬 MySQL 8.4.13 (8.4 LTS), SQL 수동 관리. 현재 설치·연결 검증한 버전으로 사용자 확정(2026-12-16).
 - **배치:** Spring Batch 도입 확정, 티켓팅 DB 로그 주기 수집. 버전·상세 설계 미정.
 - **선택 도입:** Pinia(공유 상태), TanStack Vue Query(복잡한 서버 캐싱), FCM(추후 검토). Vue DevTools·VueUse·nprogress는 필수가 아닙니다.
@@ -47,6 +47,8 @@ Node 24.14.1에서 설치 가능하도록 `js-beautify>nopt`만 9.0.0으로 제�
 - Controller → Service → Mapper로 책임을 분리합니다. Service는 비즈니스 규칙·권한·트랜잭션을 담당하며 HTTP에 의존하지 않습니다. API는 DB 모델을 직접 반환하지 않고 응답 DTO를 사용합니다. 다른 도메인은 서비스 경계로 협력하고 예외는 근거를 남깁니다. 공통화·인터페이스 분리는 필요할 때 합니다.
 - 공통 API 경로 `/api/v1`은 `WebCommonConfig`의 `WebMvcConfigurer.configurePathMatch`에서 `com.ssafy.market` 하위 `@RestController`에 자동 부여합니다. 개별 컨트롤러의 `@RequestMapping`에는 `/api/v1` 없이 리소스 경로(`/categories`, `/regions` 등)만 작성하며, `@WebMvcTest`에서는 `WebCommonConfig`를 `@Import`해 동일한 경로 계약을 검증합니다.
 - 의존성 생성자 주입에는 Lombok `@RequiredArgsConstructor`를 기본으로 사용합니다.
+- JSON 직렬화·역직렬화는 `application.yml`의 전역 `SNAKE_CASE` 전략(`spring.jackson.property-naming-strategy: SNAKE_CASE`)을 따릅니다. 일반 API DTO에는 반복적인 `@JsonProperty`를 생략하며, 외부 `camelCase` API(SafetyKorea 등) 전용 DTO만 `@JsonNaming` 등으로 예외 지정합니다.
+- 요청 DTO와 컨트롤러 파라미터의 1차 형식 검증은 Jakarta Bean Validation(`@Valid`, `@NotBlank`, `@Size`, `@Pattern` 등)을 기본 활용하고, `GlobalExceptionHandler`로 `400 INVALID_INPUT`과 `fields` 응답을 통일합니다.
 - SQL XML은 resources/mapper/<도메인>에 두고 namespace·id를 인터페이스·메서드에 맞춥니다. 값은 `#{...}` 바인딩, 동적 식별자는 허용 목록을 사용하며 snake_case↔camelCase 매핑·복잡한 resultMap을 명시합니다.
 
 ## 4. 프론트엔드 구조
