@@ -122,4 +122,43 @@ describe('UiModal', () => {
 
     wrapper.unmount();
   });
+
+  it('closes only the topmost overlay on Escape even when focus is on document body and keeps scroll locked until all overlays close', async () => {
+    const bottomModal = mount(UiModal, {
+      attachTo: document.body,
+      props: {
+        open: true,
+        title: '하단 모달',
+        teleport: false,
+      },
+    });
+    await nextTick();
+
+    const topModal = mount(UiModal, {
+      attachTo: document.body,
+      props: {
+        open: true,
+        title: '상단 확인 모달',
+        teleport: false,
+      },
+    });
+    await nextTick();
+
+    (document.activeElement as HTMLElement | null)?.blur();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+
+    expect(topModal.emitted('close')?.[0]).toEqual(['escape']);
+    expect(bottomModal.emitted('close')).toBeUndefined();
+
+    await topModal.setProps({ open: false });
+    await nextTick();
+    expect(document.body.style.overflow).toBe('hidden');
+
+    await bottomModal.setProps({ open: false });
+    await nextTick();
+    expect(document.body.style.overflow).toBe('');
+
+    topModal.unmount();
+    bottomModal.unmount();
+  });
 });

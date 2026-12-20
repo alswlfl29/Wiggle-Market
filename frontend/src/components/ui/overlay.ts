@@ -10,6 +10,58 @@ const FOCUSABLE_SELECTOR = [
 let scrollLockCount = 0;
 let previousBodyOverflow = '';
 
+interface OverlayEntry {
+  getContainer: () => HTMLElement | null;
+  onEscape: (event: KeyboardEvent) => void;
+}
+
+const activeOverlays: OverlayEntry[] = [];
+let keydownListenerAttached = false;
+
+function handleGlobalKeydown(event: KeyboardEvent) {
+  const top = activeOverlays[activeOverlays.length - 1];
+  if (!top) {
+    return;
+  }
+
+  if (event.key === 'Escape') {
+    top.onEscape(event);
+    return;
+  }
+
+  if (event.key === 'Tab') {
+    trapFocusOnTab(event, top.getContainer());
+  }
+}
+
+export function registerOverlay(entry: OverlayEntry): () => void {
+  if (typeof document === 'undefined') {
+    return () => {};
+  }
+
+  activeOverlays.push(entry);
+  if (!keydownListenerAttached) {
+    document.addEventListener('keydown', handleGlobalKeydown);
+    keydownListenerAttached = true;
+  }
+
+  let unregistered = false;
+  return () => {
+    if (unregistered) {
+      return;
+    }
+    unregistered = true;
+    const index = activeOverlays.indexOf(entry);
+    if (index !== -1) {
+      activeOverlays.splice(index, 1);
+    }
+    if (activeOverlays.length === 0 && keydownListenerAttached) {
+      document.removeEventListener('keydown', handleGlobalKeydown);
+      keydownListenerAttached = false;
+    }
+  };
+}
+
 export function lockBodyScroll(): () => void {
   if (typeof document === 'undefined') {
     return () => {};
@@ -36,7 +88,11 @@ export function lockBodyScroll(): () => void {
 
 export function getFocusableElements(container: HTMLElement): HTMLElement[] {
   return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter((el) => {
-    if (el.hasAttribute('disabled') || el.getAttribute('aria-hidden') === 'true') {
+    if (
+      el.hasAttribute('disabled') ||
+      el.getAttribute('aria-hidden') === 'true' ||
+      el.closest('[hidden], [aria-hidden="true"]') !== null
+    ) {
       return false;
     }
     const style = window.getComputedStyle(el);

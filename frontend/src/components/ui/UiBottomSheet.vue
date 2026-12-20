@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue';
 import UiIconButton from './UiIconButton.vue';
-import { focusInitialElement, lockBodyScroll, restoreFocus, trapFocusOnTab } from './overlay';
+import { focusInitialElement, lockBodyScroll, registerOverlay, restoreFocus } from './overlay';
 
 export type UiBottomSheetHeight = 'hug' | 'fixed' | 'full';
 export type UiBottomSheetCloseReason = 'backdrop' | 'escape' | 'close-button';
@@ -51,6 +51,7 @@ const teleportTarget = computed(() =>
 const teleportDisabled = computed(() => props.teleport === false);
 
 let releaseScrollLock: (() => void) | null = null;
+let unregisterOverlay: (() => void) | null = null;
 let previousFocus: HTMLElement | null = null;
 
 function requestClose(reason: UiBottomSheetCloseReason) {
@@ -68,20 +69,19 @@ function handleBackdropClick() {
   requestClose('backdrop');
 }
 
-function handleKeydown(event: KeyboardEvent) {
-  if (event.key === 'Escape') {
-    if (props.closeOnEsc && !props.loading) {
-      event.stopPropagation();
-      event.preventDefault();
-      requestClose('escape');
-    }
-    return;
+function handleEscape(event: KeyboardEvent) {
+  if (props.closeOnEsc && !props.loading) {
+    event.preventDefault();
+    event.stopPropagation();
+    requestClose('escape');
   }
-
-  trapFocusOnTab(event, panelRef.value);
 }
 
 function cleanupOverlay(shouldRestoreFocus: boolean) {
+  if (unregisterOverlay) {
+    unregisterOverlay();
+    unregisterOverlay = null;
+  }
   if (releaseScrollLock) {
     releaseScrollLock();
     releaseScrollLock = null;
@@ -105,7 +105,16 @@ watch(
       if (!releaseScrollLock) {
         releaseScrollLock = lockBodyScroll();
       }
+      if (!unregisterOverlay) {
+        unregisterOverlay = registerOverlay({
+          getContainer: () => panelRef.value,
+          onEscape: handleEscape,
+        });
+      }
       await nextTick();
+      if (!props.open) {
+        return;
+      }
       focusInitialElement(panelRef.value);
     } else if (wasOpen) {
       cleanupOverlay(true);
@@ -138,7 +147,6 @@ onBeforeUnmount(() => {
         :aria-label="!title ? ariaLabel : undefined"
         :aria-busy="loading ? 'true' : undefined"
         tabindex="-1"
-        @keydown="handleKeydown"
       >
         <div v-if="showHandle" class="wm-sheet__handle-wrap" aria-hidden="true">
           <span class="wm-sheet__handle" />
@@ -170,7 +178,11 @@ onBeforeUnmount(() => {
           </UiIconButton>
         </header>
 
-        <div class="wm-sheet__body" data-testid="wm-sheet-body">
+        <div
+          v-if="description || $slots.default"
+          class="wm-sheet__body"
+          data-testid="wm-sheet-body"
+        >
           <p v-if="description" :id="descriptionId" class="wm-sheet__description">
             {{ description }}
           </p>
