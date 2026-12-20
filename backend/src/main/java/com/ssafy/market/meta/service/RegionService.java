@@ -15,6 +15,7 @@ import com.ssafy.market.meta.mapper.RegionMapper;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
+import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -22,16 +23,13 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @Profile("!bootstrap")
 @Transactional(readOnly = true)
+@RequiredArgsConstructor
 public class RegionService {
 
   private static final Pattern POSITIVE_ID_PATTERN = Pattern.compile("^[1-9][0-9]*$");
   private static final int MAX_REGION_CODE_LENGTH = 32;
 
   private final RegionMapper regionMapper;
-
-  public RegionService(RegionMapper regionMapper) {
-    this.regionMapper = regionMapper;
-  }
 
   public RegionListResponse getRegions(String rawParentId) {
     if (rawParentId == null) {
@@ -95,9 +93,7 @@ public class RegionService {
                   "region_code", "REGION_MAPPING_FAILED", "등록되지 않은 지역 코드이거나 지역 단계가 일치하지 않습니다.")));
     }
 
-    List<Region> path = loadPathFromRoot(matched);
-    return new ResolvedMemberRegion(
-        matched.id(), matched.code(), matched.level(), matched.name(), List.copyOf(path));
+    return new ResolvedMemberRegion(matched.id(), matched.name());
   }
 
   /** 선택 지역과 모든 하위 지역 ID 목록을 반환한다 (개인 거래 지역 필터의 하위 범위 포함 탐색용). */

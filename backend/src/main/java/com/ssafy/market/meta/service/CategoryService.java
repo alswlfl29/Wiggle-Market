@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Profile;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
@@ -19,13 +20,10 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @Profile("!bootstrap")
 @Transactional(readOnly = true)
+@RequiredArgsConstructor
 public class CategoryService {
 
   private final CategoryMapper categoryMapper;
-
-  public CategoryService(CategoryMapper categoryMapper) {
-    this.categoryMapper = categoryMapper;
-  }
 
   public CategoryListResponse getCategories() {
     List<Category> allCategories;

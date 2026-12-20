@@ -174,8 +174,6 @@ class RegionServiceTest {
   @Test
   void separatesMemberRegistrationPathAndReturnsLeafRegionNameOnly() {
     when(regionMapper.findByCode("1168010100")).thenReturn(Optional.of(YEOKSAM));
-    when(regionMapper.findAncestorsOrderedFromRoot(1101L))
-        .thenReturn(List.of(SEOUL, GANGNAM, YEOKSAM));
 
     ResolvedMemberRegion resolved =
         regionService.resolveForMemberRegistration("1168010100", "DONG");
