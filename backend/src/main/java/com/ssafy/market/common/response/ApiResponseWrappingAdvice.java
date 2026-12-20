@@ -3,6 +3,7 @@ package com.ssafy.market.common.response;
 import com.ssafy.market.common.error.ApiErrorResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import java.time.Clock;
+import lombok.RequiredArgsConstructor;
 import org.springframework.core.MethodParameter;
 import org.springframework.core.io.InputStreamSource;
 import org.springframework.core.io.Resource;
@@ -21,17 +22,13 @@ import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBo
 import tools.jackson.databind.json.JsonMapper;
 
 @RestControllerAdvice
+@RequiredArgsConstructor
 public class ApiResponseWrappingAdvice implements ResponseBodyAdvice<Object> {
 
   private static final String API_PATH_PREFIX = "/api/";
 
   private final Clock clock;
   private final JsonMapper jsonMapper;
-
-  public ApiResponseWrappingAdvice(Clock clock, JsonMapper jsonMapper) {
-    this.clock = clock;
-    this.jsonMapper = jsonMapper;
-  }
 
   @Override
   public boolean supports(

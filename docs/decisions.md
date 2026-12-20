@@ -9,6 +9,7 @@
 - 제거: `member_tokens`·`seller_review_logs`·`report_processing_logs`, 업체 유형·사업자·별도 담당자·업체 확인 컬럼 10개, 판매글 신고·신고 처리 관련 컬럼 5개와 해당 기능·종속 제약/인덱스. 업체 등록정보 조회와 개인 거래 신고 접수·조회는 유지한다.
 - `birth_date_enc`와 `reports.trade_post_id`의 NULL 허용은 컬럼표대로 유지한다. 생년월일은 입력 시 검증하고, 현재 신규 신고 접수는 서버가 거래글을 필수로 연결한다. 실제 DB 삭제·이관은 이번 요청 범위가 아니다.
 - **공통 HTTP 인증 · AUTH** → `member_tokens` 제거에 따라 서버 측 `jti` 폐기·`TOKEN_REVOKED`를 제거하고 12시간 만료 기반 stateless JWT(로그아웃은 클라이언트 토큰 삭제)로 단순화한다. 상세는 [common-http.md](API/common-http.md) 참조. → **2026-12-19 · 사용자 승인 (`#74`)**
+- **회원 활동지역 저장·응답 · AUTH-04/05/07/08 · SELLER-01/02 · 기능명세서 F-02** → DB ver6의 `members.region VARCHAR(100)` 기준에 맞춰, 가입·프로필 수정 요청은 `region_code`·`region_level`을 `regions` 테이블로 검증한 뒤 최하위 지역명(`name`, 동 또는 동이 없는 시군구명; 전체 도로명·상세주소 저장 금지) 문자열로 `members.region`에 저장한다. 회원 조회·가입·프로필 응답의 `member.region`도 문자열로 단순화하며, 개인 거래글(`trade_posts`)은 기존대로 `region_id` FK와 `Region` 객체를 유지한다. → **2026-12-20 · 사용자 승인**
 
 ## 선확보·주문 연결 · 2026-12-19
 

@@ -6,6 +6,7 @@
 
 - `docs/db/schema.sql`: 신규 빈 DB에 적용하는 최신 전체 스키마. DB명·데이터 삭제·seed·운영 이관 SQL을 포함하지 않으며, 상호 FK(`product_questions.answer_id → question_answers.id`)는 두 테이블 생성 뒤 파일 마지막 `ALTER TABLE`로 추가합니다.
 - `docs/db/changes/NNNN_<설명>.sql`: 이미 초기화된 기존 DB에 순서대로 적용하는 번호순 변경 SQL (예: `0001_add_example.sql`). 현재 초기 ver6 기준에서는 빈 디렉터리이며, 후속 스키마 변경 시 4자리 번호 오름차순으로 추가합니다.
+- `docs/db/seed/NNNN_<설명>.sql`: 로컬·검증 환경에서 필요 시 수동 적용하는 가상 기준 데이터 SQL (`schema.sql`과 분리 관리).
 
 ## 적용 순서
 

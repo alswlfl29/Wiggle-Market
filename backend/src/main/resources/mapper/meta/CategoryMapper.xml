@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+    PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+    "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ssafy.market.meta.mapper.CategoryMapper">
+
+  <resultMap id="CategoryResultMap" type="com.ssafy.market.meta.domain.Category">
+    <constructor>
+      <idArg column="id" javaType="java.lang.Long" />
+      <arg column="parent_id" javaType="java.lang.Long" />
+      <arg column="code" javaType="java.lang.String" />
+      <arg column="name" javaType="java.lang.String" />
+      <arg column="display_order" javaType="_int" />
+    </constructor>
+  </resultMap>
+
+  <select id="findAllOrdered" resultMap="CategoryResultMap">
+    SELECT id, parent_id, code, name, display_order
+    FROM categories
+    ORDER BY
+      CASE WHEN parent_id IS NULL THEN 0 ELSE 1 END ASC,
+      display_order ASC,
+      id ASC
+  </select>
+
+</mapper>
