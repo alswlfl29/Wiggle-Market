@@ -10,7 +10,7 @@
       <arg column="parent_id" javaType="java.lang.Long" />
       <arg column="code" javaType="java.lang.String" />
       <arg column="name" javaType="java.lang.String" />
-      <arg column="display_order" javaType="int" />
+      <arg column="display_order" javaType="_int" />
     </constructor>
   </resultMap>
 
