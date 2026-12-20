@@ -4,6 +4,7 @@ import com.ssafy.market.meta.dto.response.CategoryListResponse;
 import com.ssafy.market.meta.dto.response.RegistrationPolicyResponse;
 import com.ssafy.market.meta.service.CategoryPolicyService;
 import com.ssafy.market.meta.service.CategoryService;
+import jakarta.validation.constraints.Pattern;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Profile;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -27,7 +28,9 @@ public class CategoryController {
 
   @GetMapping("/{categoryId}/registration-policy")
   public RegistrationPolicyResponse getRegistrationPolicy(
-      @PathVariable("categoryId") String categoryId) {
+      @PathVariable("categoryId")
+          @Pattern(regexp = "^[1-9][0-9]*$", message = "양의 정수 품목 ID를 입력해 주세요.")
+          String categoryId) {
     return categoryPolicyService.getRegistrationPolicy(categoryId);
   }
 }
