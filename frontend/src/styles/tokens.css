@@ -90,6 +90,16 @@
   /* Motion */
   --wm-transition-fast: 150ms ease;
 
+  /* Overlay, Elevation & Z-Index */
+  --wm-color-overlay: rgba(34, 34, 34, 0.48);
+  --wm-color-toast-bg: rgba(74, 77, 82, 0.94);
+  --wm-shadow-modal: 0 12px 32px rgba(34, 34, 34, 0.18);
+  --wm-shadow-sheet: 0 -8px 28px rgba(34, 34, 34, 0.16);
+  --wm-shadow-toast: 0 6px 20px rgba(34, 34, 34, 0.18);
+  --wm-z-modal: 1000;
+  --wm-z-sheet: 1010;
+  --wm-z-toast: 1100;
+
   font-family: var(--wm-font-sans);
   color: var(--wm-color-ink);
   background-color: var(--wm-color-white);
