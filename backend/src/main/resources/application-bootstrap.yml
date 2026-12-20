@@ -4,3 +4,7 @@ spring:
   autoconfigure:
     exclude:
       - org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration
+app:
+  security:
+    pii:
+      require-key-on-startup: false
