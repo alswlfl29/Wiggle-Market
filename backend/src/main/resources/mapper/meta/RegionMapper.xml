@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+    PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+    "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ssafy.market.meta.mapper.RegionMapper">
+
+  <resultMap id="RegionResultMap" type="com.ssafy.market.meta.domain.Region">
+    <constructor>
+      <idArg column="id" javaType="java.lang.Long" />
+      <arg column="parent_id" javaType="java.lang.Long" />
+      <arg column="code" javaType="java.lang.String" />
+      <arg column="name" javaType="java.lang.String" />
+      <arg column="level" javaType="com.ssafy.market.meta.domain.RegionLevel" />
+    </constructor>
+  </resultMap>
+
+  <select id="findSidoRegions" resultMap="RegionResultMap">
+    SELECT id, parent_id, code, name, level
+    FROM regions
+    WHERE parent_id IS NULL
+      AND level = 'SIDO'
+    ORDER BY id ASC
+  </select>
+
+  <select id="findChildrenByParentId" resultMap="RegionResultMap">
+    SELECT id, parent_id, code, name, level
+    FROM regions
+    WHERE parent_id = #{parentId}
+    ORDER BY id ASC
+  </select>
+
+  <select id="findById" resultMap="RegionResultMap">
+    SELECT id, parent_id, code, name, level
+    FROM regions
+    WHERE id = #{id}
+  </select>
+
+  <select id="findByCode" resultMap="RegionResultMap">
+    SELECT id, parent_id, code, name, level
+    FROM regions
+    WHERE code = #{code}
+  </select>
+
+  <select id="findAncestorsOrderedFromRoot" resultMap="RegionResultMap">
+    WITH RECURSIVE region_chain AS (
+      SELECT id, parent_id, code, name, level, 0 AS depth
+      FROM regions
+      WHERE id = #{regionId}
+      UNION ALL
+      SELECT r.id, r.parent_id, r.code, r.name, r.level, rc.depth + 1 AS depth
+      FROM regions r
+      INNER JOIN region_chain rc ON r.id = rc.parent_id
+      WHERE rc.depth &lt; 3
+    )
+    SELECT id, parent_id, code, name, level
+    FROM region_chain
+    ORDER BY depth DESC
+  </select>
+
+  <select id="findDescendantIds" resultType="java.lang.Long">
+    WITH RECURSIVE region_tree AS (
+      SELECT id, 0 AS depth
+      FROM regions
+      WHERE id = #{rootId}
+      UNION ALL
+      SELECT r.id, rt.depth + 1 AS depth
+      FROM regions r
+      INNER JOIN region_tree rt ON r.parent_id = rt.id
+      WHERE rt.depth &lt; 3
+    )
+    SELECT id
+    FROM region_tree
+    ORDER BY id ASC
+  </select>
+
+</mapper>
