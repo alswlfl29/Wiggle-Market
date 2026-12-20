@@ -32,4 +32,23 @@ class MarketApplicationTest {
     }
     assertThat(context.getBeansOfType(DataSource.class)).isEmpty();
   }
+
+  @Test
+  void servesOpenApiDocsAndSwaggerUi() throws Exception {
+    var port = environment.getRequiredProperty("local.server.port");
+    try (var client = HttpClient.newHttpClient()) {
+      var docsRequest =
+          HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/v3/api-docs")).build();
+      var docsResponse = client.send(docsRequest, HttpResponse.BodyHandlers.ofString());
+      assertThat(docsResponse.statusCode()).isEqualTo(200);
+      assertThat(docsResponse.body()).contains("\"openapi\"").contains("꼬물장터 API");
+
+      var uiRequest =
+          HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/swagger-ui/index.html"))
+              .build();
+      var uiResponse = client.send(uiRequest, HttpResponse.BodyHandlers.ofString());
+      assertThat(uiResponse.statusCode()).isEqualTo(200);
+      assertThat(uiResponse.body()).contains("Swagger UI");
+    }
+  }
 }
