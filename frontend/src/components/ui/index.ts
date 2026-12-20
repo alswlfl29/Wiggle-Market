@@ -31,3 +31,16 @@ export type { UiRadioProps, UiRadioValue } from './UiRadio.vue';
 
 export { default as UiSwitch } from './UiSwitch.vue';
 export type { UiSwitchProps } from './UiSwitch.vue';
+
+export { default as UiSearchField } from './UiSearchField.vue';
+export type {
+  UiSearchFieldProps,
+  UiSearchFieldSize,
+  UiSearchFieldVariant,
+} from './UiSearchField.vue';
+
+export { default as UiChip } from './UiChip.vue';
+export type { UiChipProps, UiChipSize, UiChipTone, UiChipVariant } from './UiChip.vue';
+
+export { default as UiBadge } from './UiBadge.vue';
+export type { UiBadgeProps, UiBadgeSize, UiBadgeTone, UiBadgeVariant } from './UiBadge.vue';
