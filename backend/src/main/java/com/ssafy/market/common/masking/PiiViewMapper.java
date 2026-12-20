@@ -1,17 +1,15 @@
 package com.ssafy.market.common.masking;
 
 import com.ssafy.market.common.crypto.PiiCipher;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 /** 암호화된 DB 필드와 원문 필드를 회원·업체·관리자 목적별 허용 범위 DTO로 투영한다. */
 @Component
+@RequiredArgsConstructor
 public class PiiViewMapper {
 
   private final PiiCipher piiCipher;
-
-  public PiiViewMapper(PiiCipher piiCipher) {
-    this.piiCipher = piiCipher;
-  }
 
   public MemberSelfProfileView toMemberSelfProfile(
       String id,
