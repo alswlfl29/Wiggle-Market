@@ -252,7 +252,7 @@ class CommonApiFoundationMockMvcTest {
   }
 
   @RestController
-  @RequestMapping("/api/v1/test")
+  @RequestMapping("/test")
   static class TestEndpointsController {
 
     private final Clock clock;
