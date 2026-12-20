@@ -1,10 +1,13 @@
 package com.ssafy.market.meta.controller;
 
 import com.ssafy.market.meta.dto.response.CategoryListResponse;
+import com.ssafy.market.meta.dto.response.RegistrationPolicyResponse;
+import com.ssafy.market.meta.service.CategoryPolicyService;
 import com.ssafy.market.meta.service.CategoryService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Profile;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -15,9 +18,16 @@ import org.springframework.web.bind.annotation.RestController;
 public class CategoryController {
 
   private final CategoryService categoryService;
+  private final CategoryPolicyService categoryPolicyService;
 
   @GetMapping
   public CategoryListResponse getCategories() {
     return categoryService.getCategories();
+  }
+
+  @GetMapping("/{categoryId}/registration-policy")
+  public RegistrationPolicyResponse getRegistrationPolicy(
+      @PathVariable("categoryId") String categoryId) {
+    return categoryPolicyService.getRegistrationPolicy(categoryId);
   }
 }
