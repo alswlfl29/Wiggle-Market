@@ -25,7 +25,7 @@ const props = withDefaults(defineProps<UiChipProps>(), {
   value: undefined,
   selected: false,
   disabled: false,
-  variant: 'outlined',
+  variant: 'filled',
   tone: 'brand',
   size: 'medium',
   showCheckmark: true,
@@ -172,8 +172,8 @@ function handleKeydown(event: KeyboardEvent) {
   box-sizing: border-box;
   min-width: var(--wm-touch-min);
   min-height: var(--wm-touch-min);
-  border: 1px solid var(--wm-color-line);
-  border-radius: var(--wm-radius-full);
+  border: 1px solid transparent;
+  border-radius: var(--wm-radius-sm);
   font-family: var(--wm-font-sans);
   font-weight: 500;
   line-height: 1;
@@ -212,7 +212,7 @@ button.wm-chip {
   min-height: var(--wm-touch-min);
   padding: 0 var(--wm-space-2) 0 var(--wm-space-4);
   border: 0;
-  border-radius: var(--wm-radius-full) 0 0 var(--wm-radius-full);
+  border-radius: var(--wm-radius-sm) 0 0 var(--wm-radius-sm);
   background: transparent;
   color: inherit;
   font: inherit;
@@ -231,7 +231,7 @@ button.wm-chip {
   min-height: var(--wm-touch-min);
   padding: 0;
   border: 0;
-  border-radius: 0 var(--wm-radius-full) var(--wm-radius-full) 0;
+  border-radius: 0 var(--wm-radius-sm) var(--wm-radius-sm) 0;
   background: transparent;
   color: inherit;
   font-size: 1rem;
@@ -247,7 +247,7 @@ button.wm-chip {
 }
 
 .wm-chip--filled {
-  background-color: var(--wm-color-gray);
+  background-color: var(--wm-color-soft);
   border-color: transparent;
   color: var(--wm-color-ink);
 }
@@ -266,29 +266,51 @@ button.wm-chip--filled:active:not(:disabled):not(.wm-chip--selected),
   background-color: var(--wm-color-line);
 }
 
-/* Selected states by tone */
+/* Selected states by tone (Figma 실트스톤 Filter/Action Chip 기준) */
 .wm-chip--selected {
   font-weight: 700;
 }
 
-.wm-chip--selected.wm-chip--brand {
-  background-color: var(--wm-color-brand-surface);
+.wm-chip--selected.wm-chip--filled.wm-chip--brand {
+  background-color: var(--wm-color-brand-primary);
+  border-color: var(--wm-color-brand-primary);
+  color: var(--wm-color-brand-on-primary);
+}
+
+.wm-chip--selected.wm-chip--filled.wm-chip--brand:hover:not(.wm-chip--disabled) {
+  background-color: var(--wm-color-brand-secondary);
   border-color: var(--wm-color-brand-secondary);
+}
+
+.wm-chip--selected.wm-chip--outlined.wm-chip--brand {
+  background-color: var(--wm-color-brand-surface);
+  border-color: var(--wm-color-brand-primary);
   color: var(--wm-color-ink);
 }
 
-.wm-chip--selected.wm-chip--brand:hover:not(.wm-chip--disabled) {
+.wm-chip--selected.wm-chip--outlined.wm-chip--brand:hover:not(.wm-chip--disabled) {
   background-color: var(--wm-color-brand-primary);
 }
 
-.wm-chip--selected.wm-chip--action {
+.wm-chip--selected.wm-chip--filled.wm-chip--action {
   background-color: var(--wm-color-action);
   border-color: var(--wm-color-action);
   color: var(--wm-color-action-on);
 }
 
-.wm-chip--selected.wm-chip--action:hover:not(.wm-chip--disabled) {
+.wm-chip--selected.wm-chip--filled.wm-chip--action:hover:not(.wm-chip--disabled) {
   background-color: var(--wm-color-action-hover);
+  border-color: var(--wm-color-action-hover);
+}
+
+.wm-chip--selected.wm-chip--outlined.wm-chip--action {
+  background-color: var(--wm-color-action-surface);
+  border-color: var(--wm-color-info);
+  color: var(--wm-color-info);
+}
+
+.wm-chip--selected.wm-chip--outlined.wm-chip--action:hover:not(.wm-chip--disabled) {
+  background-color: #dce7ff;
 }
 
 .wm-chip--selected.wm-chip--neutral {

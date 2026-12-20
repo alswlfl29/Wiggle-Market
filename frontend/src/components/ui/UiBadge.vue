@@ -61,7 +61,7 @@ const badgeClasses = computed(() => [
   gap: var(--wm-space-1);
   box-sizing: border-box;
   border: 1px solid transparent;
-  border-radius: var(--wm-radius-full);
+  border-radius: var(--wm-radius-sm);
   font-family: var(--wm-font-sans);
   font-weight: 600;
   line-height: 1;

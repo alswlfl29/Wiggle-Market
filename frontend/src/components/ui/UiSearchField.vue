@@ -199,6 +199,21 @@ defineExpose({
       ]"
       :aria-busy="loading ? 'true' : undefined"
     >
+      <button
+        type="button"
+        class="wm-searchfield__action wm-searchfield__submit"
+        :disabled="isBlocked"
+        :aria-label="searchButtonLabel"
+        :aria-busy="loading ? 'true' : undefined"
+        @click="handleSubmit"
+      >
+        <span v-if="loading" class="wm-searchfield__spinner" aria-hidden="true" />
+        <svg v-else class="wm-searchfield__icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <circle cx="11" cy="11" r="6.5" stroke="currentColor" stroke-width="2" />
+          <path d="M16 16L20 20" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+        </svg>
+      </button>
+
       <input
         :id="inputId"
         ref="inputRef"
@@ -230,22 +245,7 @@ defineExpose({
         :aria-label="clearButtonLabel"
         @click="handleClear"
       >
-        <span aria-hidden="true">×</span>
-      </button>
-
-      <button
-        type="button"
-        class="wm-searchfield__action wm-searchfield__submit"
-        :disabled="isBlocked"
-        :aria-label="searchButtonLabel"
-        :aria-busy="loading ? 'true' : undefined"
-        @click="handleSubmit"
-      >
-        <span v-if="loading" class="wm-searchfield__spinner" aria-hidden="true" />
-        <svg v-else class="wm-searchfield__icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <circle cx="11" cy="11" r="6.5" stroke="currentColor" stroke-width="2" />
-          <path d="M16 16L20 20" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
-        </svg>
+        <span class="wm-searchfield__clear-badge" aria-hidden="true">×</span>
       </button>
     </div>
 
@@ -282,10 +282,9 @@ defineExpose({
   gap: var(--wm-space-1);
   box-sizing: border-box;
   width: 100%;
-  padding-left: var(--wm-space-4);
-  padding-right: var(--wm-space-1);
+  padding: 0 var(--wm-space-1);
   border: 1px solid transparent;
-  border-radius: var(--wm-radius-full);
+  border-radius: var(--wm-radius-card);
   transition:
     border-color var(--wm-transition-fast),
     background-color var(--wm-transition-fast);
@@ -293,7 +292,7 @@ defineExpose({
 
 .wm-searchfield__control--filled {
   background-color: var(--wm-color-gray);
-  border-color: var(--wm-color-line);
+  border-color: transparent;
 }
 
 .wm-searchfield__control--outlined {
@@ -409,12 +408,38 @@ defineExpose({
 }
 
 .wm-searchfield__clear {
-  font-size: 1.125rem;
+  color: var(--wm-color-white);
+}
+
+.wm-searchfield__clear:hover:not(:disabled) {
+  background-color: transparent;
+}
+
+.wm-searchfield__clear-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--wm-radius-full);
+  background-color: var(--wm-color-muted);
+  color: var(--wm-color-white);
+  font-size: 0.875rem;
+  font-weight: 700;
   line-height: 1;
+  transition: background-color var(--wm-transition-fast);
+}
+
+.wm-searchfield__clear:hover:not(:disabled) .wm-searchfield__clear-badge {
+  background-color: var(--wm-color-sub);
 }
 
 .wm-searchfield__submit {
-  color: var(--wm-color-ink);
+  color: var(--wm-color-muted);
+}
+
+.wm-searchfield__control:focus-within .wm-searchfield__submit {
+  color: var(--wm-color-sub);
 }
 
 .wm-searchfield__icon {
