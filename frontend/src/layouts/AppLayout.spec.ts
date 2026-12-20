@@ -39,12 +39,12 @@ function createLayoutRouter() {
       {
         path: '/messages',
         component: PageStub,
-        meta: { title: '쪽지', showBack: false, showBottomNav: true },
+        meta: { title: '쪽지', showBack: true, backTo: '/', showBottomNav: true },
       },
       {
         path: '/my',
         component: PageStub,
-        meta: { title: '마이', showBack: false, showBottomNav: true },
+        meta: { title: '마이페이지', showBack: true, backTo: '/', showBottomNav: true },
       },
     ],
   });

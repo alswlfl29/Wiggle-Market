@@ -63,7 +63,8 @@ export default createRouter({
       meta: {
         title: '쪽지',
         description: '판매·나눔 및 구매 대화 목록 영역입니다.',
-        showBack: false,
+        showBack: true,
+        backTo: '/',
         showBottomNav: true,
         navKey: 'messages',
       },
@@ -73,9 +74,10 @@ export default createRouter({
       name: 'my',
       component: () => import('../views/RouteShellView.vue'),
       meta: {
-        title: '마이',
+        title: '마이페이지',
         description: '내 정보, 주문, 판매 관리 메뉴 영역입니다.',
-        showBack: false,
+        showBack: true,
+        backTo: '/',
         showBottomNav: true,
         navKey: 'my',
       },
