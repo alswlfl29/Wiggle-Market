@@ -94,7 +94,7 @@ class OrderReservationServiceTest {
     order.verify(mapper).lockSaleById(SALE_ID);
     order.verify(mapper).insertSaleMemberUsageIfAbsent(SALE_ID, BUYER_ID);
     order.verify(mapper).lockSaleMemberUsage(SALE_ID, BUYER_ID);
-    order.verify(mapper).findByBuyerIdAndClientRequestId(BUYER_ID, UUID_1);
+    order.verify(mapper).lockByBuyerIdAndClientRequestId(BUYER_ID, UUID_1);
     order.verify(mapper).findProductChecks(PRODUCT_ID);
     order.verify(mapper).sumHeldReservations(SALE_ID, BUYER_ID);
     order.verify(mapper).sumActiveOrderAllocations(SALE_ID, BUYER_ID);
@@ -167,8 +167,8 @@ class OrderReservationServiceTest {
             NOW_UTC);
     when(mapper.findByBuyerIdAndClientRequestId(BUYER_ID, UUID_1))
         .thenReturn(Optional.empty())
-        .thenReturn(Optional.empty())
         .thenReturn(Optional.of(winner));
+    when(mapper.lockByBuyerIdAndClientRequestId(BUYER_ID, UUID_1)).thenReturn(Optional.empty());
     when(mapper.insertReservation(any(NewOrderReservation.class)))
         .thenThrow(new DuplicateKeyException("uq_order_reservations_1"));
 
@@ -298,6 +298,7 @@ class OrderReservationServiceTest {
       ReservationHeldTotals heldTotals,
       OrderAllocationTotals orderTotals) {
     when(mapper.findByBuyerIdAndClientRequestId(BUYER_ID, UUID_1)).thenReturn(Optional.empty());
+    when(mapper.lockByBuyerIdAndClientRequestId(BUYER_ID, UUID_1)).thenReturn(Optional.empty());
     when(mapper.findProductIdBySaleId(SALE_ID)).thenReturn(Optional.of(PRODUCT_ID));
     when(mapper.lockProductWithCertificationPolicy(PRODUCT_ID))
         .thenReturn(

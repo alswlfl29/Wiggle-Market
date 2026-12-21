@@ -92,7 +92,7 @@ public class OrderReservationService {
             .orElseThrow(() -> new ApiException(CommonErrorCode.INTERNAL_ERROR));
 
     Optional<OrderReservation> lockedExisting =
-        mapper.findByBuyerIdAndClientRequestId(buyerId, clientRequestId);
+        mapper.lockByBuyerIdAndClientRequestId(buyerId, clientRequestId);
     if (lockedExisting.isPresent()) {
       return resolveExisting(lockedExisting.get(), saleId, quantity);
     }
