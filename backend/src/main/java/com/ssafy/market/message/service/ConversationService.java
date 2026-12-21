@@ -29,6 +29,7 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
@@ -45,7 +46,7 @@ public class ConversationService {
 
   private final ConversationMapper conversationMapper;
 
-  @Transactional
+  @Transactional(isolation = Isolation.READ_COMMITTED)
   public ConversationCreateResult createOrGetConversation(long requesterId, String rawPostId) {
     long postId = parsePositiveId(rawPostId, "post_id");
     TradePostConversationContext post = findTradePostContextOrThrow(postId);
