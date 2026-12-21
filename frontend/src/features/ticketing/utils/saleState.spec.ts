@@ -123,7 +123,7 @@ describe('resolveSaleCta', () => {
   });
 
   it.each([
-    ['UPCOMING', '판매 시작 전'],
+    ['SCHEDULED', '판매 시작 전'],
     ['SOLD_OUT', '품절'],
     ['ENDED', '판매 종료'],
     ['RESTRICTED', '판매 제한'],

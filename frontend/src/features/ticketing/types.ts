@@ -1,12 +1,12 @@
 import type { ApiId, ApiTimestamp } from '../../types/api';
 
-export type SaleDisplayStatus = 'UPCOMING' | 'ON_SALE' | 'SOLD_OUT' | 'ENDED' | 'RESTRICTED';
+export type SaleDisplayStatus = 'SCHEDULED' | 'ON_SALE' | 'SOLD_OUT' | 'ENDED' | 'RESTRICTED';
 
 export type SaleViewerAction =
   | 'BUY'
   | 'CHECK_ORDER'
   | 'LOGIN'
-  | 'UPCOMING'
+  | 'SCHEDULED'
   | 'SOLD_OUT'
   | 'ENDED'
   | 'RESTRICTED'

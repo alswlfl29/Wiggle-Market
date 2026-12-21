@@ -14,7 +14,7 @@ export interface SaleCtaState {
     | 'BUY'
     | 'LOGIN'
     | 'CHECK_ORDER'
-    | 'UPCOMING'
+    | 'SCHEDULED'
     | 'SOLD_OUT'
     | 'ENDED'
     | 'RESTRICTED'
@@ -39,7 +39,7 @@ export function getSaleStatusBadge(
         variant: 'solid',
         description: '수량과 배송지를 확인하고 구매해 주세요.',
       };
-    case 'UPCOMING':
+    case 'SCHEDULED':
       return {
         label: '판매 시작 전',
         tone: 'info',
@@ -89,9 +89,9 @@ export function resolveSaleCta(sale: SaleDetail, currentFullPath: string): SaleC
   }
 
   // 2. 판매 상태가 구매 불가능한 경우 (비회원·회원 공통)
-  if (status === 'UPCOMING') {
+  if (status === 'SCHEDULED') {
     return {
-      kind: 'UPCOMING',
+      kind: 'SCHEDULED',
       label: '판매 시작 전',
       tone: 'neutral',
       disabled: true,
@@ -199,7 +199,7 @@ export interface SaleStatusGuideItem {
 export function getSaleStatusGuideItems(startsAt?: string): SaleStatusGuideItem[] {
   return [
     {
-      key: 'UPCOMING',
+      key: 'SCHEDULED',
       title: '판매 시작 전',
       description: startsAt ? formatSaleStartSentence(startsAt) : '판매 시작 시각에 오픈해요.',
     },
