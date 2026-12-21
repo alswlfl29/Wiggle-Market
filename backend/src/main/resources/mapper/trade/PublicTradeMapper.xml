@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+    PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+    "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ssafy.market.trade.mapper.PublicTradeMapper">
+
+  <resultMap id="TradeSummaryRowResultMap" type="com.ssafy.market.trade.domain.TradeSummaryRow">
+    <constructor>
+      <idArg column="id" javaType="_long" />
+      <arg column="title" javaType="java.lang.String" />
+      <arg column="trade_type" javaType="com.ssafy.market.trade.domain.TradeType" />
+      <arg column="price" javaType="_long" />
+      <arg column="status" javaType="com.ssafy.market.trade.domain.TradeStatus" />
+      <arg column="region_id" javaType="_long" />
+      <arg column="category_id" javaType="_long" />
+      <arg column="image_id" javaType="java.lang.Long" />
+      <arg column="image_purpose" javaType="java.lang.String" />
+      <arg column="image_mime_type" javaType="java.lang.String" />
+      <arg column="image_byte_size" javaType="java.lang.Long" />
+      <arg column="image_created_at" javaType="java.time.LocalDateTime" />
+      <arg column="created_at" javaType="java.time.LocalDateTime" />
+      <arg column="updated_at" javaType="java.time.LocalDateTime" />
+    </constructor>
+  </resultMap>
+
+  <select id="findPublicTradePosts" resultMap="TradeSummaryRowResultMap">
+    SELECT
+      tp.id,
+      tp.title,
+      tp.trade_type,
+      tp.price,
+      tp.status,
+      tp.region_id,
+      tp.category_id,
+      f.id AS image_id,
+      f.purpose AS image_purpose,
+      f.mime_type AS image_mime_type,
+      f.byte_size AS image_byte_size,
+      f.created_at AS image_created_at,
+      tp.created_at,
+      tp.updated_at
+    FROM trade_posts tp
+    LEFT JOIN trade_post_images tpi
+      ON tpi.post_id = tp.id
+     AND tpi.display_order = 0
+    LEFT JOIN files f
+      ON f.id = tpi.file_id
+    WHERE tp.deleted_at IS NULL
+    <if test="keywordLike != null">
+      AND (
+        tp.title LIKE #{keywordLike} ESCAPE '\\'
+        OR tp.body LIKE #{keywordLike} ESCAPE '\\'
+      )
+    </if>
+    <if test="tradeType != null">
+      AND tp.trade_type = #{tradeType}
+    </if>
+    <if test="categoryIds != null and !categoryIds.isEmpty()">
+      AND tp.category_id IN
+      <foreach collection="categoryIds" item="categoryId" open="(" separator="," close=")">
+        #{categoryId}
+      </foreach>
+    </if>
+    <if test="regionIds != null and !regionIds.isEmpty()">
+      AND tp.region_id IN
+      <foreach collection="regionIds" item="regionId" open="(" separator="," close=")">
+        #{regionId}
+      </foreach>
+    </if>
+    <if test="minPrice != null">
+      AND tp.price &gt;= #{minPrice}
+    </if>
+    <if test="maxPrice != null">
+      AND tp.price &lt;= #{maxPrice}
+    </if>
+    <if test="excludeCompleted">
+      AND tp.status != 'COMPLETED'
+    </if>
+    <choose>
+      <when test="sort.name() == 'PRICE_ASC'">
+        ORDER BY tp.price ASC, tp.id ASC
+      </when>
+      <otherwise>
+        ORDER BY tp.created_at DESC, tp.id DESC
+      </otherwise>
+    </choose>
+    LIMIT #{limitPlusOne} OFFSET #{offset}
+  </select>
+
+</mapper>

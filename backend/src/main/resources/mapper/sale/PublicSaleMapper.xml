@@ -1,0 +1,150 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+    PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+    "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ssafy.market.sale.mapper.PublicSaleMapper">
+
+  <resultMap id="SaleSummaryRowResultMap" type="com.ssafy.market.sale.domain.SaleSummaryRow">
+    <constructor>
+      <idArg column="id" javaType="_long" />
+      <arg column="product_id" javaType="_long" />
+      <arg column="title" javaType="java.lang.String" />
+      <arg column="category_id" javaType="_long" />
+      <arg column="seller_id" javaType="_long" />
+      <arg column="seller_display_name" javaType="java.lang.String" />
+      <arg column="seller_introduction" javaType="java.lang.String" />
+      <arg column="seller_customer_phone" javaType="java.lang.String" />
+      <arg column="seller_store_url" javaType="java.lang.String" />
+      <arg column="image_id" javaType="java.lang.Long" />
+      <arg column="image_purpose" javaType="java.lang.String" />
+      <arg column="image_mime_type" javaType="java.lang.String" />
+      <arg column="image_byte_size" javaType="java.lang.Long" />
+      <arg column="image_created_at" javaType="java.time.LocalDateTime" />
+      <arg column="unit_price" javaType="_long" />
+      <arg column="delivery_fee" javaType="_long" />
+      <arg column="starts_at" javaType="java.time.LocalDateTime" />
+      <arg column="ends_at" javaType="java.time.LocalDateTime" />
+      <arg column="supply_quantity" javaType="_int" />
+      <arg column="held_quantity" javaType="_int" />
+      <arg column="sold_quantity" javaType="_int" />
+      <arg column="restricted" javaType="_boolean" />
+    </constructor>
+  </resultMap>
+
+  <sql id="restrictedCondition">
+    (
+      cct.category_id IS NULL
+      OR pc_cert.product_id IS NULL
+      OR pc_recall.product_id IS NULL
+      OR NOT (pc_recall.result_status IN ('SUCCESS', 'EMPTY') AND pc_recall.restriction_found = FALSE)
+      OR pc_cert.restriction_found = TRUE
+      OR pc_cert.result_status = 'ERROR'
+      OR pc_cert.match_status = 'MISMATCH'
+      OR (pc_cert.result_status = 'EMPTY' AND cct.allow_cert_empty = FALSE)
+      OR (pc_cert.result_status = 'UNSUPPORTED' AND cct.allow_unsupported = FALSE)
+      OR (pc_cert.result_status = 'SUCCESS' AND cct.match_required = TRUE AND pc_cert.match_status != 'MATCH')
+      OR pc_cert.result_status NOT IN ('SUCCESS', 'EMPTY', 'UNSUPPORTED')
+    )
+  </sql>
+
+  <select id="findPublicSales" resultMap="SaleSummaryRowResultMap">
+    SELECT
+      s.id,
+      s.product_id,
+      s.title,
+      s.category_id,
+      s.seller_id,
+      sp.display_name AS seller_display_name,
+      sp.introduction AS seller_introduction,
+      sp.customer_phone AS seller_customer_phone,
+      sp.store_url AS seller_store_url,
+      f.id AS image_id,
+      f.purpose AS image_purpose,
+      f.mime_type AS image_mime_type,
+      f.byte_size AS image_byte_size,
+      f.created_at AS image_created_at,
+      s.unit_price,
+      s.delivery_fee,
+      s.starts_at,
+      s.ends_at,
+      s.supply_quantity,
+      s.held_quantity,
+      s.sold_quantity,
+      CASE WHEN <include refid="restrictedCondition" /> THEN TRUE ELSE FALSE END AS restricted
+    FROM sales s
+    INNER JOIN products p ON p.id = s.product_id
+    INNER JOIN seller_profiles sp ON sp.member_id = s.seller_id
+    LEFT JOIN category_certification_types cct
+      ON cct.category_id = p.category_id
+     AND cct.certification_type = p.certification_type
+    LEFT JOIN product_checks pc_cert
+      ON pc_cert.product_id = p.id
+     AND pc_cert.check_kind = 'CERTIFICATION'
+    LEFT JOIN product_checks pc_recall
+      ON pc_recall.product_id = p.id
+     AND pc_recall.check_kind = 'RECALL'
+    LEFT JOIN product_images pi
+      ON pi.product_id = p.id
+     AND pi.display_order = 0
+    LEFT JOIN files f
+      ON f.id = pi.file_id
+    <where>
+      <if test="keywordLike != null">
+        AND (
+          s.title LIKE #{keywordLike} ESCAPE '\\'
+          OR COALESCE(CAST(JSON_EXTRACT(p.description_doc, '$..text') AS CHAR), '')
+            LIKE #{keywordLike} ESCAPE '\\'
+        )
+      </if>
+      <if test="categoryIds != null and !categoryIds.isEmpty()">
+        AND s.category_id IN
+        <foreach collection="categoryIds" item="categoryId" open="(" separator="," close=")">
+          #{categoryId}
+        </foreach>
+      </if>
+      <if test="minPrice != null">
+        AND s.unit_price &gt;= #{minPrice}
+      </if>
+      <if test="maxPrice != null">
+        AND s.unit_price &lt;= #{maxPrice}
+      </if>
+      <if test="displayStatus != null">
+        <choose>
+          <when test="displayStatus.name() == 'RESTRICTED'">
+            AND <include refid="restrictedCondition" />
+          </when>
+          <when test="displayStatus.name() == 'ENDED'">
+            AND NOT <include refid="restrictedCondition" />
+            AND #{nowUtc} &gt;= s.ends_at
+          </when>
+          <when test="displayStatus.name() == 'SCHEDULED'">
+            AND NOT <include refid="restrictedCondition" />
+            AND #{nowUtc} &lt; s.starts_at
+          </when>
+          <when test="displayStatus.name() == 'SOLD_OUT'">
+            AND NOT <include refid="restrictedCondition" />
+            AND #{nowUtc} &gt;= s.starts_at
+            AND #{nowUtc} &lt; s.ends_at
+            AND (s.supply_quantity - s.held_quantity - s.sold_quantity) &lt;= 0
+          </when>
+          <when test="displayStatus.name() == 'ON_SALE'">
+            AND NOT <include refid="restrictedCondition" />
+            AND #{nowUtc} &gt;= s.starts_at
+            AND #{nowUtc} &lt; s.ends_at
+            AND (s.supply_quantity - s.held_quantity - s.sold_quantity) &gt; 0
+          </when>
+        </choose>
+      </if>
+    </where>
+    <choose>
+      <when test="sort.name() == 'STARTS_DESC'">
+        ORDER BY s.starts_at DESC, s.id DESC
+      </when>
+      <otherwise>
+        ORDER BY s.starts_at ASC, s.id ASC
+      </otherwise>
+    </choose>
+    LIMIT #{limitPlusOne} OFFSET #{offset}
+  </select>
+
+</mapper>
