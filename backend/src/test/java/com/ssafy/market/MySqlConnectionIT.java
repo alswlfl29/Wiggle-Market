@@ -10,7 +10,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 
 /** Explicit opt-in check: uses local .env or DB_URL, DB_USERNAME and DB_PASSWORD. */
-@SpringBootTest
+@SpringBootTest(properties = "app.security.pii.require-key-on-startup=false")
 @ActiveProfiles("db")
 class MySqlConnectionIT {
   @Autowired SqlSessionFactory sqlSessionFactory;

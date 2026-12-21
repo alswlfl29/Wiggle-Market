@@ -9,17 +9,22 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.annotation.Transactional;
 
 /** Explicit opt-in read-only MyBatis XML/SQL verification against local MySQL 8.4. */
-@SpringBootTest
+@SpringBootTest(properties = "app.security.pii.require-key-on-startup=false")
 @ActiveProfiles("db")
 @Transactional(readOnly = true)
 class MetaMapperReadOnlyIT {
 
   @Autowired private CategoryMapper categoryMapper;
+  @Autowired private CategoryPolicyMapper categoryPolicyMapper;
   @Autowired private RegionMapper regionMapper;
 
   @Test
   void executesCategoryAndRegionReadOnlyQueriesOnRealMySql() {
     assertThat(categoryMapper.findAllOrdered()).isNotNull();
+    assertThat(categoryMapper.findById(1L)).isNotNull();
+    assertThat(categoryPolicyMapper.findProductFieldsByCategoryId(101L)).isNotNull();
+    assertThat(categoryPolicyMapper.findNoticeFieldsByCategoryId(101L)).isNotNull();
+    assertThat(categoryPolicyMapper.findCertificationTypesByCategoryId(101L)).isNotNull();
     assertThat(regionMapper.findSidoRegions()).isNotNull();
     assertThat(regionMapper.findChildrenByParentId(1L)).isNotNull();
     assertThat(regionMapper.findById(1L)).isNotNull();

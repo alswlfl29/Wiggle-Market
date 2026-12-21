@@ -68,3 +68,20 @@ export type {
 
 export { default as UiStateView } from './UiStateView.vue';
 export type { UiStateViewProps, UiStateViewType } from './UiStateView.vue';
+
+export { default as UiTopNavigation } from './UiTopNavigation.vue';
+export type {
+  UiTopNavigationAlign,
+  UiTopNavigationProps,
+  UiTopNavigationVariant,
+} from './UiTopNavigation.vue';
+
+export { default as UiBottomNavigation, isBottomNavItemActive } from './UiBottomNavigation.vue';
+export type {
+  UiBottomNavIconName,
+  UiBottomNavItem,
+  UiBottomNavigationProps,
+} from './UiBottomNavigation.vue';
+
+export { default as UiStickyActionBar } from './UiStickyActionBar.vue';
+export type { UiStickyActionBarProps } from './UiStickyActionBar.vue';
