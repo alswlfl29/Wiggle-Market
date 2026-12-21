@@ -1,5 +1,6 @@
 package com.ssafy.market.meta.controller;
 
+import com.ssafy.market.auth.security.PublicApi;
 import com.ssafy.market.meta.dto.response.CategoryListResponse;
 import com.ssafy.market.meta.dto.response.RegistrationPolicyResponse;
 import com.ssafy.market.meta.service.CategoryPolicyService;
@@ -22,11 +23,13 @@ public class CategoryController {
   private final CategoryPolicyService categoryPolicyService;
 
   @GetMapping
+  @PublicApi
   public CategoryListResponse getCategories() {
     return categoryService.getCategories();
   }
 
   @GetMapping("/{categoryId}/registration-policy")
+  @PublicApi
   public RegistrationPolicyResponse getRegistrationPolicy(
       @PathVariable("categoryId")
           @Pattern(regexp = "^[1-9][0-9]*$", message = "양의 정수 품목 ID를 입력해 주세요.")

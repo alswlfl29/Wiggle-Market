@@ -31,7 +31,7 @@
 
 기본 `db` 프로필은 backend/.env의 로컬 접속 정보로 `wiggle_market`에 연결합니다. backend에서 `./mvnw spring-boot:run`을 실행하면 됩니다. .env는 Git에서 제외하고 소유자만 읽고 쓸 수 있도록 설정했습니다.
 
-다른 환경에서는 backend/.env.example을 .env로 복사해 설정하거나 `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`를 환경변수로 전달합니다. 환경변수가 로컬 파일보다 우선합니다. 로컬 DB는 utf8mb4·utf8mb4_0900_ai_ci이며 현재 테이블은 없습니다. 별도 테스트 DB와 업무 테이블은 생성하지 않았고 애플리케이션도 DDL을 자동 적용하지 않습니다.
+다른 환경에서는 backend/.env.example을 .env로 복사해 설정하거나 `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`를 환경변수로 전달합니다. 환경변수가 로컬 파일보다 우선합니다. #90 이후 기본 `db` 프로필 기동에는 Base64 인코딩된 32바이트 이상의 `JWT_SIGNING_KEY`도 필요하며, 쿠키 인증 쓰기 요청의 허용 출처는 `APP_ALLOWED_ORIGINS`(로컬 기본값 `http://127.0.0.1:5173`)로 지정합니다. DB 스키마는 [schema.sql](db/schema.sql)을 기준으로 하며 적용 여부는 환경별로 확인합니다. 애플리케이션은 DDL을 자동 적용하지 않습니다.
 
 DB 없는 골격 실행은 `SPRING_PROFILES_ACTIVE=bootstrap ./mvnw spring-boot:run`으로 선택할 수 있습니다. 기본 단위 기동 테스트도 bootstrap을 명시합니다. 이 모드의 health UP은 DB 연결 성공을 의미하지 않습니다. 임베디드 DB는 사용하지 않습니다.
 

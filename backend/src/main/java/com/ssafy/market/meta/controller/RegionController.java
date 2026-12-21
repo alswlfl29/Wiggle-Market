@@ -1,5 +1,6 @@
 package com.ssafy.market.meta.controller;
 
+import com.ssafy.market.auth.security.PublicApi;
 import com.ssafy.market.meta.dto.request.RegionResolveRequest;
 import com.ssafy.market.meta.dto.response.RegionListResponse;
 import com.ssafy.market.meta.dto.response.RegionResponse;
@@ -24,6 +25,7 @@ public class RegionController {
   private final RegionService regionService;
 
   @GetMapping
+  @PublicApi
   public RegionListResponse getRegions(
       @RequestParam(name = "parent_id", required = false)
           @Pattern(regexp = "^[1-9][0-9]*$", message = "양의 정수 ID를 입력해 주세요.")
@@ -32,6 +34,7 @@ public class RegionController {
   }
 
   @PostMapping("/resolve")
+  @PublicApi
   public RegionResponse resolveRegion(@Valid @RequestBody RegionResolveRequest request) {
     return regionService.resolveRegion(request);
   }

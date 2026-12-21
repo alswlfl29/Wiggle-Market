@@ -34,6 +34,9 @@ springdoc:
     tags-sorter: alpha
 app:
   security:
+    jwt:
+      signing-key: ${JWT_SIGNING_KEY:}
+    allowed-origins: ${APP_ALLOWED_ORIGINS:http://127.0.0.1:5173}
     pii:
       encryption-key: ${PII_ENCRYPTION_KEY:}
       require-key-on-startup: true
