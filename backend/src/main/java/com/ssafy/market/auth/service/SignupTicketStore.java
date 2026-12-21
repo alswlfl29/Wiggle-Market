@@ -1,0 +1,79 @@
+package com.ssafy.market.auth.service;
+
+import com.ssafy.market.auth.domain.AuthFlow;
+import com.ssafy.market.auth.domain.NaverUserProfile;
+import com.ssafy.market.common.error.ApiException;
+import com.ssafy.market.common.error.CommonErrorCode;
+import java.security.SecureRandom;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Base64;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
+import org.springframework.stereotype.Component;
+
+@Component
+public class SignupTicketStore {
+
+  public static final Duration TTL = Duration.ofMinutes(10);
+
+  private final Clock clock;
+  private final SecureRandom random = new SecureRandom();
+  private final ConcurrentHashMap<String, TicketEntry> entries = new ConcurrentHashMap<>();
+
+  public SignupTicketStore(Clock clock) {
+    this.clock = clock;
+  }
+
+  public IssuedSignupTicket issue(AuthFlow flow, String returnTo, NaverUserProfile profile) {
+    evictExpired();
+    String ticket = randomToken();
+    Instant expiresAt = clock.instant().plus(TTL);
+    entries.put(ticket, new TicketEntry(flow, returnTo, profile, expiresAt, new AtomicBoolean()));
+    return new IssuedSignupTicket(ticket, expiresAt);
+  }
+
+  public ConsumedSignupTicket consume(String ticket, AuthFlow expectedFlow) {
+    evictExpired();
+    if (ticket == null || ticket.isBlank()) {
+      throw new ApiException(CommonErrorCode.SIGNUP_TICKET_EXPIRED);
+    }
+    TicketEntry entry = entries.get(ticket);
+    if (entry == null || !clock.instant().isBefore(entry.expiresAt())) {
+      if (entry != null) {
+        entries.remove(ticket, entry);
+      }
+      throw new ApiException(CommonErrorCode.SIGNUP_TICKET_EXPIRED);
+    }
+    if (expectedFlow != null && entry.flow() != expectedFlow) {
+      throw new ApiException(CommonErrorCode.FORBIDDEN);
+    }
+    if (!entry.consumed().compareAndSet(false, true)) {
+      throw new ApiException(CommonErrorCode.SIGNUP_TICKET_EXPIRED);
+    }
+    return new ConsumedSignupTicket(entry.flow(), entry.returnTo(), entry.profile());
+  }
+
+  private void evictExpired() {
+    Instant now = clock.instant();
+    entries.entrySet().removeIf(entry -> !now.isBefore(entry.getValue().expiresAt()));
+  }
+
+  private String randomToken() {
+    byte[] bytes = new byte[32];
+    random.nextBytes(bytes);
+    return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+  }
+
+  public record IssuedSignupTicket(String ticket, Instant expiresAt) {}
+
+  public record ConsumedSignupTicket(AuthFlow flow, String returnTo, NaverUserProfile profile) {}
+
+  private record TicketEntry(
+      AuthFlow flow,
+      String returnTo,
+      NaverUserProfile profile,
+      Instant expiresAt,
+      AtomicBoolean consumed) {}
+}

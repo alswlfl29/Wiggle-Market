@@ -13,6 +13,7 @@ public final class SensitiveDataMasker {
 
   private static final String SENSITIVE_FIELD_NAMES =
       "(?:authorization|access_?token|refresh_?token|id_?token|token|secret|"
+          + "exchange_?code|signup_?ticket|oauth_?state|"
           + "client_?secret|jwt_?secret|secret_?key|signing_?key|pii_?encryption_?key|"
           + "encryption_?key|aes_?key|auth_?key|safety_?korea_?auth_?key|"
           + "password|passwd|db_?password|api_?key|payment_?key|billing_?key|"
