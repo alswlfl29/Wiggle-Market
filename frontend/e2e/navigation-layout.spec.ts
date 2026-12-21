@@ -35,6 +35,62 @@ test.describe('mobile navigation and layout (390x844)', () => {
   test('keeps long content end visible above sticky action bar without overlap', async ({
     page,
   }) => {
+    await page.route('**/api/v1/sales/sample-1', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          data: {
+            id: 'sample-1',
+            product_id: '601',
+            title: '아기 블록 기본 세트',
+            category_id: '11',
+            seller: { id: '20', display_name: '봄봄키즈' },
+            unit_price: 24000,
+            delivery_fee: 3000,
+            starts_at: '2026-12-14T01:00:00.000000Z',
+            ends_at: '2026-12-14T09:00:00.000000Z',
+            display_status: 'ON_SALE',
+            remaining_quantity: 28,
+            per_member_limit: 2,
+            dispatch_notice: '결제 완료 후 2영업일 이내 출고합니다.',
+            product: {
+              id: '601',
+              category_id: '11',
+              name: '아기 블록 기본 세트',
+              model_name: 'BB-01',
+              brand: '봄봄키즈',
+              manufacturer: '봄봄토이',
+              description_doc: {
+                type: 'doc',
+                content: Array.from({ length: 12 }, (_, idx) => ({
+                  type: 'paragraph',
+                  content: [
+                    {
+                      type: 'text',
+                      text: `상품 안내 문단 ${idx + 1}: 긴 본문 스크롤 시 마지막 안내 영역까지 하단 고정 액션 바에 가려지지 않고 도달할 수 있어야 합니다.`,
+                    },
+                  ],
+                })),
+              },
+              gallery: [],
+            },
+            viewer: {
+              remaining_limit: 2,
+              purchasable_quantity: 2,
+              pending_order_ids: [],
+              action: 'BUY',
+              role: 'MEMBER',
+            },
+          },
+          meta: {
+            request_id: 'req-e2e-nav-1',
+            server_time: '2026-12-14T01:00:00.000000Z',
+          },
+        }),
+      });
+    });
+
     await page.goto('/ticketing');
     await page.getByRole('link', { name: /아기 블록 기본 세트/ }).click();
     await expect(page).toHaveURL('/ticketing/sample-1');
@@ -48,7 +104,7 @@ test.describe('mobile navigation and layout (390x844)', () => {
       window.scrollTo(0, document.documentElement.scrollHeight);
     });
 
-    const endMarker = page.getByTestId('long-content-end');
+    const endMarker = page.getByTestId('detail-content-end');
     await expect(endMarker).toBeVisible();
 
     const endBox = await endMarker.boundingBox();
