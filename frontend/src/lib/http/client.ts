@@ -1,4 +1,9 @@
-import axios, { type AxiosInstance, type CreateAxiosDefaults } from 'axios';
+import axios, {
+  AxiosHeaders,
+  type AxiosInstance,
+  type CreateAxiosDefaults,
+  type RawAxiosHeaders,
+} from 'axios';
 import { createRequestInterceptor, type RequestInterceptorOptions } from './requestInterceptor';
 import { createResponseInterceptors, type UnauthorizedHandler } from './responseInterceptor';
 
@@ -20,15 +25,16 @@ export function setUnauthorizedHandler(handler: UnauthorizedHandler | null): voi
 
 export function createHttpClient(options: CreateHttpClientOptions = {}): AxiosInstance {
   const { getCsrfToken, onUnauthorized, headers, ...axiosConfig } = options;
+  const defaultHeaders = AxiosHeaders.from(headers as AxiosHeaders | RawAxiosHeaders | undefined);
+  if (!defaultHeaders.has('Accept')) {
+    defaultHeaders.set('Accept', 'application/json');
+  }
 
   const instance = axios.create({
     baseURL: import.meta.env.VITE_API_BASE_URL || '/api/v1',
     withCredentials: true,
     ...axiosConfig,
-    headers: {
-      Accept: 'application/json',
-      ...headers,
-    },
+    headers: defaultHeaders,
   });
 
   instance.interceptors.request.use(createRequestInterceptor({ getCsrfToken }));

@@ -239,6 +239,62 @@ describe('common http client', () => {
       code: 'TOKEN_EXPIRED',
     });
     expect(onUnauthorized).not.toHaveBeenCalled();
+
+    const signupTicketAdapter = vi.fn<AxiosAdapter>(async (config) => {
+      throw new AxiosError(
+        'Request failed with status code 401',
+        AxiosError.ERR_BAD_REQUEST,
+        config,
+        {},
+        {
+          status: 401,
+          statusText: 'Unauthorized',
+          headers: new AxiosHeaders(),
+          config,
+          data: {
+            error: {
+              code: 'SIGNUP_TICKET_EXPIRED',
+              message: '가입 티켓이 만료되었습니다.',
+              fields: [],
+              action: 'LOGIN',
+              context: null,
+            },
+            meta: {
+              request_id: 'req-401-signup',
+              server_time: '2026-12-21T05:01:30.000000Z',
+            },
+          },
+        },
+      );
+    });
+
+    const signupClient = createHttpClient({ adapter: signupTicketAdapter });
+    await expect(signupClient.post('/auth/signup/member', {})).rejects.toMatchObject({
+      status: 401,
+      code: 'SIGNUP_TICKET_EXPIRED',
+    });
+    expect(onUnauthorized).not.toHaveBeenCalled();
+  });
+
+  it('normalizes custom lowercase Accept header option without duplication', async () => {
+    const adapter = vi.fn<AxiosAdapter>(async (config) => {
+      expect(config.headers.get('Accept')).toBe('text/plain');
+      return {
+        data: 'ok',
+        status: 200,
+        statusText: 'OK',
+        headers: { 'content-type': 'text/plain' },
+        config,
+      };
+    });
+
+    const client = createHttpClient({
+      adapter,
+      headers: { accept: 'text/plain' },
+    });
+
+    const response = await client.get<string>('/health', { responseType: 'text' });
+    expect(response.data).toBe('ok');
   });
 
   it('distinguishes network failure and request cancellation as ApiError', async () => {

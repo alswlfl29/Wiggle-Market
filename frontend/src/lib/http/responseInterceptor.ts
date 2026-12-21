@@ -48,7 +48,7 @@ export function createResponseInterceptors(options: ResponseInterceptorOptions =
     const apiError = normalizeApiError(error);
     const skipAuthHandler = axios.isAxiosError(error) && Boolean(error.config?.skipAuthHandler);
 
-    if (apiError.isUnauthorized && !skipAuthHandler) {
+    if (apiError.isUnauthorized && apiError.code !== 'SIGNUP_TICKET_EXPIRED' && !skipAuthHandler) {
       const handler = options.getUnauthorizedHandler?.();
       if (handler) {
         try {
