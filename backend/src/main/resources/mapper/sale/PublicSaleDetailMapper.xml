@@ -1,0 +1,181 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+    PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+    "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ssafy.market.sale.mapper.PublicSaleDetailMapper">
+
+  <resultMap
+      id="PublicSaleDetailRecordResultMap"
+      type="com.ssafy.market.sale.domain.PublicSaleDetailRecord">
+    <constructor>
+      <idArg column="sale_id" javaType="_long" />
+      <arg column="product_id" javaType="_long" />
+      <arg column="seller_id" javaType="_long" />
+      <arg column="category_id" javaType="_long" />
+      <arg column="title" javaType="java.lang.String" />
+      <arg column="unit_price" javaType="_long" />
+      <arg column="delivery_fee" javaType="_long" />
+      <arg column="supply_quantity" javaType="_int" />
+      <arg column="per_member_limit" javaType="_int" />
+      <arg column="held_quantity" javaType="_int" />
+      <arg column="sold_quantity" javaType="_int" />
+      <arg column="starts_at" javaType="java.time.LocalDateTime" />
+      <arg column="ends_at" javaType="java.time.LocalDateTime" />
+      <arg column="dispatch_notice" javaType="java.lang.String" />
+      <arg column="seller_display_name" javaType="java.lang.String" />
+      <arg column="seller_introduction" javaType="java.lang.String" />
+      <arg column="seller_customer_phone" javaType="java.lang.String" />
+      <arg column="seller_store_url" javaType="java.lang.String" />
+      <arg column="product_name" javaType="java.lang.String" />
+      <arg column="model_name" javaType="java.lang.String" />
+      <arg column="derivative_model" javaType="java.lang.String" />
+      <arg column="seller_sku" javaType="java.lang.String" />
+      <arg column="brand" javaType="java.lang.String" />
+      <arg column="manufacturer" javaType="java.lang.String" />
+      <arg column="manufactured_on" javaType="java.time.LocalDate" />
+      <arg column="manufacture_date_precision" javaType="java.lang.String" />
+      <arg column="attribute_values_json" javaType="java.lang.String" />
+      <arg column="notice_values_json" javaType="java.lang.String" />
+      <arg column="quality_assurance" javaType="java.lang.String" />
+      <arg column="description_doc_json" javaType="java.lang.String" />
+      <arg column="certification_type" javaType="java.lang.String" />
+      <arg column="certification_number" javaType="java.lang.String" />
+      <arg column="allow_cert_empty" javaType="java.lang.Boolean" />
+      <arg column="allow_unsupported" javaType="java.lang.Boolean" />
+      <arg column="match_required" javaType="java.lang.Boolean" />
+    </constructor>
+  </resultMap>
+
+  <resultMap
+      id="ProductGalleryImageRecordResultMap"
+      type="com.ssafy.market.sale.domain.ProductGalleryImageRecord">
+    <constructor>
+      <idArg column="file_id" javaType="_long" />
+      <arg column="purpose" javaType="java.lang.String" />
+      <arg column="mime_type" javaType="java.lang.String" />
+      <arg column="byte_size" javaType="_long" />
+      <arg column="created_at" javaType="java.time.LocalDateTime" />
+      <arg column="display_order" javaType="_int" />
+    </constructor>
+  </resultMap>
+
+  <resultMap
+      id="ProductCheckRecordResultMap"
+      type="com.ssafy.market.sale.domain.ProductCheckRecord">
+    <constructor>
+      <arg column="check_kind" javaType="java.lang.String" />
+      <arg column="result_status" javaType="java.lang.String" />
+      <arg column="match_status" javaType="java.lang.String" />
+      <arg column="restriction_found" javaType="java.lang.Boolean" />
+      <arg column="result_data_json" javaType="java.lang.String" />
+      <arg column="checked_at" javaType="java.time.LocalDateTime" />
+    </constructor>
+  </resultMap>
+
+  <resultMap
+      id="MemberSaleUsageRecordResultMap"
+      type="com.ssafy.market.sale.domain.MemberSaleUsageRecord">
+    <constructor>
+      <arg column="held_quantity" javaType="_int" />
+      <arg column="paid_quantity" javaType="_int" />
+    </constructor>
+  </resultMap>
+
+  <select id="findSaleDetailById" resultMap="PublicSaleDetailRecordResultMap">
+    SELECT
+      s.id AS sale_id,
+      s.product_id,
+      s.seller_id,
+      s.category_id,
+      s.title,
+      s.unit_price,
+      s.delivery_fee,
+      s.supply_quantity,
+      s.per_member_limit,
+      s.held_quantity,
+      s.sold_quantity,
+      s.starts_at,
+      s.ends_at,
+      s.dispatch_notice,
+      sp.display_name AS seller_display_name,
+      sp.introduction AS seller_introduction,
+      sp.customer_phone AS seller_customer_phone,
+      sp.store_url AS seller_store_url,
+      p.name AS product_name,
+      p.model_name,
+      p.derivative_model,
+      p.seller_sku,
+      p.brand,
+      p.manufacturer,
+      p.manufactured_on,
+      p.manufacture_date_precision,
+      CAST(p.attribute_values AS CHAR) AS attribute_values_json,
+      CAST(p.notice_values AS CHAR) AS notice_values_json,
+      p.quality_assurance,
+      CAST(p.description_doc AS CHAR) AS description_doc_json,
+      p.certification_type,
+      p.certification_number,
+      cct.allow_cert_empty,
+      cct.allow_unsupported,
+      cct.match_required
+    FROM sales s
+    INNER JOIN products p
+      ON p.id = s.product_id
+    INNER JOIN seller_profiles sp
+      ON sp.member_id = s.seller_id
+    LEFT JOIN category_certification_types cct
+      ON cct.category_id = p.category_id
+     AND cct.certification_type = p.certification_type
+    WHERE s.id = #{saleId}
+  </select>
+
+  <select id="findProductGalleryImages" resultMap="ProductGalleryImageRecordResultMap">
+    SELECT
+      f.id AS file_id,
+      f.purpose,
+      f.mime_type,
+      f.byte_size,
+      f.created_at,
+      pi.display_order
+    FROM product_images pi
+    INNER JOIN files f
+      ON f.id = pi.file_id
+    WHERE pi.product_id = #{productId}
+    ORDER BY pi.display_order ASC, pi.file_id ASC
+  </select>
+
+  <select id="findProductChecks" resultMap="ProductCheckRecordResultMap">
+    SELECT
+      check_kind,
+      result_status,
+      match_status,
+      restriction_found,
+      CAST(result_data AS CHAR) AS result_data_json,
+      checked_at
+    FROM product_checks
+    WHERE product_id = #{productId}
+    ORDER BY check_kind ASC
+  </select>
+
+  <select id="findMemberSaleUsage" resultMap="MemberSaleUsageRecordResultMap">
+    SELECT
+      held_quantity,
+      paid_quantity
+    FROM sale_member_usage
+    WHERE sale_id = #{saleId}
+      AND member_id = #{memberId}
+  </select>
+
+  <select id="findPendingOrderIds" resultType="java.lang.Long">
+    SELECT id
+    FROM orders
+    WHERE sale_id = #{saleId}
+      AND buyer_id = #{buyerId}
+      AND (
+        status = 'PAYMENT_PENDING'
+        OR payment_status IN ('CANCELLING', 'CANCEL_UNKNOWN')
+      )
+    ORDER BY created_at DESC, id DESC
+  </select>
+
+</mapper>
