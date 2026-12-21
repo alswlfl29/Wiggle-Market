@@ -9,7 +9,13 @@ public enum OrderErrorCode implements ErrorCode {
   SALE_ENDED(HttpStatus.CONFLICT, "판매가 종료된 상품입니다.", ErrorAction.RELOAD),
   PRODUCT_RESTRICTED(HttpStatus.CONFLICT, "인증 또는 리콜 제한으로 구매할 수 없는 상품입니다.", ErrorAction.RELOAD),
   SOLD_OUT(HttpStatus.CONFLICT, "확보 가능한 재고가 부족합니다.", ErrorAction.RELOAD),
-  MEMBER_LIMIT_EXCEEDED(HttpStatus.CONFLICT, "회원별 누적 구매 한도를 초과했습니다.", ErrorAction.RELOAD);
+  MEMBER_LIMIT_EXCEEDED(HttpStatus.CONFLICT, "회원별 누적 구매 한도를 초과했습니다.", ErrorAction.RELOAD),
+  RESERVATION_EXPIRED(HttpStatus.CONFLICT, "재고 확보 기한이 만료되었습니다. 다시 시도해 주세요.", ErrorAction.RELOAD),
+  RESERVATION_NOT_AVAILABLE(HttpStatus.CONFLICT, "이미 사용되었거나 해제된 재고 확보 건입니다.", ErrorAction.RELOAD),
+  RESERVATION_MISMATCH(
+      HttpStatus.CONFLICT, "요청한 판매 정보 또는 수량이 재고 확보 건과 일치하지 않습니다.", ErrorAction.RELOAD),
+  PAYMENT_AMOUNT_MISMATCH(
+      HttpStatus.UNPROCESSABLE_CONTENT, "서버 계산 결제 금액과 일치하지 않습니다.", ErrorAction.RELOAD);
 
   private final HttpStatus httpStatus;
   private final String defaultMessage;
