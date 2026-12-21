@@ -6,9 +6,21 @@ public final class SensitiveDataMasker {
 
   private static final String REDACTED = "[REDACTED]";
   private static final String REDACTED_TOKEN = "[REDACTED_TOKEN]";
+  private static final String REDACTED_CIPHERTEXT = "[REDACTED_CIPHERTEXT]";
   private static final String REDACTED_EMAIL = "[REDACTED_EMAIL]";
   private static final String REDACTED_PHONE = "[REDACTED_PHONE]";
   private static final String REDACTED_ADDRESS = "[REDACTED_ADDRESS]";
+
+  private static final String SENSITIVE_FIELD_NAMES =
+      "(?:authorization|access_?token|refresh_?token|id_?token|token|secret|"
+          + "client_?secret|jwt_?secret|secret_?key|signing_?key|pii_?encryption_?key|"
+          + "encryption_?key|aes_?key|auth_?key|safety_?korea_?auth_?key|"
+          + "password|passwd|db_?password|api_?key|payment_?key|billing_?key|"
+          + "naver_?subject|legal_?name|phone_?enc|phone_?number|phone|mobile|email|"
+          + "road_?address_?enc|road_?address|detail_?address_?enc|detail_?address|"
+          + "jibun_?address|address|postal_?code|zip_?code|birth_?date_?enc|birth_?date|"
+          + "receiver_?name|recipient_?name_?enc|recipient_?name|"
+          + "delivery_?request_?enc|delivery_?request|account_?number)";
 
   private static final Pattern BEARER_PATTERN =
       Pattern.compile("(?i)\\bBearer\\s+[A-Za-z0-9._~+/=-]+");
@@ -16,21 +28,17 @@ public final class SensitiveDataMasker {
   private static final Pattern JWT_PATTERN =
       Pattern.compile("\\beyJ[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}\\b");
 
+  private static final Pattern CIPHERTEXT_PATTERN =
+      Pattern.compile("\\bv1:[A-Za-z0-9+/]{32,}={0,2}");
+
   private static final Pattern JSON_SENSITIVE_FIELD_PATTERN =
-      Pattern.compile(
-          "(?i)(\"(?:authorization|access_?token|refresh_?token|id_?token|token|secret|"
-              + "client_?secret|password|passwd|api_?key|payment_?key|billing_?key|"
-              + "phone|phone_?number|mobile|email|address|road_?address|detail_?address|"
-              + "jibun_?address|postal_?code|zip_?code|birth_?date|receiver_?name|"
-              + "recipient_?name|account_?number)\"\\s*:\\s*\")([^\"]*)(\")");
+      Pattern.compile("(?i)(\"" + SENSITIVE_FIELD_NAMES + "\"\\s*:\\s*\")([^\"]*)(\")");
 
   private static final Pattern KV_SENSITIVE_FIELD_PATTERN =
       Pattern.compile(
-          "(?i)(\\b(?:authorization|access_?token|refresh_?token|id_?token|token|secret|"
-              + "client_?secret|password|passwd|api_?key|payment_?key|billing_?key|"
-              + "phone|phone_?number|mobile|email|address|road_?address|detail_?address|"
-              + "jibun_?address|postal_?code|zip_?code|birth_?date|receiver_?name|"
-              + "recipient_?name|account_?number)\\s*[=:]\\s*)(?!Bearer\\b|\\[REDACTED)([^\\s,;\\r\\n\\]}\"]+)");
+          "(?i)(\\b"
+              + SENSITIVE_FIELD_NAMES
+              + "\\s*[=:]\\s*)(?!Bearer\\b|\\[REDACTED)([^\\s,;\\r\\n\\]}\"]+)");
 
   private static final Pattern EMAIL_PATTERN =
       Pattern.compile("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}");
@@ -53,6 +61,7 @@ public final class SensitiveDataMasker {
     }
     String masked = BEARER_PATTERN.matcher(input).replaceAll("Bearer " + REDACTED);
     masked = JWT_PATTERN.matcher(masked).replaceAll(REDACTED_TOKEN);
+    masked = CIPHERTEXT_PATTERN.matcher(masked).replaceAll(REDACTED_CIPHERTEXT);
     masked = JSON_SENSITIVE_FIELD_PATTERN.matcher(masked).replaceAll("$1" + REDACTED + "$3");
     masked = KV_SENSITIVE_FIELD_PATTERN.matcher(masked).replaceAll("$1" + REDACTED);
     masked = EMAIL_PATTERN.matcher(masked).replaceAll(REDACTED_EMAIL);
