@@ -17,4 +17,10 @@
     INNER JOIN member_roles mr ON mr.member_id = m.id
     WHERE m.naver_subject = #{naverSubject}
   </select>
+
+  <select id="findRegionById" resultType="java.lang.String">
+    SELECT region
+    FROM members
+    WHERE id = #{memberId}
+  </select>
 </mapper>

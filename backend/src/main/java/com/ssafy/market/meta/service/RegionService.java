@@ -119,6 +119,14 @@ public class RegionService {
     return List.copyOf(regionMapper.findDescendantIds(regionId));
   }
 
+  /** 회원 활동지역명(동·시군구)과 일치하는 지역 및 하위 지역 ID 목록을 반환한다. */
+  public List<Long> findDescendantRegionIdsByMemberRegionName(String regionName) {
+    if (regionName == null || regionName.isBlank()) {
+      return List.of();
+    }
+    return List.copyOf(regionMapper.findSelectableDescendantIdsByName(regionName.trim()));
+  }
+
   /** 지역 ID로 부모 경로를 포함한 {@link RegionResponse}를 조회한다. */
   public RegionResponse findRegionResponseById(long regionId) {
     List<Region> path = regionMapper.findAncestorsOrderedFromRoot(regionId);

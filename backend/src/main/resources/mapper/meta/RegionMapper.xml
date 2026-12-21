@@ -73,4 +73,21 @@
     ORDER BY id ASC
   </select>
 
+  <select id="findSelectableDescendantIdsByName" resultType="java.lang.Long">
+    WITH RECURSIVE region_tree AS (
+      SELECT id, 0 AS depth
+      FROM regions
+      WHERE name = #{name}
+        AND level IN ('SIGUNGU', 'DONG')
+      UNION ALL
+      SELECT r.id, rt.depth + 1 AS depth
+      FROM regions r
+      INNER JOIN region_tree rt ON r.parent_id = rt.id
+      WHERE rt.depth &lt; 3
+    )
+    SELECT DISTINCT id
+    FROM region_tree
+    ORDER BY id ASC
+  </select>
+
 </mapper>

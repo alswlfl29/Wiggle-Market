@@ -8,4 +8,6 @@ import org.apache.ibatis.annotations.Param;
 @Mapper
 public interface AuthMemberMapper {
   Optional<AuthMemberRecord> findByNaverSubject(@Param("naverSubject") String naverSubject);
+
+  Optional<String> findRegionById(@Param("memberId") long memberId);
 }

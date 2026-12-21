@@ -147,4 +147,61 @@
     LIMIT #{limitPlusOne} OFFSET #{offset}
   </select>
 
+  <select id="findHomeSales" resultMap="SaleSummaryRowResultMap">
+    SELECT
+      s.id,
+      s.product_id,
+      s.title,
+      s.category_id,
+      s.seller_id,
+      sp.display_name AS seller_display_name,
+      sp.introduction AS seller_introduction,
+      sp.customer_phone AS seller_customer_phone,
+      sp.store_url AS seller_store_url,
+      f.id AS image_id,
+      f.purpose AS image_purpose,
+      f.mime_type AS image_mime_type,
+      f.byte_size AS image_byte_size,
+      f.created_at AS image_created_at,
+      s.unit_price,
+      s.delivery_fee,
+      s.starts_at,
+      s.ends_at,
+      s.supply_quantity,
+      s.held_quantity,
+      s.sold_quantity,
+      FALSE AS restricted
+    FROM sales s
+    INNER JOIN products p ON p.id = s.product_id
+    INNER JOIN seller_profiles sp ON sp.member_id = s.seller_id
+    LEFT JOIN category_certification_types cct
+      ON cct.category_id = p.category_id
+     AND cct.certification_type = p.certification_type
+    LEFT JOIN product_checks pc_cert
+      ON pc_cert.product_id = p.id
+     AND pc_cert.check_kind = 'CERTIFICATION'
+    LEFT JOIN product_checks pc_recall
+      ON pc_recall.product_id = p.id
+     AND pc_recall.check_kind = 'RECALL'
+    LEFT JOIN product_images pi
+      ON pi.product_id = p.id
+     AND pi.display_order = 0
+    LEFT JOIN files f
+      ON f.id = pi.file_id
+    WHERE NOT <include refid="restrictedCondition" />
+      AND #{nowUtc} &lt; s.ends_at
+      AND s.starts_at &gt;= #{startsFromUtc}
+      <if test="startsBeforeUtc != null">
+        AND s.starts_at &lt; #{startsBeforeUtc}
+      </if>
+      <if test="categoryIds != null and !categoryIds.isEmpty()">
+        AND s.category_id IN
+        <foreach collection="categoryIds" item="categoryId" open="(" separator="," close=")">
+          #{categoryId}
+        </foreach>
+      </if>
+    ORDER BY s.starts_at ASC, s.id ASC
+    LIMIT #{limit}
+  </select>
+
 </mapper>
