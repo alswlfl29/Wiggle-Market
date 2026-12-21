@@ -302,6 +302,7 @@ onBeforeUnmount(() => {
     </header>
 
     <div
+      v-if="errorState?.state !== 'forbidden'"
       class="wm-order-list__filters"
       role="group"
       aria-label="주문 상태 필터"

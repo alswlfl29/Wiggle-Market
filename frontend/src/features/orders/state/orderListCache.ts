@@ -1,4 +1,12 @@
-import type { OrderCounts, OrderDetail, OrderFilterKey, OrderSummary } from '../types';
+import type { OrderCounts, OrderDetail, OrderFilterKey, OrderStatus, OrderSummary } from '../types';
+
+const STATUS_COUNT_KEY: Record<OrderStatus, keyof OrderCounts> = {
+  PAYMENT_PENDING: 'payment_pending',
+  PAID: 'paid',
+  FAILED: 'failed',
+  EXPIRED: 'expired',
+  CANCELLED: 'cancelled',
+};
 
 export interface OrderListSnapshot {
   filter: OrderFilterKey;
@@ -40,6 +48,16 @@ export function patchCachedOrderSummary(order: OrderDetail): void {
   const idx = cachedSnapshot.items.findIndex((item) => item.id === order.id);
   if (idx === -1) {
     return;
+  }
+  const previous = cachedSnapshot.items[idx];
+  if (previous && previous.status !== order.status) {
+    const prevKey = STATUS_COUNT_KEY[previous.status];
+    const nextKey = STATUS_COUNT_KEY[order.status];
+    cachedSnapshot.counts = {
+      ...cachedSnapshot.counts,
+      [prevKey]: Math.max(0, cachedSnapshot.counts[prevKey] - 1),
+      [nextKey]: cachedSnapshot.counts[nextKey] + 1,
+    };
   }
   cachedSnapshot.items[idx] = {
     id: order.id,

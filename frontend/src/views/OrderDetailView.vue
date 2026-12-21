@@ -198,6 +198,19 @@ async function handleRecheckResult() {
     if (controller.signal.aborted || (isApiError(error) && error.isCanceled)) {
       return;
     }
+    if (
+      isApiError(error) &&
+      (error.status === 401 ||
+        error.status === 403 ||
+        error.status === 404 ||
+        error.code === 'UNAUTHORIZED' ||
+        error.code === 'FORBIDDEN' ||
+        error.code === 'RESOURCE_NOT_FOUND')
+    ) {
+      order.value = null;
+      errorState.value = classifyDetailError(error);
+      return;
+    }
     recheckError.value =
       '결과 확인이 잠시 지연되고 있어요. 주문이 실패 처리된 것은 아니니 잠시 후 다시 확인해 주세요.';
   } finally {

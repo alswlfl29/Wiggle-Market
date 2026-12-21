@@ -98,7 +98,12 @@ function handleBack() {
     window.history.length > 1
   ) {
     const historyBack = (window.history.state as { back?: string | null } | null)?.back;
-    if (typeof historyBack === 'string' && (!backTo || historyBack.startsWith(backTo))) {
+    const matchesBackTo =
+      !backTo ||
+      historyBack === backTo ||
+      historyBack?.startsWith(`${backTo}?`) ||
+      historyBack?.startsWith(`${backTo}/`);
+    if (typeof historyBack === 'string' && matchesBackTo) {
       router.back();
       return;
     }
