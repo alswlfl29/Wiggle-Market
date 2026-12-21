@@ -46,13 +46,13 @@ export default createRouter({
     {
       path: '/ticketing/:id/order',
       name: 'ticketing-order',
-      component: () => import('../views/RouteShellView.vue'),
+      component: () => import('../views/TicketingOrderEntryView.vue'),
       meta: {
-        title: '주문 수량 선택',
-        description: '티켓팅 상품 구매 수량 선택 및 재고 확보 영역입니다.',
+        title: '배송지 입력',
+        description: '확보된 재고와 기한으로 배송지 입력에 진입하는 영역입니다.',
         showBack: true,
         showBottomNav: false,
-        hasStickyAction: true,
+        hasStickyAction: false,
         navKey: 'ticketing',
       },
     },
