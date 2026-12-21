@@ -747,8 +747,9 @@ function getRecallScopeMessage(scope: RecallScopeCheck, scopeLabel: string): str
 }
 
 .wm-cert-guidance__list {
+  list-style: none;
   margin: 0;
-  padding-left: var(--wm-space-4);
+  padding: 0;
   display: flex;
   flex-direction: column;
   gap: var(--wm-space-1);

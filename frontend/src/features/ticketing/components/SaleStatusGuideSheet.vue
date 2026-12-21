@@ -40,7 +40,13 @@ function close() {
       >
         <div class="wm-status-guide__head">
           <span class="wm-status-guide__title">{{ item.title }}</span>
-          <UiBadge v-if="item.key === activeKey" label="현재 상태" tone="brand" size="small" />
+          <UiBadge
+            v-if="item.key === activeKey"
+            label="현재 상태"
+            tone="brand"
+            variant="solid"
+            size="small"
+          />
         </div>
         <p class="wm-status-guide__desc">{{ item.description }}</p>
       </li>
