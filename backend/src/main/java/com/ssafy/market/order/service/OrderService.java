@@ -184,6 +184,9 @@ public class OrderService {
 
     LocalDateTime now =
         LocalDateTime.ofInstant(Instant.now(clock).truncatedTo(ChronoUnit.MICROS), ZoneOffset.UTC);
+    if (now.isBefore(reservation.createdAt())) {
+      now = reservation.createdAt();
+    }
     if (!now.isBefore(reservation.expiresAt())) {
       throw new ApiException(OrderErrorCode.RESERVATION_EXPIRED);
     }

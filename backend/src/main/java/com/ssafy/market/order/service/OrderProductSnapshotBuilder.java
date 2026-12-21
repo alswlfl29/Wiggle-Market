@@ -46,7 +46,14 @@ public class OrderProductSnapshotBuilder {
           FileSummaryResponse.of(
               row.fileId(), row.purpose(), row.mimeType(), row.byteSize(), row.createdAt());
       if (summary != null) {
-        galleryNode.add(jsonMapper.valueToTree(summary));
+        ObjectNode item = jsonMapper.createObjectNode();
+        item.put("id", summary.id());
+        item.put("purpose", summary.purpose());
+        item.put("mime_type", summary.mimeType());
+        item.put("byte_size", summary.byteSize());
+        item.put("content_url", summary.contentUrl());
+        putNullableString(item, "created_at", summary.createdAt());
+        galleryNode.add(item);
       }
     }
     root.set("gallery", galleryNode);

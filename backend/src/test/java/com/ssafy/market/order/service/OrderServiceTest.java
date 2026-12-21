@@ -131,6 +131,17 @@ class OrderServiceTest {
     assertThat(body.order().address().phone()).isEqualTo("01012345678");
     assertThat(body.order().productSnapshot().path("seller").path("display_name").asString(""))
         .isEqualTo("꼬물 장난감 상점");
+    assertThat(
+            body.order().productSnapshot().path("gallery").path(0).path("mime_type").asString(""))
+        .isEqualTo("image/jpeg");
+    assertThat(
+            body.order().productSnapshot().path("gallery").path(0).path("content_url").asString(""))
+        .isEqualTo("/api/v1/files/501/content");
+    assertThat(body.order().productSnapshot().path("gallery").path(0).path("byte_size").asLong())
+        .isEqualTo(184_320L);
+    assertThat(
+            body.order().productSnapshot().path("gallery").path(0).path("created_at").asString(""))
+        .isEqualTo("2026-12-14T01:00:00.000000Z");
     assertThat(body.order().productSnapshot().path("notice_fields")).hasSize(2);
 
     ArgumentCaptor<NewOrder> captor = ArgumentCaptor.forClass(NewOrder.class);

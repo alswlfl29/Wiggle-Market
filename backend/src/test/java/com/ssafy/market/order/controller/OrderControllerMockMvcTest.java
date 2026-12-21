@@ -211,6 +211,24 @@ class OrderControllerMockMvcTest {
         .andExpect(status().isNotFound())
         .andExpect(jsonPath("$.error.code").value("ORDER_REQUEST_NOT_FOUND"));
 
+    // Invalid UUID path variable -> 400 INVALID_INPUT
+    when(orderService.getOrderByClientRequestId(7L, "not-a-uuid"))
+        .thenThrow(
+            new ApiException(
+                CommonErrorCode.INVALID_INPUT,
+                CommonErrorCode.INVALID_INPUT.defaultMessage(),
+                java.util.List.of(
+                    new com.ssafy.market.common.error.FieldErrorItem(
+                        "client_request_id", "INVALID_FORMAT", "올바른 UUID 형식이어야 합니다."))));
+    mockMvc
+        .perform(
+            get("/api/v1/orders/by-request/not-a-uuid")
+                .cookie(new Cookie("wm_auth", token))
+                .accept(MediaType.APPLICATION_JSON))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.error.code").value("INVALID_INPUT"))
+        .andExpect(jsonPath("$.error.fields[0].field").value("client_request_id"));
+
     // SELLER -> 403 FORBIDDEN
     String sellerToken = jwtService.issue(9L);
     when(memberRoleMapper.findCurrentRole(9L)).thenReturn(Optional.of("SELLER"));
