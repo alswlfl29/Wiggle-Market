@@ -1,0 +1,385 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+    PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+    "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ssafy.market.order.mapper.OrderMapper">
+
+  <resultMap id="OrderRecordResultMap" type="com.ssafy.market.order.domain.OrderRecord">
+    <constructor>
+      <idArg column="id" javaType="java.lang.Long" />
+      <arg column="reservation_id" javaType="_long" />
+      <arg column="order_number" javaType="java.lang.String" />
+      <arg column="sale_id" javaType="_long" />
+      <arg column="buyer_id" javaType="_long" />
+      <arg column="client_request_id" javaType="java.lang.String" />
+      <arg column="unit_price" javaType="_long" />
+      <arg column="quantity" javaType="_int" />
+      <arg column="delivery_fee" javaType="_long" />
+      <arg column="total_amount" javaType="_long" />
+      <arg column="product_snapshot" javaType="java.lang.String" />
+      <arg column="dispatch_notice" javaType="java.lang.String" />
+      <arg column="status" javaType="com.ssafy.market.order.domain.OrderStatus" />
+      <arg column="allocation_state" javaType="com.ssafy.market.order.domain.OrderAllocationState" />
+      <arg column="expires_at" javaType="java.time.LocalDateTime" />
+      <arg column="paid_at" javaType="java.time.LocalDateTime" />
+      <arg column="cancelled_at" javaType="java.time.LocalDateTime" />
+      <arg column="payment_provider" javaType="com.ssafy.market.order.domain.PaymentProvider" />
+      <arg column="payment_key" javaType="java.lang.String" />
+      <arg column="payment_status" javaType="com.ssafy.market.order.domain.PaymentStatus" />
+      <arg column="cancel_origin" javaType="java.lang.String" />
+      <arg column="recipient_name_enc" javaType="java.lang.String" />
+      <arg column="phone_enc" javaType="java.lang.String" />
+      <arg column="postal_code" javaType="java.lang.String" />
+      <arg column="road_address_enc" javaType="java.lang.String" />
+      <arg column="detail_address_enc" javaType="java.lang.String" />
+      <arg column="delivery_request_enc" javaType="java.lang.String" />
+      <arg column="created_at" javaType="java.time.LocalDateTime" />
+      <arg column="updated_at" javaType="java.time.LocalDateTime" />
+    </constructor>
+  </resultMap>
+
+  <resultMap
+      id="OrderReservationLookupResultMap"
+      type="com.ssafy.market.order.domain.OrderReservationLookup">
+    <constructor>
+      <idArg column="id" javaType="_long" />
+      <arg column="buyer_id" javaType="_long" />
+      <arg column="sale_id" javaType="_long" />
+      <arg column="quantity" javaType="_int" />
+    </constructor>
+  </resultMap>
+
+  <resultMap
+      id="OrderSaleLockTargetResultMap"
+      type="com.ssafy.market.order.domain.OrderSaleLockTarget">
+    <constructor>
+      <idArg column="id" javaType="_long" />
+      <arg column="seller_id" javaType="_long" />
+      <arg column="product_id" javaType="_long" />
+      <arg column="category_id" javaType="_long" />
+      <arg column="unit_price" javaType="_long" />
+      <arg column="delivery_fee" javaType="_long" />
+      <arg column="dispatch_notice" javaType="java.lang.String" />
+      <arg column="held_quantity" javaType="_int" />
+      <arg column="sold_quantity" javaType="_int" />
+    </constructor>
+  </resultMap>
+
+  <resultMap
+      id="OrderSaleMemberUsageResultMap"
+      type="com.ssafy.market.order.domain.SaleMemberUsage">
+    <constructor>
+      <arg column="sale_id" javaType="_long" />
+      <arg column="member_id" javaType="_long" />
+      <arg column="held_quantity" javaType="_int" />
+      <arg column="paid_quantity" javaType="_int" />
+    </constructor>
+  </resultMap>
+
+  <resultMap
+      id="LockedOrderReservationResultMap"
+      type="com.ssafy.market.order.domain.OrderReservation">
+    <constructor>
+      <idArg column="id" javaType="java.lang.Long" />
+      <arg column="buyer_id" javaType="_long" />
+      <arg column="sale_id" javaType="_long" />
+      <arg column="quantity" javaType="_int" />
+      <arg column="client_request_id" javaType="java.lang.String" />
+      <arg column="state" javaType="com.ssafy.market.order.domain.OrderReservationState" />
+      <arg column="expires_at" javaType="java.time.LocalDateTime" />
+      <arg column="consumed_at" javaType="java.time.LocalDateTime" />
+      <arg column="released_at" javaType="java.time.LocalDateTime" />
+      <arg column="created_at" javaType="java.time.LocalDateTime" />
+      <arg column="updated_at" javaType="java.time.LocalDateTime" />
+    </constructor>
+  </resultMap>
+
+  <resultMap
+      id="OrderProductSnapshotSourceResultMap"
+      type="com.ssafy.market.order.domain.OrderProductSnapshotSource">
+    <constructor>
+      <idArg column="product_id" javaType="_long" />
+      <arg column="category_id" javaType="_long" />
+      <arg column="name" javaType="java.lang.String" />
+      <arg column="model_name" javaType="java.lang.String" />
+      <arg column="derivative_model" javaType="java.lang.String" />
+      <arg column="seller_sku" javaType="java.lang.String" />
+      <arg column="brand" javaType="java.lang.String" />
+      <arg column="manufacturer" javaType="java.lang.String" />
+      <arg column="manufactured_on" javaType="java.time.LocalDate" />
+      <arg column="manufacture_date_precision" javaType="java.lang.String" />
+      <arg column="attribute_values" javaType="java.lang.String" />
+      <arg column="notice_values" javaType="java.lang.String" />
+      <arg column="quality_assurance" javaType="java.lang.String" />
+      <arg column="description_doc" javaType="java.lang.String" />
+      <arg column="certification_type" javaType="java.lang.String" />
+      <arg column="certification_number" javaType="java.lang.String" />
+      <arg column="seller_id" javaType="_long" />
+      <arg column="seller_display_name" javaType="java.lang.String" />
+      <arg column="seller_introduction" javaType="java.lang.String" />
+      <arg column="seller_customer_phone" javaType="java.lang.String" />
+      <arg column="seller_store_url" javaType="java.lang.String" />
+    </constructor>
+  </resultMap>
+
+  <resultMap
+      id="OrderProductImageRowResultMap"
+      type="com.ssafy.market.order.domain.OrderProductImageRow">
+    <constructor>
+      <idArg column="file_id" javaType="_long" />
+      <arg column="purpose" javaType="java.lang.String" />
+      <arg column="mime_type" javaType="java.lang.String" />
+      <arg column="byte_size" javaType="_long" />
+      <arg column="created_at" javaType="java.time.LocalDateTime" />
+    </constructor>
+  </resultMap>
+
+  <resultMap
+      id="OrderPaymentOperationSummaryResultMap"
+      type="com.ssafy.market.order.domain.OrderPaymentOperationSummary">
+    <constructor>
+      <idArg column="id" javaType="_long" />
+      <arg column="kind" javaType="java.lang.String" />
+      <arg column="origin" javaType="java.lang.String" />
+      <arg column="status" javaType="java.lang.String" />
+      <arg column="created_at" javaType="java.time.LocalDateTime" />
+      <arg column="updated_at" javaType="java.time.LocalDateTime" />
+    </constructor>
+  </resultMap>
+
+  <select id="findByBuyerIdAndClientRequestId" resultMap="OrderRecordResultMap">
+    SELECT
+      id,
+      reservation_id,
+      order_number,
+      sale_id,
+      buyer_id,
+      client_request_id,
+      unit_price,
+      quantity,
+      delivery_fee,
+      total_amount,
+      CAST(product_snapshot AS CHAR) AS product_snapshot,
+      dispatch_notice,
+      status,
+      allocation_state,
+      expires_at,
+      paid_at,
+      cancelled_at,
+      payment_provider,
+      payment_key,
+      payment_status,
+      cancel_origin,
+      recipient_name_enc,
+      phone_enc,
+      postal_code,
+      road_address_enc,
+      detail_address_enc,
+      delivery_request_enc,
+      created_at,
+      updated_at
+    FROM orders
+    WHERE buyer_id = #{buyerId}
+      AND client_request_id = #{clientRequestId}
+  </select>
+
+  <select id="findReservationLookupById" resultMap="OrderReservationLookupResultMap">
+    SELECT
+      id,
+      buyer_id,
+      sale_id,
+      quantity
+    FROM order_reservations
+    WHERE id = #{reservationId}
+  </select>
+
+  <select id="lockSaleById" resultMap="OrderSaleLockTargetResultMap">
+    SELECT
+      id,
+      seller_id,
+      product_id,
+      category_id,
+      unit_price,
+      delivery_fee,
+      dispatch_notice,
+      held_quantity,
+      sold_quantity
+    FROM sales
+    WHERE id = #{saleId}
+    FOR UPDATE
+  </select>
+
+  <select id="lockSaleMemberUsage" resultMap="OrderSaleMemberUsageResultMap">
+    SELECT
+      sale_id,
+      member_id,
+      held_quantity,
+      paid_quantity
+    FROM sale_member_usage
+    WHERE sale_id = #{saleId}
+      AND member_id = #{memberId}
+    FOR UPDATE
+  </select>
+
+  <select id="lockReservationById" resultMap="LockedOrderReservationResultMap">
+    SELECT
+      id,
+      buyer_id,
+      sale_id,
+      quantity,
+      client_request_id,
+      state,
+      expires_at,
+      consumed_at,
+      released_at,
+      created_at,
+      updated_at
+    FROM order_reservations
+    WHERE id = #{reservationId}
+    FOR UPDATE
+  </select>
+
+  <select id="findProductSnapshotSource" resultMap="OrderProductSnapshotSourceResultMap">
+    SELECT
+      p.id AS product_id,
+      p.category_id,
+      p.name,
+      p.model_name,
+      p.derivative_model,
+      p.seller_sku,
+      p.brand,
+      p.manufacturer,
+      p.manufactured_on,
+      p.manufacture_date_precision,
+      CAST(p.attribute_values AS CHAR) AS attribute_values,
+      CAST(p.notice_values AS CHAR) AS notice_values,
+      p.quality_assurance,
+      CAST(p.description_doc AS CHAR) AS description_doc,
+      p.certification_type,
+      p.certification_number,
+      sp.member_id AS seller_id,
+      sp.display_name AS seller_display_name,
+      sp.introduction AS seller_introduction,
+      sp.customer_phone AS seller_customer_phone,
+      sp.store_url AS seller_store_url
+    FROM products p
+    INNER JOIN seller_profiles sp ON sp.member_id = p.seller_id
+    WHERE p.id = #{productId}
+  </select>
+
+  <select id="findProductGalleryImages" resultMap="OrderProductImageRowResultMap">
+    SELECT
+      f.id AS file_id,
+      f.purpose,
+      f.mime_type,
+      f.byte_size,
+      f.created_at
+    FROM product_images pi
+    INNER JOIN files f ON f.id = pi.file_id
+    WHERE pi.product_id = #{productId}
+    ORDER BY pi.display_order ASC, pi.file_id ASC
+  </select>
+
+  <update id="consumeReservation">
+    UPDATE order_reservations
+    SET state = 'CONSUMED',
+        consumed_at = #{consumedAt},
+        updated_at = #{consumedAt}
+    WHERE id = #{reservationId}
+      AND state = 'HELD'
+  </update>
+
+  <insert id="insertOrder" useGeneratedKeys="true" keyProperty="id">
+    INSERT INTO orders (
+      reservation_id,
+      order_number,
+      sale_id,
+      buyer_id,
+      client_request_id,
+      unit_price,
+      quantity,
+      delivery_fee,
+      total_amount,
+      product_snapshot,
+      dispatch_notice,
+      status,
+      allocation_state,
+      expires_at,
+      paid_at,
+      cancelled_at,
+      payment_provider,
+      payment_key,
+      payment_status,
+      cancel_origin,
+      recipient_name_enc,
+      phone_enc,
+      postal_code,
+      road_address_enc,
+      detail_address_enc,
+      delivery_request_enc,
+      created_at,
+      updated_at
+    ) VALUES (
+      #{reservationId},
+      #{orderNumber},
+      #{saleId},
+      #{buyerId},
+      #{clientRequestId},
+      #{unitPrice},
+      #{quantity},
+      #{deliveryFee},
+      #{totalAmount},
+      #{productSnapshotJson},
+      #{dispatchNotice},
+      #{status},
+      #{allocationState},
+      #{expiresAt},
+      #{paidAt},
+      NULL,
+      #{paymentProvider},
+      NULL,
+      #{paymentStatus},
+      NULL,
+      #{recipientNameEnc},
+      #{phoneEnc},
+      #{postalCode},
+      #{roadAddressEnc},
+      #{detailAddressEnc},
+      #{deliveryRequestEnc},
+      #{createdAt},
+      #{createdAt}
+    )
+  </insert>
+
+  <update id="moveSaleHeldToSold">
+    UPDATE sales
+    SET held_quantity = held_quantity - #{quantity},
+        sold_quantity = sold_quantity + #{quantity}
+    WHERE id = #{saleId}
+      AND held_quantity &gt;= #{quantity}
+  </update>
+
+  <update id="moveMemberHeldToPaid">
+    UPDATE sale_member_usage
+    SET held_quantity = held_quantity - #{quantity},
+        paid_quantity = paid_quantity + #{quantity}
+    WHERE sale_id = #{saleId}
+      AND member_id = #{memberId}
+      AND held_quantity &gt;= #{quantity}
+  </update>
+
+  <select id="findLatestPaymentOperation" resultMap="OrderPaymentOperationSummaryResultMap">
+    SELECT
+      id,
+      kind,
+      origin,
+      status,
+      created_at,
+      updated_at
+    FROM payment_operations
+    WHERE order_id = #{orderId}
+    ORDER BY created_at DESC, id DESC
+    LIMIT 1
+  </select>
+
+</mapper>
