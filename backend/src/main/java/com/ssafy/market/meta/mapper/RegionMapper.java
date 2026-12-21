@@ -20,4 +20,6 @@ public interface RegionMapper {
   List<Region> findAncestorsOrderedFromRoot(@Param("regionId") Long regionId);
 
   List<Long> findDescendantIds(@Param("rootId") Long rootId);
+
+  List<Long> findSelectableDescendantIdsByName(@Param("name") String name);
 }
