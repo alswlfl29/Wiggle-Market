@@ -4,7 +4,7 @@ test('loads the built Vue application', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Wiggle Market' })).toBeVisible();
-  await expect(page.getByText('프로젝트 실행 환경이 준비되었습니다.')).toBeVisible();
+  await expect(page.getByTestId('home-brand')).toHaveText('꼬물장터');
+  await expect(page.getByRole('heading', { name: /육아용품을\s*찾아보세요/ })).toBeVisible();
   expect(errors).toEqual([]);
 });
