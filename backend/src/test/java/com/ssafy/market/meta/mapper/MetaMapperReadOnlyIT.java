@@ -9,7 +9,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.annotation.Transactional;
 
 /** Explicit opt-in read-only MyBatis XML/SQL verification against local MySQL 8.4. */
-@SpringBootTest
+@SpringBootTest(properties = "app.security.pii.require-key-on-startup=false")
 @ActiveProfiles("db")
 @Transactional(readOnly = true)
 class MetaMapperReadOnlyIT {
