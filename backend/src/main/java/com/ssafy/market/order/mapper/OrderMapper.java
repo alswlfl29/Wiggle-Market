@@ -1,6 +1,7 @@
 package com.ssafy.market.order.mapper;
 
 import com.ssafy.market.order.domain.NewOrder;
+import com.ssafy.market.order.domain.OrderListQuery;
 import com.ssafy.market.order.domain.OrderPaymentOperationSummary;
 import com.ssafy.market.order.domain.OrderProductImageRow;
 import com.ssafy.market.order.domain.OrderProductSnapshotSource;
@@ -8,6 +9,8 @@ import com.ssafy.market.order.domain.OrderRecord;
 import com.ssafy.market.order.domain.OrderReservation;
 import com.ssafy.market.order.domain.OrderReservationLookup;
 import com.ssafy.market.order.domain.OrderSaleLockTarget;
+import com.ssafy.market.order.domain.OrderStatusCountRow;
+import com.ssafy.market.order.domain.OrderSummaryRow;
 import com.ssafy.market.order.domain.SaleMemberUsage;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -20,6 +23,16 @@ public interface OrderMapper {
 
   Optional<OrderRecord> findByBuyerIdAndClientRequestId(
       @Param("buyerId") long buyerId, @Param("clientRequestId") String clientRequestId);
+
+  Optional<OrderRecord> findByIdAndBuyerId(
+      @Param("orderId") long orderId, @Param("buyerId") long buyerId);
+
+  List<OrderSummaryRow> findMyOrderSummaries(OrderListQuery query);
+
+  List<OrderStatusCountRow> countMyOrdersByStatus(
+      @Param("buyerId") long buyerId,
+      @Param("fromUtc") LocalDateTime fromUtc,
+      @Param("toUtc") LocalDateTime toUtc);
 
   Optional<OrderReservationLookup> findReservationLookupById(
       @Param("reservationId") long reservationId);
@@ -49,4 +62,6 @@ public interface OrderMapper {
       @Param("quantity") int quantity);
 
   Optional<OrderPaymentOperationSummary> findLatestPaymentOperation(@Param("orderId") long orderId);
+
+  List<String> findActivePaymentOperationKinds(@Param("orderId") long orderId);
 }

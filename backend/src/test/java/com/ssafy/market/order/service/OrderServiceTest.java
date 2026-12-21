@@ -21,6 +21,7 @@ import com.ssafy.market.meta.domain.FieldValueType;
 import com.ssafy.market.meta.mapper.CategoryPolicyMapper;
 import com.ssafy.market.order.domain.NewOrder;
 import com.ssafy.market.order.domain.OrderAllocationState;
+import com.ssafy.market.order.domain.OrderListQuery;
 import com.ssafy.market.order.domain.OrderPaymentOperationSummary;
 import com.ssafy.market.order.domain.OrderProductImageRow;
 import com.ssafy.market.order.domain.OrderProductSnapshotSource;
@@ -30,11 +31,15 @@ import com.ssafy.market.order.domain.OrderReservationLookup;
 import com.ssafy.market.order.domain.OrderReservationState;
 import com.ssafy.market.order.domain.OrderSaleLockTarget;
 import com.ssafy.market.order.domain.OrderStatus;
+import com.ssafy.market.order.domain.OrderStatusCountRow;
+import com.ssafy.market.order.domain.OrderSummaryRow;
 import com.ssafy.market.order.domain.PaymentProvider;
 import com.ssafy.market.order.domain.PaymentStatus;
 import com.ssafy.market.order.domain.SaleMemberUsage;
 import com.ssafy.market.order.dto.request.CreateOrderRequest;
 import com.ssafy.market.order.dto.request.OrderAddressRequest;
+import com.ssafy.market.order.dto.response.OrderDetailResponse;
+import com.ssafy.market.order.dto.response.OrderListResponse;
 import com.ssafy.market.order.dto.response.OrderResultResponse;
 import com.ssafy.market.order.error.OrderErrorCode;
 import com.ssafy.market.order.mapper.OrderMapper;
@@ -471,19 +476,317 @@ class OrderServiceTest {
         .thenReturn(
             Optional.of(
                 new OrderPaymentOperationSummary(
-                    1601L, "APPROVE", "BUYER", "UNKNOWN", RSV_CREATED, RSV_CREATED)));
+                    1601L, "APPROVE", "BUYER", "UNKNOWN", null, null, RSV_CREATED, RSV_CREATED)));
+    when(orderMapper.findActivePaymentOperationKinds(5001L)).thenReturn(List.of("APPROVE"));
 
     OrderResultResponse response = orderService.getOrderByClientRequestId(7L, ORDER_UUID);
     assertThat(response.result()).isEqualTo("CHECK_REQUIRED");
     assertThat(response.nextCheckAfterSeconds()).isEqualTo(5);
     assertThat(response.order().latestOperation()).isNotNull();
     assertThat(response.order().latestOperation().id()).isEqualTo("1601");
+    assertThat(response.order().canPay()).isFalse();
+    assertThat(response.order().canCancel()).isFalse();
+    assertThat(response.order().requiresResultCheck()).isTrue();
+    assertThat(response.order().nextAction()).isEqualTo("CHECK_RESULT");
 
     when(orderMapper.findByBuyerIdAndClientRequestId(8L, ORDER_UUID)).thenReturn(Optional.empty());
     assertThatThrownBy(() -> orderService.getOrderByClientRequestId(8L, ORDER_UUID))
         .isInstanceOf(ApiException.class)
         .extracting(ex -> ((ApiException) ex).errorCode())
         .isEqualTo(CommonErrorCode.ORDER_REQUEST_NOT_FOUND);
+  }
+
+  @Test
+  void listsMyOrdersWithPeriodFilterAndCountsExcludingStatusFilter() {
+    OrderSummaryRow row1 =
+        new OrderSummaryRow(
+            5002L,
+            "TEST-20261214-000902",
+            801L,
+            "아기 블록 기본 세트",
+            1,
+            24_000L,
+            3_000L,
+            27_000L,
+            OrderStatus.PAID,
+            PaymentProvider.TOSS_TEST,
+            PaymentStatus.SUCCEEDED,
+            OrderAllocationState.SOLD,
+            null,
+            RSV_CREATED.plusMinutes(2),
+            RSV_CREATED.plusMinutes(3),
+            RSV_EXPIRES.plusMinutes(2),
+            RSV_CREATED.plusMinutes(3),
+            null);
+    OrderSummaryRow row2 =
+        new OrderSummaryRow(
+            5001L,
+            "TEST-20261214-000901",
+            801L,
+            "아기 블록 기본 세트",
+            1,
+            24_000L,
+            3_000L,
+            27_000L,
+            OrderStatus.PAID,
+            PaymentProvider.NO_CHARGE,
+            PaymentStatus.SUCCEEDED,
+            OrderAllocationState.SOLD,
+            null,
+            RSV_CREATED,
+            RSV_CREATED,
+            RSV_EXPIRES,
+            RSV_CREATED,
+            null);
+
+    when(orderMapper.findMyOrderSummaries(any(OrderListQuery.class)))
+        .thenReturn(List.of(row1, row2));
+    when(orderMapper.countMyOrdersByStatus(
+            eq(7L),
+            eq(LocalDateTime.of(2026, 12, 13, 15, 0, 0)),
+            eq(LocalDateTime.of(2026, 12, 14, 15, 0, 0))))
+        .thenReturn(
+            List.of(
+                new OrderStatusCountRow(OrderStatus.PAYMENT_PENDING, 2L),
+                new OrderStatusCountRow(OrderStatus.PAID, 3L),
+                new OrderStatusCountRow(OrderStatus.EXPIRED, 1L)));
+
+    OrderListResponse response =
+        orderService.getMyOrders(
+            7L, "PAID", "2026-12-14T00:00:00+09:00", "2026-12-15T00:00:00+09:00", 1, 1);
+
+    ArgumentCaptor<OrderListQuery> queryCaptor = ArgumentCaptor.forClass(OrderListQuery.class);
+    verify(orderMapper).findMyOrderSummaries(queryCaptor.capture());
+    assertThat(queryCaptor.getValue().buyerId()).isEqualTo(7L);
+    assertThat(queryCaptor.getValue().status()).isEqualTo(OrderStatus.PAID);
+    assertThat(queryCaptor.getValue().fromUtc())
+        .isEqualTo(LocalDateTime.of(2026, 12, 13, 15, 0, 0));
+    assertThat(queryCaptor.getValue().toUtc()).isEqualTo(LocalDateTime.of(2026, 12, 14, 15, 0, 0));
+    assertThat(queryCaptor.getValue().limit()).isEqualTo(2);
+    assertThat(queryCaptor.getValue().offset()).isEqualTo(0L);
+
+    assertThat(response.items()).hasSize(1);
+    assertThat(response.items().get(0).id()).isEqualTo("5002");
+    assertThat(response.hasNext()).isTrue();
+    assertThat(response.counts().all()).isEqualTo(6L);
+    assertThat(response.counts().paymentPending()).isEqualTo(2L);
+    assertThat(response.counts().paid()).isEqualTo(3L);
+    assertThat(response.counts().failed()).isEqualTo(0L);
+    assertThat(response.counts().expired()).isEqualTo(1L);
+    assertThat(response.counts().cancelled()).isEqualTo(0L);
+  }
+
+  @Test
+  void rejectsInvalidMyOrderListQueryParameters() {
+    assertThatThrownBy(() -> orderService.getMyOrders(7L, "INVALID", null, null, 1, 20))
+        .isInstanceOf(ApiException.class)
+        .extracting(ex -> ((ApiException) ex).errorCode())
+        .isEqualTo(CommonErrorCode.INVALID_INPUT);
+
+    // Offset required on from/to
+    assertThatThrownBy(() -> orderService.getMyOrders(7L, null, "2026-12-14T00:00:00", null, 1, 20))
+        .isInstanceOf(ApiException.class)
+        .extracting(ex -> ((ApiException) ex).errorCode())
+        .isEqualTo(CommonErrorCode.INVALID_INPUT);
+
+    // from >= to rejected
+    assertThatThrownBy(() ->
+            orderService.getMyOrders(
+                7L, null, "2026-12-14T01:00:00Z", "2026-12-14T01:00:00Z", 1, 20))
+        .isInstanceOf(ApiException.class)
+        .extracting(ex -> ((ApiException) ex).errorCode())
+        .isEqualTo(CommonErrorCode.INVALID_INPUT);
+
+    // page < 1 and size > 100 rejected
+    assertThatThrownBy(() -> orderService.getMyOrders(7L, null, null, null, 0, 101))
+        .isInstanceOf(ApiException.class)
+        .extracting(ex -> ((ApiException) ex).errorCode())
+        .isEqualTo(CommonErrorCode.INVALID_INPUT);
+  }
+
+  @Test
+  void evaluatesCanPayAndCanCancelBoundariesOnOrderDetail() {
+    // 1. Positive READY within expires_at -> can_pay=true, can_cancel=false, next_action=PAY
+    OrderRecord readyWithinDeadline =
+        sampleOrderRecord(
+            5001L,
+            27_000L,
+            OrderStatus.PAYMENT_PENDING,
+            PaymentProvider.TOSS_TEST,
+            PaymentStatus.READY,
+            OrderAllocationState.HELD,
+            null,
+            LocalDateTime.ofInstant(FIXED_NOW, ZoneOffset.UTC).plusSeconds(1),
+            null,
+            null);
+    when(orderMapper.findByIdAndBuyerId(5001L, 7L)).thenReturn(Optional.of(readyWithinDeadline));
+    when(orderMapper.findLatestPaymentOperation(5001L)).thenReturn(Optional.empty());
+    when(orderMapper.findActivePaymentOperationKinds(5001L)).thenReturn(List.of());
+
+    OrderDetailResponse readyDetail = orderService.getMyOrderDetail(7L, "5001");
+    assertThat(readyDetail.canPay()).isTrue();
+    assertThat(readyDetail.canCancel()).isFalse();
+    assertThat(readyDetail.requiresResultCheck()).isFalse();
+    assertThat(readyDetail.nextAction()).isEqualTo("PAY");
+    assertThat(readyDetail.address().recipientName()).isEqualTo("김예시");
+
+    // 2. Positive READY at exact expires_at (now >= expires_at) -> can_pay=false, RETRY_PURCHASE
+    OrderRecord readyExpired =
+        sampleOrderRecord(
+            5002L,
+            27_000L,
+            OrderStatus.PAYMENT_PENDING,
+            PaymentProvider.TOSS_TEST,
+            PaymentStatus.READY,
+            OrderAllocationState.HELD,
+            null,
+            LocalDateTime.ofInstant(FIXED_NOW, ZoneOffset.UTC),
+            null,
+            null);
+    when(orderMapper.findByIdAndBuyerId(5002L, 7L)).thenReturn(Optional.of(readyExpired));
+    when(orderMapper.findLatestPaymentOperation(5002L)).thenReturn(Optional.empty());
+    when(orderMapper.findActivePaymentOperationKinds(5002L)).thenReturn(List.of());
+
+    OrderDetailResponse expiredReadyDetail = orderService.getMyOrderDetail(7L, "5002");
+    assertThat(expiredReadyDetail.canPay()).isFalse();
+    assertThat(expiredReadyDetail.canCancel()).isFalse();
+    assertThat(expiredReadyDetail.nextAction()).isEqualTo("RETRY_PURCHASE");
+
+    // 3. PAID/SUCCEEDED/SOLD with no active cancel -> can_cancel=true
+    OrderRecord paidNoActiveCancel =
+        sampleOrderRecord(
+            5003L,
+            0L,
+            OrderStatus.PAID,
+            PaymentProvider.NO_CHARGE,
+            PaymentStatus.SUCCEEDED,
+            OrderAllocationState.SOLD,
+            null,
+            RSV_EXPIRES,
+            RSV_CREATED,
+            null);
+    when(orderMapper.findByIdAndBuyerId(5003L, 7L)).thenReturn(Optional.of(paidNoActiveCancel));
+    when(orderMapper.findLatestPaymentOperation(5003L))
+        .thenReturn(
+            Optional.of(
+                new OrderPaymentOperationSummary(
+                    1602L,
+                    "CANCEL",
+                    "BUYER",
+                    "FAILED",
+                    "PG_REJECTED",
+                    RSV_CREATED.plusMinutes(1),
+                    RSV_CREATED,
+                    RSV_CREATED.plusMinutes(1))));
+    when(orderMapper.findActivePaymentOperationKinds(5003L)).thenReturn(List.of());
+
+    OrderDetailResponse paidDetail = orderService.getMyOrderDetail(7L, "5003");
+    assertThat(paidDetail.canPay()).isFalse();
+    assertThat(paidDetail.canCancel()).isTrue();
+    assertThat(paidDetail.requiresResultCheck()).isFalse();
+    assertThat(paidDetail.nextAction()).isEqualTo("VIEW_ORDER");
+    assertThat(paidDetail.latestOperation().errorCode()).isEqualTo("PG_REJECTED");
+
+    // 4. PAID/SUCCEEDED/SOLD with active CANCEL op -> can_cancel=false, requires_result_check=true
+    when(orderMapper.findActivePaymentOperationKinds(5003L)).thenReturn(List.of("CANCEL"));
+    OrderDetailResponse activeCancelDetail = orderService.getMyOrderDetail(7L, "5003");
+    assertThat(activeCancelDetail.canCancel()).isFalse();
+    assertThat(activeCancelDetail.requiresResultCheck()).isTrue();
+    assertThat(activeCancelDetail.nextAction()).isEqualTo("CHECK_RESULT");
+
+    // 5. PAID/SUCCEEDED with SYSTEM_LATE_APPROVAL -> can_cancel=false
+    OrderRecord lateApprovalOrder =
+        sampleOrderRecord(
+            5004L,
+            27_000L,
+            OrderStatus.PAID,
+            PaymentProvider.TOSS_TEST,
+            PaymentStatus.SUCCEEDED,
+            OrderAllocationState.RELEASED,
+            "SYSTEM_LATE_APPROVAL",
+            RSV_EXPIRES,
+            RSV_CREATED,
+            null);
+    when(orderMapper.findByIdAndBuyerId(5004L, 7L)).thenReturn(Optional.of(lateApprovalOrder));
+    when(orderMapper.findLatestPaymentOperation(5004L)).thenReturn(Optional.empty());
+    when(orderMapper.findActivePaymentOperationKinds(5004L)).thenReturn(List.of());
+    assertThat(orderService.getMyOrderDetail(7L, "5004").canCancel()).isFalse();
+
+    // 6. CANCELLED -> can_pay=false, can_cancel=false, next_action=NONE
+    OrderRecord cancelledOrder =
+        sampleOrderRecord(
+            5005L,
+            27_000L,
+            OrderStatus.CANCELLED,
+            PaymentProvider.TOSS_TEST,
+            PaymentStatus.CANCELLED,
+            OrderAllocationState.RELEASED,
+            "BUYER",
+            RSV_EXPIRES,
+            RSV_CREATED,
+            RSV_CREATED.plusMinutes(2));
+    when(orderMapper.findByIdAndBuyerId(5005L, 7L)).thenReturn(Optional.of(cancelledOrder));
+    when(orderMapper.findLatestPaymentOperation(5005L)).thenReturn(Optional.empty());
+    when(orderMapper.findActivePaymentOperationKinds(5005L)).thenReturn(List.of());
+    OrderDetailResponse cancelledDetail = orderService.getMyOrderDetail(7L, "5005");
+    assertThat(cancelledDetail.canPay()).isFalse();
+    assertThat(cancelledDetail.canCancel()).isFalse();
+    assertThat(cancelledDetail.nextAction()).isEqualTo("NONE");
+
+    // 7. Foreign order -> 404 RESOURCE_NOT_FOUND; invalid order_id -> 400 INVALID_INPUT
+    when(orderMapper.findByIdAndBuyerId(5001L, 8L)).thenReturn(Optional.empty());
+    assertThatThrownBy(() -> orderService.getMyOrderDetail(8L, "5001"))
+        .isInstanceOf(ApiException.class)
+        .extracting(ex -> ((ApiException) ex).errorCode())
+        .isEqualTo(CommonErrorCode.RESOURCE_NOT_FOUND);
+
+    assertThatThrownBy(() -> orderService.getMyOrderDetail(7L, ORDER_UUID))
+        .isInstanceOf(ApiException.class)
+        .extracting(ex -> ((ApiException) ex).errorCode())
+        .isEqualTo(CommonErrorCode.INVALID_INPUT);
+  }
+
+  private OrderRecord sampleOrderRecord(
+      long id,
+      long totalAmount,
+      OrderStatus status,
+      PaymentProvider provider,
+      PaymentStatus paymentStatus,
+      OrderAllocationState allocationState,
+      String cancelOrigin,
+      LocalDateTime expiresAt,
+      LocalDateTime paidAt,
+      LocalDateTime cancelledAt) {
+    return new OrderRecord(
+        id,
+        901L,
+        "TEST-20261214-000901",
+        801L,
+        7L,
+        ORDER_UUID,
+        totalAmount > 0 ? totalAmount - 3_000L : 0L,
+        1,
+        totalAmount > 0 ? 3_000L : 0L,
+        totalAmount,
+        "{\"name\":\"아기 블록 기본 세트\"}",
+        "결제 완료 후 2영업일 이내 출고합니다.",
+        status,
+        allocationState,
+        expiresAt,
+        paidAt,
+        cancelledAt,
+        provider,
+        null,
+        paymentStatus,
+        cancelOrigin,
+        piiCipher.encrypt("김예시"),
+        piiCipher.encrypt("01012345678"),
+        "06236",
+        piiCipher.encrypt("서울특별시 강남구 테헤란로 100"),
+        null,
+        null,
+        RSV_CREATED,
+        RSV_CREATED);
   }
 
   private void stubValidConversionFixtures(long unitPrice, long deliveryFee, int quantity) {

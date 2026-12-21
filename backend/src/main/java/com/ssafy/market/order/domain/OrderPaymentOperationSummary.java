@@ -7,5 +7,7 @@ public record OrderPaymentOperationSummary(
     String kind,
     String origin,
     String status,
+    String errorCode,
+    LocalDateTime finishedAt,
     LocalDateTime createdAt,
     LocalDateTime updatedAt) {}
