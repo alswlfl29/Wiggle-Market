@@ -8,6 +8,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.ssafy.market.auth.security.MemberJwtService;
+import com.ssafy.market.auth.security.MemberRoleMapper;
+import com.ssafy.market.auth.security.SignedCsrfService;
 import com.ssafy.market.common.config.WebCommonConfig;
 import com.ssafy.market.common.error.GlobalExceptionHandler;
 import com.ssafy.market.common.response.ApiResponseWrappingAdvice;
@@ -66,6 +69,9 @@ class MetaControllerMockMvcTest {
 
   @Autowired private MockMvc mockMvc;
 
+  @MockitoBean private MemberJwtService memberJwtService;
+  @MockitoBean private MemberRoleMapper memberRoleMapper;
+  @MockitoBean private SignedCsrfService signedCsrfService;
   @MockitoBean private CategoryMapper categoryMapper;
   @MockitoBean private CategoryPolicyMapper categoryPolicyMapper;
   @MockitoBean private RegionMapper regionMapper;

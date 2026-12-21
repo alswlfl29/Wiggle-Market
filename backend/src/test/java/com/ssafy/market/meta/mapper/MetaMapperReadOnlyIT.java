@@ -2,6 +2,7 @@ package com.ssafy.market.meta.mapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.ssafy.market.auth.security.MemberRoleMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -17,9 +18,10 @@ class MetaMapperReadOnlyIT {
   @Autowired private CategoryMapper categoryMapper;
   @Autowired private CategoryPolicyMapper categoryPolicyMapper;
   @Autowired private RegionMapper regionMapper;
+  @Autowired private MemberRoleMapper memberRoleMapper;
 
   @Test
-  void executesCategoryAndRegionReadOnlyQueriesOnRealMySql() {
+  void executesCategoryRegionAndMemberRoleReadOnlyQueriesOnRealMySql() {
     assertThat(categoryMapper.findAllOrdered()).isNotNull();
     assertThat(categoryMapper.findById(1L)).isNotNull();
     assertThat(categoryPolicyMapper.findProductFieldsByCategoryId(101L)).isNotNull();
@@ -31,5 +33,6 @@ class MetaMapperReadOnlyIT {
     assertThat(regionMapper.findByCode("1168010100")).isNotNull();
     assertThat(regionMapper.findAncestorsOrderedFromRoot(1L)).isNotNull();
     assertThat(regionMapper.findDescendantIds(1L)).isNotNull();
+    assertThat(memberRoleMapper.findCurrentRole(0L)).isEmpty();
   }
 }
