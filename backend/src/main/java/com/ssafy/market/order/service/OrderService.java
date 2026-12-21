@@ -375,7 +375,9 @@ public class OrderService {
       List<String> activeOperationKinds) {
     OrderDetailResponse detail =
         buildOrderDetailResponse(order, latestOperation, activeOperationKinds);
-    String result = resolveResultCode(order.status(), order.paymentStatus());
+    LocalDateTime nowUtc =
+        LocalDateTime.ofInstant(Instant.now(clock).truncatedTo(ChronoUnit.MICROS), ZoneOffset.UTC);
+    String result = resolveResultCode(order, nowUtc);
     Integer nextCheckAfterSeconds =
         "CHECK_REQUIRED".equals(result) ? DEFAULT_NEXT_CHECK_AFTER_SECONDS : null;
     return new OrderResultResponse(detail, result, nextCheckAfterSeconds);
@@ -538,7 +540,10 @@ public class OrderService {
     String trimmed = rawValue.trim();
     try {
       OffsetDateTime parsed = OffsetDateTime.parse(trimmed);
-      return parsed.withOffsetSameInstant(ZoneOffset.UTC).toLocalDateTime();
+      return parsed
+          .withOffsetSameInstant(ZoneOffset.UTC)
+          .toLocalDateTime()
+          .truncatedTo(ChronoUnit.MICROS);
     } catch (DateTimeParseException ex) {
       errors.add(
           new FieldErrorItem(fieldName, "INVALID_FORMAT", "ISO 8601 오프셋을 포함한 시각 형식이어야 합니다."));
@@ -568,12 +573,17 @@ public class OrderService {
     return rawSize;
   }
 
-  private static String resolveResultCode(OrderStatus status, PaymentStatus paymentStatus) {
-    return switch (status) {
-      case PAYMENT_PENDING -> paymentStatus == PaymentStatus.READY ? "READY" : "CHECK_REQUIRED";
+  private static String resolveResultCode(OrderRecord order, LocalDateTime nowUtc) {
+    return switch (order.status()) {
+      case PAYMENT_PENDING -> {
+        if (order.paymentStatus() == PaymentStatus.READY) {
+          yield nowUtc.isBefore(order.expiresAt()) ? "READY" : "EXPIRED";
+        }
+        yield "CHECK_REQUIRED";
+      }
       case PAID ->
-          (paymentStatus == PaymentStatus.CANCELLING
-                  || paymentStatus == PaymentStatus.CANCEL_UNKNOWN)
+          (order.paymentStatus() == PaymentStatus.CANCELLING
+                  || order.paymentStatus() == PaymentStatus.CANCEL_UNKNOWN)
               ? "CHECK_REQUIRED"
               : "CONFIRMED";
       case FAILED -> "FAILED";

@@ -744,6 +744,14 @@ class OrderServiceTest {
         .isInstanceOf(ApiException.class)
         .extracting(ex -> ((ApiException) ex).errorCode())
         .isEqualTo(CommonErrorCode.INVALID_INPUT);
+
+    // 8. ORDER-02 on expired READY order aligns result=EXPIRED with can_pay=false
+    when(orderMapper.findByBuyerIdAndClientRequestId(7L, ORDER_UUID))
+        .thenReturn(Optional.of(readyExpired));
+    OrderResultResponse expiredOrderResult = orderService.getOrderByClientRequestId(7L, ORDER_UUID);
+    assertThat(expiredOrderResult.result()).isEqualTo("EXPIRED");
+    assertThat(expiredOrderResult.order().canPay()).isFalse();
+    assertThat(expiredOrderResult.order().nextAction()).isEqualTo("RETRY_PURCHASE");
   }
 
   private OrderRecord sampleOrderRecord(
