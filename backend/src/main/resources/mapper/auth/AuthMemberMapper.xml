@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+    PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+    "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ssafy.market.auth.mapper.AuthMemberMapper">
+  <select id="findByNaverSubject" resultType="com.ssafy.market.auth.domain.AuthMemberRecord">
+    SELECT
+      m.id,
+      mr.role_code,
+      m.name,
+      m.email,
+      m.phone,
+      m.nickname,
+      m.profile_image_url,
+      m.region
+    FROM members m
+    INNER JOIN member_roles mr ON mr.member_id = m.id
+    WHERE m.naver_subject = #{naverSubject}
+  </select>
+</mapper>

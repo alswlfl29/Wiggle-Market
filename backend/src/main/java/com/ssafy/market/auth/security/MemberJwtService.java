@@ -24,7 +24,7 @@ import org.springframework.stereotype.Service;
 @Service
 @Profile("!bootstrap")
 public class MemberJwtService {
-  private static final Duration LIFETIME = Duration.ofHours(12);
+  public static final Duration LIFETIME = Duration.ofHours(12);
   private static final String ISSUER = "wiggle-market";
   private static final String AUDIENCE = "wiggle-market-api";
   private static final String KIND = "member_access";
