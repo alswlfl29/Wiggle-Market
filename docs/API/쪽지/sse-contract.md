@@ -27,8 +27,8 @@
 | --- | --- |
 | API ID | `MSG-07` (대화방 SSE 구독, `#78`에서 신규 확정) |
 | Method / Path | `GET /api/v1/conversations/{conversation_id}/stream` |
-| 인증 / 권한 | `Authorization: Bearer <JWT>` 필수 · 대화 참여 `MEMBER` |
-| 클라이언트 연결 | 브라우저 `fetch` 스트리밍(`ReadableStream`)으로 `Authorization: Bearer` 헤더 직접 전송 (세션 쿠키·URL 쿼리 JWT·별도 티켓 API 미사용) |
+| 인증 / 권한 | [#76 쿠키 인증 결정](../../decisions.md#브라우저-인증-쿠키--2026-12-21)에 따른 `HttpOnly` 회원 인증 쿠키 필수 · 대화 참여 `MEMBER` |
+| 클라이언트 연결 | 동일 출처 `fetch` 스트리밍(`ReadableStream`)으로 인증 쿠키 자동 전송. URL 쿼리 JWT·별도 티켓 API는 사용하지 않음 |
 | 응답 헤더 | `Content-Type: text/event-stream; charset=utf-8`, `Cache-Control: no-cache`, `X-Accel-Buffering: no` |
 | 화면 / 요구사항 | 화면 `E02S` / `E02B` (`E02CONNECT` · `E02RECONNECT` · `E02RECOVER`) · `REQ-F-015, REQ-F-072` |
 
@@ -96,7 +96,7 @@
 | 출처 | 기존 내용 | `#78` 확정 결과 |
 | --- | --- | --- |
 | `docs/decisions.md` | SSE 전환은 검토·보류 상태 | **해소**: 2026-12-19 사용자 승인으로 HTTP+SSE 전환 확정 기록 |
-| `docs/architecture.md` §5 | HTTP+SSE 방향과 HTTP 폴링 계약 충돌로 보류, SSE 인증·재연결 미확정 | **갱신**: 대화방 `E02` SSE 구독(`fetch` Bearer 스트리밍) + `MSG-04` 누락 복구 정책 반영 |
+| `docs/architecture.md` §5 | HTTP+SSE 방향과 HTTP 폴링 계약 충돌로 보류, SSE 인증·재연결 미확정 | **갱신**: 대화방 `E02` SSE 구독(`fetch` 스트리밍) + `MSG-04` 누락 복구 정책 반영. 인증은 #76의 쿠키 방식으로 후속 변경 |
 | `기능명세서.pdf` F-11 (p.5) | HTTP 주기 조회·수동 새로고침 기준, SSE 제외 | **부분 변경**: `E02` 실시간 수신을 SSE(`MSG-07`)로 전환. `MSG-01~06`·`seen` 단조 증가·중복 제거·인증 만료/이탈 시 중단·기타 제외 항목(WebSocket·상대 읽음·수정/삭제·첨부·통화·푸시)은 유지 |
 | `MSG-04` · `MSG-05` · `MSG-06` PDF | 순번 커서 조회·UUID 멱등 전송·화면 반영 `seen` 저장 | **유지**: 기존 HTTP 계약 변경 없이 `MSG-07` SSE 구독을 보완 계층으로 추가 |
 | Figma `WF05` · `E02CONNECT`/`RECONNECT`/`RECOVER` | SSE 연결·재연결·누락 복구 배너 표시 | **일치 확정**: 디자인 수정 없이 §4 상태 전이 표대로 구현 (`#120`, `#140`) |

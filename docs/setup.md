@@ -25,7 +25,7 @@
 | backend | 포맷 적용 | `./mvnw spotless:apply` |
 | backend | JAR 실행 | `java -jar target/wiggle-market-0.0.1-SNAPSHOT.jar` |
 
-개발 서버는 Ctrl+C로 종료하고 로그는 콘솔에 출력됩니다. Vite의 `/api` 요청은 개발 중 127.0.0.1:8080으로 전달됩니다. 외부 호스트 공개·CORS·배포 설정은 추가하지 않았습니다.
+개발 서버는 Ctrl+C로 종료하고 로그는 콘솔에 출력됩니다. Vite의 `/api` 요청은 개발 중 127.0.0.1:8080으로 전달됩니다. #76의 인증 쿠키는 이 동일 호스트 프록시 경로를 전제로 하며, HTTP `127.0.0.1` 개발 환경에서만 `Secure` 생략을 허용합니다. 배포에서는 HTTPS와 `Secure`가 필수이고, 다른 출처 배포 시 허용 Origin·자격 증명 설정을 별도 확정해야 합니다. 외부 호스트 공개·CORS·배포 설정은 추가하지 않았습니다.
 
 ## DB와 환경변수
 
@@ -35,7 +35,7 @@
 
 DB 없는 골격 실행은 `SPRING_PROFILES_ACTIVE=bootstrap ./mvnw spring-boot:run`으로 선택할 수 있습니다. 기본 단위 기동 테스트도 bootstrap을 명시합니다. 이 모드의 health UP은 DB 연결 성공을 의미하지 않습니다. 임베디드 DB는 사용하지 않습니다.
 
-프론트 변수는 frontend/.env.example을 참고합니다. `VITE_` 변수는 브라우저에 공개되므로 시크릿을 넣지 않습니다. 토큰 저장·인증·공통 응답 인터셉터는 관련 기능 작업에서 명세를 확인한 뒤 구현하며 현재는 Axios 인스턴스만 준비했습니다.
+프론트 변수는 frontend/.env.example을 참고합니다. `VITE_` 변수는 브라우저에 공개되므로 시크릿을 넣지 않습니다. #76의 `HttpOnly` 인증 쿠키·CSRF·공통 응답 인터셉터는 관련 기능 작업에서 구현하며 현재는 Axios 인스턴스만 준비했습니다.
 
 ## 검증·CI·리뷰
 
