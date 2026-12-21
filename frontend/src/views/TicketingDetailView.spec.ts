@@ -396,4 +396,21 @@ describe('TicketingDetailView', () => {
 
     wrapper.unmount();
   });
+
+  it('opens B03 quantity bottom sheet when eligible member clicks 구매하기 without leaving detail view', async () => {
+    mockedFetchSaleDetail.mockResolvedValue(createSaleDetail());
+
+    const { wrapper, router } = await mountDetailView('/ticketing/801');
+
+    const cta = wrapper.get('[data-testid="sale-primary-cta"]');
+    expect(cta.text()).toContain('구매하기');
+    await cta.trigger('click');
+    await flushPromises();
+
+    expect(router.currentRoute.value.path).toBe('/ticketing/801');
+    expect(document.body.querySelector('[data-testid="sale-quantity-sheet"]')).not.toBeNull();
+    expect(document.body.textContent).toContain('수량 선택 중에는 재고가 확보되지 않아요.');
+
+    wrapper.unmount();
+  });
 });

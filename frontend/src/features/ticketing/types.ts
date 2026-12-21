@@ -226,3 +226,38 @@ export interface SaleCertificationView {
 }
 
 export type SaleDetailTab = 'detail' | 'qna' | 'certification';
+
+export type OrderReservationState = 'HELD' | 'CONSUMED' | 'RELEASED';
+
+export interface OrderReservation {
+  id: ApiId;
+  sale_id: ApiId;
+  quantity: number;
+  state: OrderReservationState;
+  created_at: ApiTimestamp;
+  expires_at: ApiTimestamp;
+}
+
+export interface CreateOrderReservationRequest {
+  client_request_id: string;
+  sale_id: ApiId;
+  quantity: number;
+}
+
+export interface OrderReservationSaleSnapshot {
+  id: ApiId;
+  title: string;
+  unit_price: number;
+  delivery_fee: number;
+  per_member_limit: number;
+  remaining_quantity: number;
+  starts_at: ApiTimestamp;
+  ends_at: ApiTimestamp;
+  dispatch_notice?: string | null;
+}
+
+export interface ActiveOrderReservationSession {
+  reservation: OrderReservation;
+  sale: OrderReservationSaleSnapshot;
+  server_time_offset_ms: number;
+}

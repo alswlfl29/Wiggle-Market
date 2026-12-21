@@ -11,8 +11,10 @@ import ProductGallery from '../features/ticketing/components/ProductGallery.vue'
 import SafeDescriptionDoc from '../features/ticketing/components/SafeDescriptionDoc.vue';
 import SaleCertificationPanel from '../features/ticketing/components/SaleCertificationPanel.vue';
 import SaleNoticeSheet from '../features/ticketing/components/SaleNoticeSheet.vue';
+import SaleQuantitySheet from '../features/ticketing/components/SaleQuantitySheet.vue';
 import SaleStatusGuideSheet from '../features/ticketing/components/SaleStatusGuideSheet.vue';
 import type {
+  ActiveOrderReservationSession,
   SaleCertificationView,
   SaleDetail,
   SaleDetailTab,
@@ -59,6 +61,7 @@ const certificationLoading = ref(false);
 const certificationError = ref<string | null>(null);
 
 const statusGuideOpen = ref(false);
+const quantitySheetOpen = ref(false);
 
 let detailAbort: AbortController | null = null;
 let noticeAbort: AbortController | null = null;
@@ -134,7 +137,7 @@ const productMajorSpecs = computed<{ label: string; value: string }[]>(() => {
   return rows;
 });
 
-async function loadSaleDetail() {
+async function loadSaleDetail(background = false) {
   if (!saleId.value) {
     loading.value = false;
     errorState.value = {
@@ -147,13 +150,28 @@ async function loadSaleDetail() {
 
   detailAbort?.abort();
   detailAbort = new AbortController();
-  loading.value = true;
+  if (!background || !sale.value) {
+    loading.value = true;
+  }
   errorState.value = null;
 
   try {
     sale.value = await fetchSaleDetail(saleId.value, detailAbort.signal);
+    if (
+      route.query.openQuantity === '1' &&
+      sale.value &&
+      resolveSaleCta(sale.value, route.fullPath).kind === 'BUY'
+    ) {
+      quantitySheetOpen.value = true;
+      const nextQuery = { ...route.query };
+      delete nextQuery.openQuantity;
+      void router.replace({ query: nextQuery });
+    }
   } catch (error) {
     if (isApiError(error) && error.isCanceled) {
+      return;
+    }
+    if (background && sale.value) {
       return;
     }
     sale.value = null;
@@ -243,7 +261,21 @@ function handlePrimaryCta() {
   if (!ctaState.value || ctaState.value.disabled || !ctaState.value.targetPath) {
     return;
   }
+  if (ctaState.value.kind === 'BUY') {
+    quantitySheetOpen.value = true;
+    return;
+  }
   void router.push(ctaState.value.targetPath);
+}
+
+function handleReserved(session: ActiveOrderReservationSession) {
+  quantitySheetOpen.value = false;
+  void router.push(`/ticketing/${encodeURIComponent(session.reservation.sale_id)}/order`);
+}
+
+function handleRequireLoginFromQuantity() {
+  quantitySheetOpen.value = false;
+  void router.push(`/login?redirect=${encodeURIComponent(route.fullPath)}`);
 }
 
 function goToLoginFromQna() {
@@ -262,6 +294,7 @@ watch(
   saleId,
   () => {
     noticeOpen.value = false;
+    quantitySheetOpen.value = false;
     noticeData.value = null;
     noticeError.value = null;
     certificationData.value = null;
@@ -535,6 +568,15 @@ onBeforeUnmount(() => {
         :loading="noticeLoading"
         :error-message="noticeError"
         @retry="loadNotice(true)"
+      />
+
+      <!-- 구매 수량 선택·선확보 바텀시트 (B03) -->
+      <SaleQuantitySheet
+        v-model:open="quantitySheetOpen"
+        :sale="sale"
+        @reserved="handleReserved"
+        @refresh-sale="loadSaleDetail(true)"
+        @require-login="handleRequireLoginFromQuantity"
       />
 
       <!-- 하단 고정 구매/안내 CTA -->
