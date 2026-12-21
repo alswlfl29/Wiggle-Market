@@ -1,0 +1,252 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+    PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+    "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ssafy.market.order.mapper.OrderReservationMapper">
+
+  <resultMap id="OrderReservationResultMap" type="com.ssafy.market.order.domain.OrderReservation">
+    <constructor>
+      <idArg column="id" javaType="java.lang.Long" />
+      <arg column="buyer_id" javaType="_long" />
+      <arg column="sale_id" javaType="_long" />
+      <arg column="quantity" javaType="_int" />
+      <arg column="client_request_id" javaType="java.lang.String" />
+      <arg column="state" javaType="com.ssafy.market.order.domain.OrderReservationState" />
+      <arg column="expires_at" javaType="java.time.LocalDateTime" />
+      <arg column="consumed_at" javaType="java.time.LocalDateTime" />
+      <arg column="released_at" javaType="java.time.LocalDateTime" />
+      <arg column="created_at" javaType="java.time.LocalDateTime" />
+      <arg column="updated_at" javaType="java.time.LocalDateTime" />
+    </constructor>
+  </resultMap>
+
+  <resultMap id="ProductLockTargetResultMap" type="com.ssafy.market.order.domain.ProductLockTarget">
+    <constructor>
+      <idArg column="id" javaType="_long" />
+      <arg column="category_id" javaType="_long" />
+      <arg column="certification_type" javaType="java.lang.String" />
+      <arg column="allow_cert_empty" javaType="java.lang.Boolean" />
+      <arg column="allow_unsupported" javaType="java.lang.Boolean" />
+      <arg column="match_required" javaType="java.lang.Boolean" />
+    </constructor>
+  </resultMap>
+
+  <resultMap
+      id="ProductCheckSnapshotResultMap"
+      type="com.ssafy.market.order.domain.ProductCheckSnapshot">
+    <constructor>
+      <arg column="check_kind" javaType="java.lang.String" />
+      <arg column="result_status" javaType="java.lang.String" />
+      <arg column="match_status" javaType="java.lang.String" />
+      <arg column="restriction_found" javaType="java.lang.Boolean" />
+    </constructor>
+  </resultMap>
+
+  <resultMap id="SaleLockTargetResultMap" type="com.ssafy.market.order.domain.SaleLockTarget">
+    <constructor>
+      <idArg column="id" javaType="_long" />
+      <arg column="seller_id" javaType="_long" />
+      <arg column="product_id" javaType="_long" />
+      <arg column="supply_quantity" javaType="_int" />
+      <arg column="per_member_limit" javaType="_int" />
+      <arg column="held_quantity" javaType="_int" />
+      <arg column="sold_quantity" javaType="_int" />
+      <arg column="starts_at" javaType="java.time.LocalDateTime" />
+      <arg column="ends_at" javaType="java.time.LocalDateTime" />
+    </constructor>
+  </resultMap>
+
+  <resultMap id="SaleMemberUsageResultMap" type="com.ssafy.market.order.domain.SaleMemberUsage">
+    <constructor>
+      <arg column="sale_id" javaType="_long" />
+      <arg column="member_id" javaType="_long" />
+      <arg column="held_quantity" javaType="_int" />
+      <arg column="paid_quantity" javaType="_int" />
+    </constructor>
+  </resultMap>
+
+  <resultMap
+      id="ReservationHeldTotalsResultMap"
+      type="com.ssafy.market.order.domain.ReservationHeldTotals">
+    <constructor>
+      <arg column="sale_held_quantity" javaType="_long" />
+      <arg column="member_held_quantity" javaType="_long" />
+    </constructor>
+  </resultMap>
+
+  <resultMap
+      id="OrderAllocationTotalsResultMap"
+      type="com.ssafy.market.order.domain.OrderAllocationTotals">
+    <constructor>
+      <arg column="sale_held_quantity" javaType="_long" />
+      <arg column="sale_sold_quantity" javaType="_long" />
+      <arg column="member_held_quantity" javaType="_long" />
+      <arg column="member_sold_quantity" javaType="_long" />
+    </constructor>
+  </resultMap>
+
+  <select id="findByBuyerIdAndClientRequestId" resultMap="OrderReservationResultMap">
+    SELECT
+      id,
+      buyer_id,
+      sale_id,
+      quantity,
+      client_request_id,
+      state,
+      expires_at,
+      consumed_at,
+      released_at,
+      created_at,
+      updated_at
+    FROM order_reservations
+    WHERE buyer_id = #{buyerId}
+      AND client_request_id = #{clientRequestId}
+  </select>
+
+  <select id="findProductIdBySaleId" resultType="java.lang.Long">
+    SELECT product_id
+    FROM sales
+    WHERE id = #{saleId}
+  </select>
+
+  <select id="lockProductWithCertificationPolicy" resultMap="ProductLockTargetResultMap">
+    SELECT
+      p.id,
+      p.category_id,
+      p.certification_type,
+      cct.allow_cert_empty,
+      cct.allow_unsupported,
+      cct.match_required
+    FROM products p
+    LEFT JOIN category_certification_types cct
+      ON cct.category_id = p.category_id
+     AND cct.certification_type = p.certification_type
+    WHERE p.id = #{productId}
+    FOR UPDATE OF p
+  </select>
+
+  <select id="findProductChecks" resultMap="ProductCheckSnapshotResultMap">
+    SELECT
+      check_kind,
+      result_status,
+      match_status,
+      restriction_found
+    FROM product_checks
+    WHERE product_id = #{productId}
+    ORDER BY check_kind ASC
+    FOR SHARE
+  </select>
+
+  <select id="lockSaleById" resultMap="SaleLockTargetResultMap">
+    SELECT
+      id,
+      seller_id,
+      product_id,
+      supply_quantity,
+      per_member_limit,
+      held_quantity,
+      sold_quantity,
+      starts_at,
+      ends_at
+    FROM sales
+    WHERE id = #{saleId}
+    FOR UPDATE
+  </select>
+
+  <insert id="insertSaleMemberUsageIfAbsent">
+    INSERT IGNORE INTO sale_member_usage (
+      sale_id,
+      member_id,
+      held_quantity,
+      paid_quantity
+    ) VALUES (
+      #{saleId},
+      #{memberId},
+      0,
+      0
+    )
+  </insert>
+
+  <select id="lockSaleMemberUsage" resultMap="SaleMemberUsageResultMap">
+    SELECT
+      sale_id,
+      member_id,
+      held_quantity,
+      paid_quantity
+    FROM sale_member_usage
+    WHERE sale_id = #{saleId}
+      AND member_id = #{memberId}
+    FOR UPDATE
+  </select>
+
+  <select id="sumHeldReservations" resultMap="ReservationHeldTotalsResultMap">
+    SELECT
+      COALESCE(SUM(quantity), 0) AS sale_held_quantity,
+      COALESCE(SUM(CASE WHEN buyer_id = #{buyerId} THEN quantity ELSE 0 END), 0)
+        AS member_held_quantity
+    FROM order_reservations
+    WHERE sale_id = #{saleId}
+      AND state = 'HELD'
+    FOR SHARE
+  </select>
+
+  <select id="sumActiveOrderAllocations" resultMap="OrderAllocationTotalsResultMap">
+    SELECT
+      COALESCE(SUM(CASE WHEN allocation_state = 'HELD' THEN quantity ELSE 0 END), 0)
+        AS sale_held_quantity,
+      COALESCE(SUM(CASE WHEN allocation_state = 'SOLD' THEN quantity ELSE 0 END), 0)
+        AS sale_sold_quantity,
+      COALESCE(
+          SUM(CASE WHEN buyer_id = #{buyerId} AND allocation_state = 'HELD' THEN quantity ELSE 0 END),
+          0)
+        AS member_held_quantity,
+      COALESCE(
+          SUM(CASE WHEN buyer_id = #{buyerId} AND allocation_state = 'SOLD' THEN quantity ELSE 0 END),
+          0)
+        AS member_sold_quantity
+    FROM orders
+    WHERE sale_id = #{saleId}
+      AND allocation_state IN ('HELD', 'SOLD')
+    FOR SHARE
+  </select>
+
+  <insert id="insertReservation" useGeneratedKeys="true" keyProperty="id">
+    INSERT INTO order_reservations (
+      buyer_id,
+      sale_id,
+      quantity,
+      client_request_id,
+      state,
+      expires_at,
+      consumed_at,
+      released_at,
+      created_at,
+      updated_at
+    ) VALUES (
+      #{buyerId},
+      #{saleId},
+      #{quantity},
+      #{clientRequestId},
+      'HELD',
+      #{expiresAt},
+      NULL,
+      NULL,
+      #{createdAt},
+      #{createdAt}
+    )
+  </insert>
+
+  <update id="incrementSaleHeldQuantity">
+    UPDATE sales
+    SET held_quantity = held_quantity + #{quantity}
+    WHERE id = #{saleId}
+  </update>
+
+  <update id="incrementMemberHeldQuantity">
+    UPDATE sale_member_usage
+    SET held_quantity = held_quantity + #{quantity}
+    WHERE sale_id = #{saleId}
+      AND member_id = #{memberId}
+  </update>
+
+</mapper>
