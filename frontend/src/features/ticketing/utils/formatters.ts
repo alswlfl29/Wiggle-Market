@@ -111,6 +111,7 @@ const CERTIFICATION_TYPE_LABELS: Record<string, string> = {
   SAFETY_CERTIFICATION: '어린이제품 안전인증',
   SAFETY_CONFIRMATION: '어린이제품 안전확인',
   SUPPLIER_CONFORMITY: '공급자적합성확인',
+  NOT_APPLICABLE: '인증 대상 아님',
   EXEMPT: '인증 대상 아님',
 };
 
@@ -122,6 +123,7 @@ export function formatCertificationType(type: string | null | undefined): string
 }
 
 const NOTICE_GROUP_LABELS: Record<string, string> = {
+  INFANT_GOODS: '유아용품 상품정보제공고시',
   CHILDREN_TOY: '완구 상품정보제공고시',
   CHILDREN_PRODUCT: '어린이제품 상품정보제공고시',
   BABY_GEAR: '유아용품 상품정보제공고시',
@@ -149,6 +151,12 @@ const ATTRIBUTE_LABELS: Record<string, string> = {
   color: '색상',
   components: '구성품',
   caution: '취급 주의사항',
+  folding_type: '접이 방식',
+  seat_direction: '좌석 방향',
+  max_load_kg: '권장 최대 하중(kg)',
+  installation_type: '설치 방식',
+  rotation_type: '회전 방식',
+  max_weight_kg: '권장 최대 체중(kg)',
 };
 
 export function formatAttributeLabel(key: string): string {
