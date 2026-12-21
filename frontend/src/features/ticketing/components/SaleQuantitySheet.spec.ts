@@ -128,6 +128,7 @@ describe('SaleQuantitySheet', () => {
       '[data-testid="quantity-submit-cta"]',
     )!;
     expect(submitBtn.disabled).toBe(true);
+    expect(document.body.querySelector('[data-testid="quantity-total-amount"]')).toBeNull();
     expect(
       document.body.querySelector('[data-testid="quantity-disabled-reason"]')?.textContent,
     ).toContain('구매 가능한 수량이 없어요');

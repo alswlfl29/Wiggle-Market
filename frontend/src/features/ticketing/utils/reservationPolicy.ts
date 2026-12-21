@@ -165,6 +165,15 @@ export function calculateOrderTotal(
   deliveryFee: number,
 ): OrderPriceSummary {
   const safeQuantity = Math.max(0, Math.trunc(quantity));
+  if (safeQuantity <= 0) {
+    return {
+      unitPrice,
+      quantity: 0,
+      itemTotal: 0,
+      deliveryFee: 0,
+      totalAmount: 0,
+    };
+  }
   const itemTotal = unitPrice * safeQuantity;
   const safeDeliveryFee = Math.max(0, deliveryFee);
   return {

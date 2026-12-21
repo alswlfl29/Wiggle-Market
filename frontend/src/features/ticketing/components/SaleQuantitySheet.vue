@@ -321,7 +321,7 @@ onBeforeUnmount(() => {
         </p>
       </div>
 
-      <div class="wm-qty-total">
+      <div v-if="quantity > 0" class="wm-qty-total">
         <p class="wm-qty-total__amount" data-testid="quantity-total-amount">
           총 {{ formatKrw(priceSummary.totalAmount) }}
         </p>

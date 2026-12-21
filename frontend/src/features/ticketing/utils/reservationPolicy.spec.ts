@@ -119,6 +119,13 @@ describe('reservationPolicy', () => {
       totalAmount: 51000,
     });
     expect(calculateOrderTotal(0, 2, 0).totalAmount).toBe(0);
+    expect(calculateOrderTotal(24000, 0, 3000)).toEqual({
+      unitPrice: 24000,
+      quantity: 0,
+      itemTotal: 0,
+      deliveryFee: 0,
+      totalAmount: 0,
+    });
   });
 
   it('clamps quantity safely', () => {

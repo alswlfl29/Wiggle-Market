@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router';
 import { UiBadge, UiButton, UiDialog, UiStateView } from '../components/ui';
 import {
   releaseOrderReservation,
@@ -113,6 +113,9 @@ function goBackToDetail() {
 }
 
 function cancelLeave() {
+  if (releasing.value) {
+    return;
+  }
   leaveDialogOpen.value = false;
   pendingLeaveTarget.value = null;
 }
@@ -144,10 +147,10 @@ async function confirmLeaveAndRelease() {
     allowLeaveWithoutPrompt.value = true;
   }
 
-  await router.push(target);
+  await router.replace(target);
 }
 
-onBeforeRouteLeave((to) => {
+function guardActiveReservationNavigation(to: { name?: unknown; fullPath: string }): boolean {
   if (allowLeaveWithoutPrompt.value) {
     return true;
   }
@@ -168,6 +171,15 @@ onBeforeRouteLeave((to) => {
   pendingLeaveTarget.value = to.fullPath;
   leaveDialogOpen.value = true;
   return false;
+}
+
+onBeforeRouteLeave((to) => guardActiveReservationNavigation(to));
+
+onBeforeRouteUpdate((to, from) => {
+  if (String(to.params.id ?? '') === String(from.params.id ?? '')) {
+    return true;
+  }
+  return guardActiveReservationNavigation(to);
 });
 
 watch(
@@ -338,6 +350,7 @@ onBeforeUnmount(() => {
         loading-label="재고 해제 중"
         @confirm="confirmLeaveAndRelease"
         @cancel="cancelLeave"
+        @close="cancelLeave"
       />
     </template>
   </div>
