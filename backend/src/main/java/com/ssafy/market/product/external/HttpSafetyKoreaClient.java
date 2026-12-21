@@ -77,9 +77,9 @@ public class HttpSafetyKoreaClient implements SafetyKoreaClient {
     String value = requireValue("certNum", certNum, 1);
     URI uri =
         UriComponentsBuilder.fromUriString(properties.baseUrl() + ENDPOINT_CERTIFICATION_DETAIL)
-            .queryParam("certNum", value)
+            .queryParam("certNum", "{certNum}")
             .encode()
-            .build()
+            .buildAndExpand(value)
             .toUri();
     return executeWithRetry("SAFETY-01", uri);
   }
@@ -91,10 +91,10 @@ public class HttpSafetyKoreaClient implements SafetyKoreaClient {
     String value = requireValue(key, conditionValue, minLen);
     URI uri =
         UriComponentsBuilder.fromUriString(properties.baseUrl() + ENDPOINT_DOMESTIC_RECALL)
-            .queryParam("conditionKey", key)
-            .queryParam("conditionValue", value)
+            .queryParam("conditionKey", "{key}")
+            .queryParam("conditionValue", "{value}")
             .encode()
-            .build()
+            .buildAndExpand(key, value)
             .toUri();
     return executeWithRetry("SAFETY-02", uri);
   }
@@ -106,10 +106,10 @@ public class HttpSafetyKoreaClient implements SafetyKoreaClient {
     String value = requireValue(key, conditionValue, minLen);
     URI uri =
         UriComponentsBuilder.fromUriString(properties.baseUrl() + ENDPOINT_FOREIGN_RECALL)
-            .queryParam("conditionKey", key)
-            .queryParam("conditionValue", value)
+            .queryParam("conditionKey", "{key}")
+            .queryParam("conditionValue", "{value}")
             .encode()
-            .build()
+            .buildAndExpand(key, value)
             .toUri();
     return executeWithRetry("SAFETY-03", uri);
   }

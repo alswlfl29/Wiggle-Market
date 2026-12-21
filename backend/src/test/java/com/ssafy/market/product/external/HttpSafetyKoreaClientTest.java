@@ -216,6 +216,31 @@ class HttpSafetyKoreaClientTest {
   }
 
   @Test
+  void safelyEncodesSpecialAndTemplateCharactersInQueryValues() {
+    RestClient.Builder builder = RestClient.builder();
+    MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+    List<Long> delays = new ArrayList<>();
+    HttpSafetyKoreaClient client = createClient(builder, delays, AUTH_KEY);
+
+    server
+        .expect(
+            requestTo(
+                BASE_URL
+                    + "/recall/recallList.json?conditionKey=recallModelName&conditionValue=A%26B%2BC%20%7B1%7D"))
+        .andRespond(
+            withSuccess(
+                """
+                {"resultCode":"2000","resultMsg":"OK","resultData":[]}
+                """,
+                MediaType.APPLICATION_JSON));
+
+    SafetyKoreaApiResult result = client.fetchDomesticRecalls("recallModelName", "A&B+C {1}");
+
+    assertThat(result.status()).isEqualTo(SafetyKoreaStatus.EMPTY);
+    server.verify();
+  }
+
+  @Test
   void returnsImmediateErrorWhenAuthKeyMissingAndNeverExposesAuthKeyInToString() {
     SafetyKoreaProperties props =
         new SafetyKoreaProperties(AUTH_KEY, BASE_URL, 5000, 5000, 3, "2000,4000");

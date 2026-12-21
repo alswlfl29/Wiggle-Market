@@ -217,6 +217,10 @@ public class ProductCheckService {
       restrictionFound = true;
       blockingCodes.add("CERTIFICATION_STATE_INVALID");
       guidance.add("공식 인증 상태가 적합이 아닙니다. 유효한 인증번호인지 확인해 주세요.");
+      String stateMessage =
+          official.certificationStatusRaw() == null
+              ? "공식 인증 상태를 확인할 수 없습니다."
+              : "공식 인증 상태가 '" + official.certificationStatusRaw() + "'(비적합)으로 확인되었습니다.";
       differences.add(
           new CheckDifferenceResponse(
               "certification_status",
@@ -225,7 +229,7 @@ public class ProductCheckService {
               "VALID",
               official.certificationStatusRaw(),
               "CERT_STATE_INVALID",
-              "공식 인증 상태가 '" + official.certificationStatusRaw() + "'(비적합)으로 확인되었습니다."));
+              stateMessage));
     }
 
     if (!isCertificationDivisionCompatible(
