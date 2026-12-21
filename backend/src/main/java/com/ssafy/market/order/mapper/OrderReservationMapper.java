@@ -19,9 +19,6 @@ public interface OrderReservationMapper {
   Optional<OrderReservation> findByBuyerIdAndClientRequestId(
       @Param("buyerId") long buyerId, @Param("clientRequestId") String clientRequestId);
 
-  Optional<OrderReservation> lockByBuyerIdAndClientRequestId(
-      @Param("buyerId") long buyerId, @Param("clientRequestId") String clientRequestId);
-
   Optional<Long> findProductIdBySaleId(@Param("saleId") long saleId);
 
   Optional<ProductLockTarget> lockProductWithCertificationPolicy(

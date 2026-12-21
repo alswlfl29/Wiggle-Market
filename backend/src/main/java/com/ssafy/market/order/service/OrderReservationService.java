@@ -27,6 +27,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Profile;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionOperations;
 
@@ -37,6 +38,7 @@ public class OrderReservationService {
 
   private static final Logger log = LoggerFactory.getLogger(OrderReservationService.class);
   private static final long RESERVATION_TTL_MINUTES = 30L;
+  private static final int MAX_LOCK_RETRY_ATTEMPTS = 3;
 
   private final OrderReservationMapper mapper;
   private final ProductRestrictionChecker productRestrictionChecker;
@@ -55,25 +57,37 @@ public class OrderReservationService {
       return resolveExisting(preExisting.get(), saleId, quantity);
     }
 
-    try {
-      return transactionOperations.execute(
-          status -> reserveAtomically(buyerId, saleId, quantity, clientRequestId));
-    } catch (DuplicateKeyException ex) {
-      OrderReservation existing =
-          mapper
-              .findByBuyerIdAndClientRequestId(buyerId, clientRequestId)
-              .orElseThrow(() -> new ApiException(CommonErrorCode.IDEMPOTENCY_CONFLICT));
-      return resolveExisting(existing, saleId, quantity);
-    }
-  }
-
-  private OrderReservationResult reserveAtomically(
-      long buyerId, long saleId, int quantity, String clientRequestId) {
     Long productId =
         mapper
             .findProductIdBySaleId(saleId)
             .orElseThrow(() -> new ApiException(CommonErrorCode.RESOURCE_NOT_FOUND));
 
+    for (int attempt = 1; attempt <= MAX_LOCK_RETRY_ATTEMPTS; attempt++) {
+      try {
+        return transactionOperations.execute(
+            status -> reserveAtomically(buyerId, saleId, productId, quantity, clientRequestId));
+      } catch (DuplicateKeyException ex) {
+        OrderReservation existing =
+            mapper
+                .findByBuyerIdAndClientRequestId(buyerId, clientRequestId)
+                .orElseThrow(() -> new ApiException(CommonErrorCode.IDEMPOTENCY_CONFLICT));
+        return resolveExisting(existing, saleId, quantity);
+      } catch (PessimisticLockingFailureException ex) {
+        Optional<OrderReservation> existingAfterRollback =
+            mapper.findByBuyerIdAndClientRequestId(buyerId, clientRequestId);
+        if (existingAfterRollback.isPresent()) {
+          return resolveExisting(existingAfterRollback.get(), saleId, quantity);
+        }
+        if (attempt == MAX_LOCK_RETRY_ATTEMPTS) {
+          throw new ApiException(CommonErrorCode.SERVICE_UNAVAILABLE);
+        }
+      }
+    }
+    throw new ApiException(CommonErrorCode.SERVICE_UNAVAILABLE);
+  }
+
+  private OrderReservationResult reserveAtomically(
+      long buyerId, long saleId, long productId, int quantity, String clientRequestId) {
     // Lock order: products -> sales -> sale_member_usage -> order_reservations -> orders
     ProductLockTarget product =
         mapper
@@ -92,7 +106,7 @@ public class OrderReservationService {
             .orElseThrow(() -> new ApiException(CommonErrorCode.INTERNAL_ERROR));
 
     Optional<OrderReservation> lockedExisting =
-        mapper.lockByBuyerIdAndClientRequestId(buyerId, clientRequestId);
+        mapper.findByBuyerIdAndClientRequestId(buyerId, clientRequestId);
     if (lockedExisting.isPresent()) {
       return resolveExisting(lockedExisting.get(), saleId, quantity);
     }

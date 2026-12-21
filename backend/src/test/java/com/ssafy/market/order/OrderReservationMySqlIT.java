@@ -303,6 +303,59 @@ class OrderReservationMySqlIT {
         .isInstanceOf(ApiException.class)
         .extracting(ex -> ((ApiException) ex).errorCode())
         .isEqualTo(CommonErrorCode.IDEMPOTENCY_CONFLICT);
+
+    // Concurrent same UUID across two different sales must not deadlock and must converge to 1 win
+    // + 1 conflict
+    long productId2 = insertValidProduct();
+    long saleId2 = insertSale(productId2, 5, 5, now.minusMinutes(10), now.plusHours(1));
+    String crossSaleUuid = UUID.randomUUID().toString();
+    ExecutorService crossPool = Executors.newFixedThreadPool(2);
+    CountDownLatch crossReady = new CountDownLatch(2);
+    CountDownLatch crossStart = new CountDownLatch(1);
+    try {
+      Future<Object> f1 =
+          crossPool.submit(() -> {
+            crossReady.countDown();
+            crossStart.await();
+            try {
+              return orderReservationService.createReservation(
+                  buyerAId,
+                  new CreateOrderReservationRequest(crossSaleUuid, String.valueOf(saleId), 1));
+            } catch (ApiException ex) {
+              return ex;
+            }
+          });
+      Future<Object> f2 =
+          crossPool.submit(() -> {
+            crossReady.countDown();
+            crossStart.await();
+            try {
+              return orderReservationService.createReservation(
+                  buyerAId,
+                  new CreateOrderReservationRequest(crossSaleUuid, String.valueOf(saleId2), 1));
+            } catch (ApiException ex) {
+              return ex;
+            }
+          });
+      crossReady.await();
+      crossStart.countDown();
+
+      List<Object> outcomes = List.of(f1.get(), f2.get());
+      long wins =
+          outcomes.stream()
+              .filter(o -> o instanceof OrderReservationResult r && r.created())
+              .count();
+      long conflicts =
+          outcomes.stream()
+              .filter(o ->
+                  o instanceof ApiException ex
+                      && ex.errorCode() == CommonErrorCode.IDEMPOTENCY_CONFLICT)
+              .count();
+      assertThat(wins).isEqualTo(1);
+      assertThat(conflicts).isEqualTo(1);
+    } finally {
+      crossPool.shutdownNow();
+    }
   }
 
   @Test
