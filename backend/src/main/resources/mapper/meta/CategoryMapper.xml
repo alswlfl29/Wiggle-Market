@@ -23,4 +23,10 @@
       id ASC
   </select>
 
+  <select id="findById" resultMap="CategoryResultMap">
+    SELECT id, parent_id, code, name, display_order
+    FROM categories
+    WHERE id = #{id}
+  </select>
+
 </mapper>
