@@ -49,6 +49,7 @@ declare module 'vue-router' {
     showTopNav?: boolean;
     showBack?: boolean;
     backTo?: string;
+    preferHistoryBack?: boolean;
     topNavAlign?: UiTopNavigationAlign;
     topNavVariant?: UiTopNavigationVariant;
     showBottomNav?: boolean;
