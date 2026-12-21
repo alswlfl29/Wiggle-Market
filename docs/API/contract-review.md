@@ -39,7 +39,7 @@
 
 오류는 `413 FILE_TOO_LARGE`, `415 UNSUPPORTED_MEDIA_TYPE`, `403 FILE_ACCESS_DENIED`, **`503 FILE_STORAGE_UNAVAILABLE`**다. PDF·상세 변환본에 남은 `FILE_STORAGE_UNAVAIL`은 잘린 표기이며 새 코드로 사용하지 않는다.
 
-**DTO 확인·차이:** 원문의 FileRef는 `id`, `purpose`, `mime_type: image/jpeg 또는 image/png`, `byte_size: number`, `content_path: string`이다. 공개 연결 이미지 외에는 Bearer fetch 후 blob으로 표시한다. 가상 응답에는 `content_url`·`created_at`이 있으나 원문의 키를 대체·추가한다는 명시 계약이 없다. **질문·영향:** content_path/content_url의 최종 키와 created_at 포함 여부를 확인해야 파일·이미지 공통 DTO를 확정할 수 있다. 연결 개수·순서 복원만으로 업무별 전체 첨부 검증 계약을 확정하지 않는다.
+**DTO 확인·차이:** 원문의 FileRef는 `id`, `purpose`, `mime_type: image/jpeg 또는 image/png`, `byte_size: number`, `content_path: string`이다. 공개 연결 이미지 외에는 [#76 인증 쿠키](common-http.md#브라우저-인증-쿠키와-로그아웃)를 동반한 fetch 후 blob으로 표시한다. 가상 응답에는 `content_url`·`created_at`이 있으나 원문의 키를 대체·추가한다는 명시 계약이 없다. **질문·영향:** content_path/content_url의 최종 키와 created_at 포함 여부를 확인해야 파일·이미지 공통 DTO를 확정할 수 있다. 연결 개수·순서 복원만으로 업무별 전체 첨부 검증 계약을 확정하지 않는다.
 
 ## ORDER-01
 

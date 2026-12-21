@@ -19,7 +19,7 @@
 | --- | --- |
 | API ID | `ORDER-10` |
 | Method / Path | `POST /api/v1/order-reservations` |
-| 인증 / 권한 | Bearer JWT 필수 · `MEMBER` |
+| 인증 / 권한 | [#76 인증 쿠키](../common-http.md#브라우저-인증-쿠키와-로그아웃) 필수 · `MEMBER` |
 | 화면 / 요구사항 | 화면 `B03` (수량 선택 → 구매하기) · `REQ-F-026, REQ-F-027, REQ-F-028, REQ-F-029, REQ-F-030, REQ-F-033` (`F-19~F-21`) |
 | 요청 Body | `{ "client_request_id": UUID, "sale_id": ID(양의 정수 문자열), "quantity": integer(1..100) }` — 배송지·`order_agreed` 미포함 |
 | 성공 응답 | 신규 확보 `201 Created`, 동일 `client_request_id` + 동일 정규화 입력 재요청 `200 OK` (현재 상태 반환) |
@@ -91,7 +91,7 @@
 | --- | --- |
 | API ID | `ORDER-11` (선확보 해제, `#77`에서 신규 확정) |
 | Method / Path | `DELETE /api/v1/order-reservations/{reservation_id}` |
-| 인증 / 권한 | Bearer JWT 필수 · `MEMBER` (본인 소유 확보 건만 허용) |
+| 인증 / 권한 | [#76 인증 쿠키](../common-http.md#브라우저-인증-쿠키와-로그아웃) 필수 · `MEMBER` (본인 소유 확보 건만 허용) |
 | 성공 응답 | `200 OK`, `data: Reservation` (`state: "RELEASED"`) |
 
 ### 3.1 처리·트랜잭션·멱등 규칙

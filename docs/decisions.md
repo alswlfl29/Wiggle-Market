@@ -19,4 +19,8 @@
 
 - **기능명세서 F-11 · architecture.md §5 · MSG-04~06 · Figma WF05/E02** → 쪽지 전달 방식을 HTTP 주기 조회에서 **HTTP + SSE**로 전환 확정. 기존 `MSG-01~06` HTTP 계약과 `E01` 목록 HTTP 조회는 유지하고, `E02` 대화방 단위 SSE 구독(`MSG-07`: `GET /api/v1/conversations/{conversation_id}/stream`, `fetch` 스트리밍으로 `Authorization: Bearer` 헤더 직접 전송) 및 재연결 시 `MSG-04(after_sequence)` 누락 복구·`E02CONNECT`/`E02RECONNECT`/`E02RECOVER` 상태 매핑을 확정. 상세는 [sse-contract.md](API/쪽지/sse-contract.md) 참조. → **2026-12-19 · 사용자 승인 (`#78`)**
 
+## 브라우저 인증 쿠키 · 2026-12-21
+
+- **AUTH-03~05 · 공통 HTTP · MSG-07 · architecture.md §4~5** → 브라우저의 회원 인증을 `HttpOnly` 쿠키로 변경한다. 서버는 12시간 만료 stateless JWT를 쿠키로 발급하고, 브라우저는 쿠키를 자동 전송한다. 응답 본문의 `access_token`·`token_type` 및 프론트의 Bearer 헤더 주입을 제거한다. 가입 전 `signup_ticket`도 별도 `HttpOnly` 쿠키로 전달한다. 로그아웃은 서버의 쿠키 만료 응답으로 처리하며 서버 측 토큰 폐기는 도입하지 않는다. 쿠키 인증의 CSRF·출처 검증과 SSE 적용은 [common-http.md](API/common-http.md#브라우저-인증-쿠키와-로그아웃) 및 [sse-contract.md](API/쪽지/sse-contract.md) 참조. 이 결정은 #74의 무상태·12시간 만료와 #78의 HTTP+SSE 전환은 유지하고 **전달 방식만 변경**한다. → **2026-12-21 · 사용자 승인 (`#76`)**
+
 확정 시 **대상 명세·절/API ID → 변경 내용 → 확정일·사용자 결정 근거**만 짧게 남깁니다. 제안·보류·작업 경과는 변경 결정으로 기록하지 않습니다.
