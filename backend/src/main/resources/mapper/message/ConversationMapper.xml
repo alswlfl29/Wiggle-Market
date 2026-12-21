@@ -1,0 +1,246 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+    PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+    "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ssafy.market.message.mapper.ConversationMapper">
+
+  <resultMap id="TradePostContextResultMap" type="com.ssafy.market.message.domain.TradePostConversationContext">
+    <constructor>
+      <idArg column="id" javaType="_long" />
+      <arg column="author_id" javaType="_long" />
+      <arg column="status" javaType="java.lang.String" />
+      <arg column="deleted_at" javaType="java.time.LocalDateTime" />
+    </constructor>
+  </resultMap>
+
+  <resultMap id="TradeReservationSnapshotResultMap" type="com.ssafy.market.message.domain.TradeReservationSnapshot">
+    <constructor>
+      <idArg column="id" javaType="_long" />
+      <arg column="post_id" javaType="_long" />
+      <arg column="reserved_member_id" javaType="_long" />
+      <arg column="reserved_member_nickname" javaType="java.lang.String" />
+      <arg column="status" javaType="java.lang.String" />
+      <arg column="created_at" javaType="java.time.LocalDateTime" />
+      <arg column="ended_at" javaType="java.time.LocalDateTime" />
+    </constructor>
+  </resultMap>
+
+  <resultMap id="ConversationRecordResultMap" type="com.ssafy.market.message.domain.ConversationRecord">
+    <constructor>
+      <idArg column="id" javaType="_long" />
+      <arg column="post_id" javaType="_long" />
+      <arg column="author_id" javaType="_long" />
+      <arg column="author_nickname" javaType="java.lang.String" />
+      <arg column="requester_id" javaType="_long" />
+      <arg column="requester_nickname" javaType="java.lang.String" />
+      <arg column="post_title" javaType="java.lang.String" />
+      <arg column="post_trade_type" javaType="java.lang.String" />
+      <arg column="post_price" javaType="_long" />
+      <arg column="post_status" javaType="java.lang.String" />
+      <arg column="post_deleted_at" javaType="java.time.LocalDateTime" />
+      <arg column="rep_image_id" javaType="java.lang.Long" />
+      <arg column="rep_image_purpose" javaType="java.lang.String" />
+      <arg column="rep_image_mime_type" javaType="java.lang.String" />
+      <arg column="rep_image_byte_size" javaType="java.lang.Long" />
+      <arg column="rep_image_created_at" javaType="java.time.LocalDateTime" />
+      <arg column="last_sequence" javaType="_long" />
+      <arg column="last_message_at" javaType="java.time.LocalDateTime" />
+      <arg column="author_seen_sequence" javaType="_long" />
+      <arg column="requester_seen_sequence" javaType="_long" />
+      <arg column="new_message_count" javaType="_int" />
+      <arg column="last_message_id" javaType="java.lang.Long" />
+      <arg column="last_message_kind" javaType="java.lang.String" />
+      <arg column="last_message_sender_id" javaType="java.lang.Long" />
+      <arg column="last_message_sender_nickname" javaType="java.lang.String" />
+      <arg column="last_message_sequence_no" javaType="java.lang.Long" />
+      <arg column="last_message_body" javaType="java.lang.String" />
+      <arg column="last_message_system_event" javaType="java.lang.String" />
+      <arg column="last_message_created_at" javaType="java.time.LocalDateTime" />
+    </constructor>
+  </resultMap>
+
+  <sql id="ConversationRecordColumns">
+    c.id,
+    c.post_id,
+    tp.author_id,
+    author_m.nickname AS author_nickname,
+    c.requester_id,
+    req_m.nickname AS requester_nickname,
+    tp.title AS post_title,
+    tp.trade_type AS post_trade_type,
+    tp.price AS post_price,
+    tp.status AS post_status,
+    tp.deleted_at AS post_deleted_at,
+    rep_f.id AS rep_image_id,
+    rep_f.purpose AS rep_image_purpose,
+    rep_f.mime_type AS rep_image_mime_type,
+    rep_f.byte_size AS rep_image_byte_size,
+    rep_f.created_at AS rep_image_created_at,
+    c.last_sequence,
+    c.last_message_at,
+    c.author_seen_sequence,
+    c.requester_seen_sequence
+  </sql>
+
+  <sql id="LastMessageColumns">
+    lm.id AS last_message_id,
+    lm.kind AS last_message_kind,
+    lm.sender_id AS last_message_sender_id,
+    lm_sender.nickname AS last_message_sender_nickname,
+    lm.sequence_no AS last_message_sequence_no,
+    lm.body AS last_message_body,
+    lm.system_event AS last_message_system_event,
+    lm.created_at AS last_message_created_at
+  </sql>
+
+  <sql id="ConversationBaseJoins">
+    FROM conversations c
+    INNER JOIN trade_posts tp ON tp.id = c.post_id
+    INNER JOIN members author_m ON author_m.id = tp.author_id
+    INNER JOIN members req_m ON req_m.id = c.requester_id
+    LEFT JOIN trade_post_images rep_tpi
+      ON rep_tpi.post_id = tp.id
+     AND rep_tpi.display_order = (
+       SELECT MIN(tpi2.display_order)
+       FROM trade_post_images tpi2
+       WHERE tpi2.post_id = tp.id
+     )
+    LEFT JOIN files rep_f ON rep_f.id = rep_tpi.file_id
+    LEFT JOIN messages lm
+      ON lm.conversation_id = c.id
+     AND c.last_sequence &gt; 0
+     AND lm.sequence_no = c.last_sequence
+    LEFT JOIN members lm_sender ON lm_sender.id = lm.sender_id
+  </sql>
+
+  <select id="findTradePostContext" resultMap="TradePostContextResultMap">
+    SELECT id, author_id, status, deleted_at
+    FROM trade_posts
+    WHERE id = #{postId}
+  </select>
+
+  <select id="findConversationIdByPostAndRequester" resultType="java.lang.Long">
+    SELECT id
+    FROM conversations
+    WHERE post_id = #{postId}
+      AND requester_id = #{requesterId}
+  </select>
+
+  <insert id="insertConversation"
+      parameterType="com.ssafy.market.message.domain.NewConversation"
+      useGeneratedKeys="true"
+      keyProperty="id"
+      keyColumn="id">
+    INSERT INTO conversations (post_id, requester_id)
+    VALUES (#{postId}, #{requesterId})
+  </insert>
+
+  <select id="findConversationDetail" resultMap="ConversationRecordResultMap">
+    SELECT
+      <include refid="ConversationRecordColumns" />,
+      (
+        SELECT COUNT(*)
+        FROM messages um
+        WHERE um.conversation_id = c.id
+          AND um.kind = 'USER'
+          AND um.sender_id &lt;&gt; #{viewerId}
+          AND um.sequence_no &gt; CASE
+            WHEN tp.author_id = #{viewerId} THEN c.author_seen_sequence
+            ELSE c.requester_seen_sequence
+          END
+      ) AS new_message_count,
+      <include refid="LastMessageColumns" />
+    <include refid="ConversationBaseJoins" />
+    WHERE c.id = #{conversationId}
+  </select>
+
+  <select id="findConversationsByAuthor" resultMap="ConversationRecordResultMap">
+    SELECT
+      <include refid="ConversationRecordColumns" />,
+      (
+        SELECT COUNT(*)
+        FROM messages um
+        WHERE um.conversation_id = c.id
+          AND um.kind = 'USER'
+          AND um.sender_id &lt;&gt; #{authorId}
+          AND um.sequence_no &gt; c.author_seen_sequence
+      ) AS new_message_count,
+      <include refid="LastMessageColumns" />
+    <include refid="ConversationBaseJoins" />
+    LEFT JOIN trade_reservations active_tr
+      ON active_tr.post_id = c.post_id
+     AND active_tr.status = 'RESERVED'
+    WHERE tp.author_id = #{authorId}
+    <if test="postId != null">
+      AND c.post_id = #{postId}
+    </if>
+    <if test="qPattern != null">
+      AND (
+        tp.title LIKE #{qPattern} ESCAPE '\\'
+        OR req_m.nickname LIKE #{qPattern} ESCAPE '\\'
+        OR lm.body LIKE #{qPattern} ESCAPE '\\'
+      )
+    </if>
+    ORDER BY
+      CASE WHEN active_tr.reserved_member_id = c.requester_id THEN 0 ELSE 1 END ASC,
+      CASE WHEN c.last_message_at IS NULL THEN 1 ELSE 0 END ASC,
+      c.last_message_at DESC,
+      c.id DESC
+    LIMIT #{limit} OFFSET #{offset}
+  </select>
+
+  <select id="findConversationsByRequester" resultMap="ConversationRecordResultMap">
+    SELECT
+      <include refid="ConversationRecordColumns" />,
+      (
+        SELECT COUNT(*)
+        FROM messages um
+        WHERE um.conversation_id = c.id
+          AND um.kind = 'USER'
+          AND um.sender_id &lt;&gt; #{requesterId}
+          AND um.sequence_no &gt; c.requester_seen_sequence
+      ) AS new_message_count,
+      <include refid="LastMessageColumns" />
+    <include refid="ConversationBaseJoins" />
+    LEFT JOIN trade_reservations active_tr
+      ON active_tr.post_id = c.post_id
+     AND active_tr.status = 'RESERVED'
+    WHERE c.requester_id = #{requesterId}
+    <if test="postId != null">
+      AND c.post_id = #{postId}
+    </if>
+    <if test="qPattern != null">
+      AND (
+        tp.title LIKE #{qPattern} ESCAPE '\\'
+        OR author_m.nickname LIKE #{qPattern} ESCAPE '\\'
+        OR lm.body LIKE #{qPattern} ESCAPE '\\'
+      )
+    </if>
+    ORDER BY
+      CASE WHEN active_tr.reserved_member_id = c.requester_id THEN 0 ELSE 1 END ASC,
+      CASE WHEN c.last_message_at IS NULL THEN 1 ELSE 0 END ASC,
+      c.last_message_at DESC,
+      c.id DESC
+    LIMIT #{limit} OFFSET #{offset}
+  </select>
+
+  <select id="findCurrentReservationByPostId" resultMap="TradeReservationSnapshotResultMap">
+    SELECT
+      tr.id,
+      tr.post_id,
+      tr.reserved_member_id,
+      rm.nickname AS reserved_member_nickname,
+      tr.status,
+      tr.created_at,
+      tr.ended_at
+    FROM trade_reservations tr
+    INNER JOIN members rm ON rm.id = tr.reserved_member_id
+    WHERE tr.post_id = #{postId}
+      AND tr.status IN ('RESERVED', 'COMPLETED')
+    ORDER BY
+      CASE WHEN tr.status = 'RESERVED' THEN 0 ELSE 1 END ASC,
+      tr.id DESC
+    LIMIT 1
+  </select>
+
+</mapper>
