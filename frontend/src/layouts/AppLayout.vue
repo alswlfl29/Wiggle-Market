@@ -92,6 +92,22 @@ function handleBack() {
     return;
   }
   const backTo = route?.meta?.backTo;
+  if (
+    route?.meta?.preferHistoryBack &&
+    typeof window !== 'undefined' &&
+    window.history.length > 1
+  ) {
+    const historyBack = (window.history.state as { back?: string | null } | null)?.back;
+    const matchesBackTo =
+      !backTo ||
+      historyBack === backTo ||
+      historyBack?.startsWith(`${backTo}?`) ||
+      historyBack?.startsWith(`${backTo}/`);
+    if (typeof historyBack === 'string' && matchesBackTo) {
+      router.back();
+      return;
+    }
+  }
   if (backTo) {
     void router.push(backTo);
     return;
