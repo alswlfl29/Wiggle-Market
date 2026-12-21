@@ -210,6 +210,41 @@ class MemberAuthInterceptorMockMvcTest {
   }
 
   @Test
+  void optionalAuthPublicEndpointResolvesValidMemberAndFallsBackToAnonymous() throws Exception {
+    mockMvc
+        .perform(get("/api/v1/security-test/optional-public"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.authenticated").value(false));
+
+    String token = jwtService.issue(7);
+    when(roleMapper.findCurrentRole(7)).thenReturn(Optional.of("MEMBER"));
+    mockMvc
+        .perform(get("/api/v1/security-test/optional-public").cookie(new Cookie("wm_auth", token)))
+        .andExpect(status().isOk())
+        .andExpect(header().string("Cache-Control", "no-store"))
+        .andExpect(jsonPath("$.authenticated").value(true))
+        .andExpect(jsonPath("$.id").value(7))
+        .andExpect(jsonPath("$.role").value("MEMBER"));
+
+    String expiredToken =
+        new MemberJwtService(KEY, Clock.fixed(NOW.minusSeconds(13 * 3600), ZoneOffset.UTC))
+            .issue(7);
+    mockMvc
+        .perform(
+            get("/api/v1/security-test/optional-public")
+                .cookie(new Cookie("wm_auth", expiredToken)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.authenticated").value(false));
+
+    mockMvc
+        .perform(
+            get("/api/v1/security-test/optional-public")
+                .cookie(new Cookie("wm_auth", token), new Cookie("wm_auth", token)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.authenticated").value(false));
+  }
+
+  @Test
   void keyMustBeStrongAndEachIssuedTokenIsUnique() {
     org.junit.jupiter.api.Assertions.assertThrows(
         IllegalStateException.class,
@@ -226,6 +261,17 @@ class MemberAuthInterceptorMockMvcTest {
     @PublicApi
     Map<String, String> publicInfo() {
       return Map.of("message", "public");
+    }
+
+    @GetMapping("/optional-public")
+    @PublicApi(optionalAuth = true)
+    Map<String, Object> optionalPublicInfo(HttpServletRequest request) {
+      AuthenticatedMember member =
+          (AuthenticatedMember) request.getAttribute(MemberAuthInterceptor.MEMBER_ATTRIBUTE);
+      if (member == null) {
+        return Map.of("authenticated", false);
+      }
+      return Map.of("authenticated", true, "id", member.id(), "role", member.role().name());
     }
 
     @GetMapping("/member")

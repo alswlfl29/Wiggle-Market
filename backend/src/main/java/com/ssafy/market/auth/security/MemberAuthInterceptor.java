@@ -51,7 +51,11 @@ public class MemberAuthInterceptor implements HandlerInterceptor {
     if (!(handler instanceof HandlerMethod method)) {
       return true;
     }
-    if (hasPublicApi(method)) {
+    PublicApi publicApi = findPublicApi(method);
+    if (publicApi != null) {
+      if (publicApi.optionalAuth()) {
+        resolveOptionalMember(request, response);
+      }
       return true;
     }
     response.setHeader("Cache-Control", "no-store");
@@ -93,9 +97,46 @@ public class MemberAuthInterceptor implements HandlerInterceptor {
     return true;
   }
 
-  private boolean hasPublicApi(HandlerMethod method) {
-    return AnnotatedElementUtils.hasAnnotation(method.getMethod(), PublicApi.class)
-        || AnnotatedElementUtils.hasAnnotation(method.getBeanType(), PublicApi.class);
+  private PublicApi findPublicApi(HandlerMethod method) {
+    PublicApi annotation =
+        AnnotatedElementUtils.findMergedAnnotation(method.getMethod(), PublicApi.class);
+    if (annotation != null) {
+      return annotation;
+    }
+    return AnnotatedElementUtils.findMergedAnnotation(method.getBeanType(), PublicApi.class);
+  }
+
+  private void resolveOptionalMember(HttpServletRequest request, HttpServletResponse response) {
+    String credential;
+    try {
+      credential = cookieValue(request, AUTH_COOKIE);
+    } catch (ApiException ex) {
+      return;
+    }
+    if (credential == null || credential.isBlank()) {
+      return;
+    }
+    long memberId;
+    try {
+      memberId = jwtService.verify(credential);
+    } catch (InvalidMemberTokenException ex) {
+      return;
+    }
+    roleMapper
+        .findCurrentRole(memberId)
+        .flatMap(this::tryParseRole)
+        .ifPresent(role -> {
+          response.setHeader("Cache-Control", "no-store");
+          request.setAttribute(MEMBER_ATTRIBUTE, new AuthenticatedMember(memberId, role));
+        });
+  }
+
+  private java.util.Optional<MemberRole> tryParseRole(String role) {
+    try {
+      return java.util.Optional.of(MemberRole.valueOf(role));
+    } catch (IllegalArgumentException ex) {
+      return java.util.Optional.empty();
+    }
   }
 
   private MemberRole parseRole(String role) {
