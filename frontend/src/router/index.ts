@@ -32,7 +32,7 @@ export default createRouter({
     {
       path: '/ticketing/:id',
       name: 'ticketing-detail',
-      component: () => import('../views/RouteShellView.vue'),
+      component: () => import('../views/TicketingDetailView.vue'),
       meta: {
         title: '상품 상세',
         description: '상품 상세 정보와 하단 고정 구매 액션 영역입니다.',
@@ -41,6 +41,56 @@ export default createRouter({
         showBottomNav: false,
         hasStickyAction: true,
         navKey: 'ticketing',
+      },
+    },
+    {
+      path: '/ticketing/:id/order',
+      name: 'ticketing-order',
+      component: () => import('../views/RouteShellView.vue'),
+      meta: {
+        title: '주문 수량 선택',
+        description: '티켓팅 상품 구매 수량 선택 및 재고 확보 영역입니다.',
+        showBack: true,
+        showBottomNav: false,
+        hasStickyAction: true,
+        navKey: 'ticketing',
+      },
+    },
+    {
+      path: '/login',
+      name: 'login',
+      component: () => import('../views/RouteShellView.vue'),
+      meta: {
+        title: '로그인',
+        description: '네이버 로그인 및 회원 가입 진입 영역입니다.',
+        showBack: true,
+        showBottomNav: false,
+      },
+    },
+    {
+      path: '/orders',
+      name: 'orders',
+      component: () => import('../views/RouteShellView.vue'),
+      meta: {
+        title: '내 주문',
+        description: '진행 중 및 완료된 티켓팅 주문 목록 영역입니다.',
+        showBack: true,
+        backTo: '/my',
+        showBottomNav: true,
+        navKey: 'my',
+      },
+    },
+    {
+      path: '/orders/:orderId',
+      name: 'order-detail',
+      component: () => import('../views/RouteShellView.vue'),
+      meta: {
+        title: '주문 상세',
+        description: '진행 중인 주문 상태 및 결제 확인 영역입니다.',
+        showBack: true,
+        backTo: '/orders',
+        showBottomNav: false,
+        navKey: 'my',
       },
     },
     {
