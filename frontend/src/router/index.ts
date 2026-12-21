@@ -59,11 +59,46 @@ export default createRouter({
     {
       path: '/login',
       name: 'login',
-      component: () => import('../views/RouteShellView.vue'),
+      component: () => import('../views/LoginView.vue'),
       meta: {
         title: '로그인',
         description: '네이버 로그인 및 회원 가입 진입 영역입니다.',
         showBack: true,
+        showBottomNav: false,
+      },
+    },
+    {
+      path: '/auth/callback',
+      name: 'auth-callback',
+      component: () => import('../views/AuthCallbackView.vue'),
+      meta: {
+        title: '로그인 확인',
+        showTopNav: false,
+        showBack: false,
+        showBottomNav: false,
+      },
+    },
+    {
+      path: '/signup/member',
+      name: 'signup-member',
+      component: () => import('../views/MemberSignupView.vue'),
+      meta: {
+        title: '회원 정보 입력',
+        description: '일반 회원 활동 정보 입력 및 가입 영역입니다.',
+        showBack: true,
+        backTo: '/login',
+        showBottomNav: false,
+      },
+    },
+    {
+      path: '/seller/login',
+      name: 'seller-login',
+      component: () => import('../views/RouteShellView.vue'),
+      meta: {
+        title: '판매업체 로그인',
+        description: '판매업체 로그인 및 입점 가입 진입 영역입니다.',
+        showBack: true,
+        backTo: '/login',
         showBottomNav: false,
       },
     },
