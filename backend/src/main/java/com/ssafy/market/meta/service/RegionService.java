@@ -111,6 +111,23 @@ public class RegionService {
     return List.copyOf(ids);
   }
 
+  /** 선택 지역과 하위 지역 ID 목록을 반환하며, 미존재 지역이면 빈 목록을 반환한다 (목록 필터용). */
+  public List<Long> findDescendantRegionIdsOrEmpty(long regionId) {
+    if (regionId <= 0) {
+      return List.of();
+    }
+    return List.copyOf(regionMapper.findDescendantIds(regionId));
+  }
+
+  /** 지역 ID로 부모 경로를 포함한 {@link RegionResponse}를 조회한다. */
+  public RegionResponse findRegionResponseById(long regionId) {
+    List<Region> path = regionMapper.findAncestorsOrderedFromRoot(regionId);
+    if (path.isEmpty()) {
+      return null;
+    }
+    return toRegionResponse(path.get(path.size() - 1), path);
+  }
+
   private Region findVerifiedRegionOrNull(String code, RegionLevel expectedLevel) {
     Region region = regionMapper.findByCode(code).orElse(null);
     if (region == null) {

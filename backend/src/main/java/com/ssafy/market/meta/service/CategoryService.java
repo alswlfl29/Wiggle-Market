@@ -70,4 +70,20 @@ public class CategoryService {
 
     return new CategoryListResponse(List.copyOf(items));
   }
+
+  /** 대분류 선택 시 하위 품목까지, 품목 선택 시 해당 품목 ID 목록을 반환한다. 미존재 시 빈 목록. */
+  public List<Long> findCategoryIdsIncludingChildren(long categoryId) {
+    List<Category> allCategories = categoryMapper.findAllOrdered();
+    boolean exists = false;
+    List<Long> matched = new ArrayList<>();
+    for (Category category : allCategories) {
+      if (category.id() == categoryId) {
+        exists = true;
+        matched.add(category.id());
+      } else if (category.parentId() != null && category.parentId() == categoryId) {
+        matched.add(category.id());
+      }
+    }
+    return exists ? List.copyOf(matched) : List.of();
+  }
 }

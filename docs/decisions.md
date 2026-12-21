@@ -23,4 +23,8 @@
 
 - **AUTH-03~05 · 공통 HTTP · MSG-07 · architecture.md §4~5** → 브라우저의 회원 인증을 `HttpOnly` 쿠키로 변경한다. 서버는 12시간 만료 stateless JWT를 쿠키로 발급하고, 브라우저는 쿠키를 자동 전송한다. 응답 본문의 `access_token`·`token_type` 및 프론트의 Bearer 헤더 주입을 제거한다. 가입 전 `signup_ticket`도 별도 `HttpOnly` 쿠키로 전달한다. 로그아웃은 서버의 쿠키 만료 응답으로 처리하며 서버 측 토큰 폐기는 도입하지 않는다. 쿠키 인증의 CSRF·출처 검증과 SSE 적용은 [common-http.md](API/common-http.md#브라우저-인증-쿠키와-로그아웃) 및 [sse-contract.md](API/쪽지/sse-contract.md) 참조. 이 결정은 #74의 무상태·12시간 만료와 #78의 HTTP+SSE 전환은 유지하고 **전달 방식만 변경**한다. → **2026-12-21 · 사용자 승인 (`#76`)**
 
+## 티켓팅 판매 목록 필터 · 2026-12-21
+
+- **PUBLIC-02 · contract-review.md §PUBLIC-02** → 티켓팅 판매 목록 조회(`GET /api/v1/sales`)의 상태 필터는 원문 계약인 `display_status`(`SCHEDULED`/`ON_SALE`/`SOLD_OUT`/`ENDED`/`RESTRICTED`)와 `sort`(`STARTS_ASC` 기본, `STARTS_DESC`)를 유지한다. 상세 변환본 예시에 혼재된 `sales_status`(`soon`/`onSale`) 별칭과 `start_date` 날짜 필터는 사용하지 않고 제거한다. → **2026-12-21 · 사용자 승인 (`#94`)**
+
 확정 시 **대상 명세·절/API ID → 변경 내용 → 확정일·사용자 결정 근거**만 짧게 남깁니다. 제안·보류·작업 경과는 변경 결정으로 기록하지 않습니다.

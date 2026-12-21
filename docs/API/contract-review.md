@@ -29,7 +29,7 @@
 
 **확인:** `GET /api/v1/sales`, PUBLIC·선택 MEMBER 인증, `200 Page<SaleSummary>`. 잘린 sort는 `STARTS_ASC` 기본, `STARTS_DESC` 허용이다. 시작 시각·ID로 정렬하며 검색·필터는 AND, 지역 필터는 금지다. 변환 전 요청 필드는 `q?`, `category_id?`, `display_status?`, `min_price?`, `max_price?`, `sort?`, `page?`, `size?`이며 display_status는 `SCHEDULED/ON_SALE/SOLD_OUT/ENDED/RESTRICTED`다. 표시 상태 우선순위는 제한→종료→예정→품절→판매 중, 오류는 `400 INVALID_INPUT`이다.
 
-**미정·질문:** 상세 변환본의 URL·표에는 `sales_status`와 `start_date`가 추가됐고 `soon/onSale` 및 예시 `Soon`이 섞여 있다. 이를 원문의 display_status 대신 사용할지, start_date를 어떤 시각·기간 조건에 적용할지 명시한 계약이 없다. 필드명·enum·날짜 필터 의미를 확인해야 하며 별칭·대소문자 변환·날짜 기본값을 임의로 만들지 않는다. **영향:** sort 누락은 복원됐지만 목록 필터 DTO·화면 요청·서버 검증의 최종 정합성은 이 확인이 필요하다.
+**확정 (2026-12-21 · `#94`):** 상세 변환본의 `sales_status`(`soon`/`onSale`) 및 `start_date` 날짜 필터는 사용하지 않기로 사용자 확정([decisions.md](../decisions.md#티켓팅-판매-목록-필터--2026-12-21)). 원문 계약의 `display_status`(`SCHEDULED/ON_SALE/SOLD_OUT/ENDED/RESTRICTED`)와 `sort`(`STARTS_ASC` 기본, `STARTS_DESC`)를 그대로 사용한다.
 
 ## FILE-01
 
