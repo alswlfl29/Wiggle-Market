@@ -45,6 +45,30 @@ export type { UiChipProps, UiChipSize, UiChipTone, UiChipVariant } from './UiChi
 export { default as UiBadge } from './UiBadge.vue';
 export type { UiBadgeProps, UiBadgeSize, UiBadgeTone, UiBadgeVariant } from './UiBadge.vue';
 
+export { default as UiModal } from './UiModal.vue';
+export type { UiModalCloseReason, UiModalProps, UiModalSize } from './UiModal.vue';
+
+export { default as UiDialog } from './UiDialog.vue';
+export type { UiDialogCloseReason, UiDialogProps, UiDialogVariant } from './UiDialog.vue';
+
+export { default as UiBottomSheet } from './UiBottomSheet.vue';
+export type {
+  UiBottomSheetCloseReason,
+  UiBottomSheetHeight,
+  UiBottomSheetProps,
+} from './UiBottomSheet.vue';
+
+export { default as UiToast } from './UiToast.vue';
+export type {
+  UiToastCloseReason,
+  UiToastPosition,
+  UiToastProps,
+  UiToastVariant,
+} from './UiToast.vue';
+
+export { default as UiStateView } from './UiStateView.vue';
+export type { UiStateViewProps, UiStateViewType } from './UiStateView.vue';
+
 export { default as UiTopNavigation } from './UiTopNavigation.vue';
 export type {
   UiTopNavigationAlign,
