@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+    PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+    "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ssafy.market.trade.mapper.TradeDetailMapper">
+
+  <resultMap id="TradeDetailRowResultMap" type="com.ssafy.market.trade.domain.TradeDetailRow">
+    <constructor>
+      <idArg column="id" javaType="_long" />
+      <arg column="title" javaType="java.lang.String" />
+      <arg column="trade_type" javaType="com.ssafy.market.trade.domain.TradeType" />
+      <arg column="price" javaType="_long" />
+      <arg column="status" javaType="com.ssafy.market.trade.domain.TradeStatus" />
+      <arg column="region_id" javaType="_long" />
+      <arg column="category_id" javaType="_long" />
+      <arg column="body" javaType="java.lang.String" />
+      <arg column="meeting_place" javaType="java.lang.String" />
+      <arg column="author_id" javaType="_long" />
+      <arg column="author_nickname" javaType="java.lang.String" />
+      <arg column="created_at" javaType="java.time.LocalDateTime" />
+      <arg column="updated_at" javaType="java.time.LocalDateTime" />
+    </constructor>
+  </resultMap>
+
+  <resultMap id="TradeImageRowResultMap" type="com.ssafy.market.trade.domain.TradeImageRow">
+    <constructor>
+      <idArg column="file_id" javaType="_long" />
+      <arg column="purpose" javaType="java.lang.String" />
+      <arg column="mime_type" javaType="java.lang.String" />
+      <arg column="byte_size" javaType="_long" />
+      <arg column="created_at" javaType="java.time.LocalDateTime" />
+      <arg column="display_order" javaType="_int" />
+    </constructor>
+  </resultMap>
+
+  <select id="findPublicTradeDetailById" resultMap="TradeDetailRowResultMap">
+    SELECT
+      tp.id,
+      tp.title,
+      tp.trade_type,
+      tp.price,
+      tp.status,
+      tp.region_id,
+      tp.category_id,
+      tp.body,
+      tp.meeting_place,
+      tp.author_id,
+      author_m.nickname AS author_nickname,
+      tp.created_at,
+      tp.updated_at
+    FROM trade_posts tp
+    INNER JOIN members author_m
+      ON author_m.id = tp.author_id
+    WHERE tp.id = #{postId}
+      AND tp.deleted_at IS NULL
+  </select>
+
+  <select id="findTradePostImages" resultMap="TradeImageRowResultMap">
+    SELECT
+      f.id AS file_id,
+      f.purpose,
+      f.mime_type,
+      f.byte_size,
+      f.created_at,
+      tpi.display_order
+    FROM trade_post_images tpi
+    INNER JOIN files f
+      ON f.id = tpi.file_id
+    WHERE tpi.post_id = #{postId}
+    ORDER BY tpi.display_order ASC, tpi.file_id ASC
+  </select>
+
+</mapper>
