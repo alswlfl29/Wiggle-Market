@@ -63,6 +63,12 @@ DB 없는 골격 실행은 `SPRING_PROFILES_ACTIVE=bootstrap ./mvnw spring-boot:
 
 - #125 로컬 검증(2026-12-22): JDK 21.0.13.1에서 `./mvnw verify` 282개 통과(업체 답변 단위 16개·HTTP 대역 13개 포함). `QuestionMapperReadOnlyIT` 1개는 기존 로컬 설정을 `spring.config.import`로 참조해 실제 MySQL SELECT로 통과했다. 사용자 허용 후 `./mvnw -Dtest=QuestionMySqlIT -Dqa97.mysql.write=true test`도 동일 설정 참조로 실행해 MySQL 8.4.13에서 14개 통과(실패·오류·건너뜀 0). 중복 답변·질문 삭제 경합·재답변 후 오래된 삭제 요청·질문 시각 유지·삭제 DTO를 확인했으며 기존 9개 테이블 행 보존 및 생성 데이터 잔여 0을 검증했다. HTTP는 MockMvc 대역 검증이며 실제 HTTP 서버 호출과 구분한다.
 
+### 업체 판매글 선택 목록 (#126)
+
+- 2026-12-22 · Node.js 24.14.1·pnpm 10.34.10: `frontend/`에서 `pnpm lint`, `pnpm format:check`, `pnpm build` 통과. `pnpm test` 223개 통과. Chromium API 대역 회귀 41개 통과(신규 업체 목록 3개 포함). 다른 worktree의 서버를 건드리지 않도록 검증 전용 Playwright 설정에서 preview를 `127.0.0.1:4176`으로 분리했다. 실제 서버·DB·외부 API 호출 검증은 미실행이다.
+- F01/F06/F07은 `PRODUCT-01`로 본인 판매글을 조회한다. 상태 건수는 서버 응답을 사용하고 질문 필터는 서로 겹칠 수 있다. 검색·기간·필터는 URL, 복귀 페이지 수·스크롤·미제출 검색어는 일시 메모리로 유지하며 복귀 시 데이터를 다시 조회한다.
+- `/seller/sales/:saleId/orders`·`questions`는 `PRODUCT-06/08`로 소유권과 선택 판매글·건수를 확인하는 진입 화면이다. 전체 주문 목록·상세는 #145, 질문 목록·답변은 #146에서 연결한다. 상품 등록·수정 폼은 기존 후속 이슈(#124·#153) 범위이며 이번에는 진입 경로와 수정 제한 안내를 제공한다.
+
 ### CI와 사람 검토
 
 로컬 설치·검증이 재현되면 같은 런타임·잠금 파일·명령으로 `.github/workflows/ci.yml`을 구성하고 PR·기본 브랜치 업로드 시 검증합니다. 빈 검사로 통과 처리하지 않으며 의도적인 실패가 감지되는지 확인한 뒤 필수 체크를 설정합니다.
