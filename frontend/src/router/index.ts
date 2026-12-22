@@ -366,7 +366,7 @@ export default createRouter({
     {
       path: '/orders/:orderId/cancel',
       name: 'order-cancel',
-      component: () => import('../views/RouteShellView.vue'),
+      component: () => import('../views/OrderCancelView.vue'),
       meta: {
         title: '전체 취소',
         description: '주문 전체 취소 처리 및 상태 확인 영역입니다.',
@@ -374,6 +374,7 @@ export default createRouter({
         backTo: '/orders',
         preferHistoryBack: true,
         showBottomNav: false,
+        hasStickyAction: true,
         navKey: 'my',
       },
     },

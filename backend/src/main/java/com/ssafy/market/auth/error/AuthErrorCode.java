@@ -8,6 +8,7 @@ public enum AuthErrorCode implements ErrorCode {
   OAUTH_EXCHANGE_EXPIRED(
       HttpStatus.UNAUTHORIZED, "인증 교환 코드가 만료되었습니다. 다시 로그인해 주세요.", ErrorAction.LOGIN),
   OAUTH_CODE_USED(HttpStatus.CONFLICT, "이미 사용된 인증 코드입니다. 다시 로그인해 주세요.", ErrorAction.LOGIN),
+  DUPLICATE_NICKNAME(HttpStatus.CONFLICT, "이미 사용 중인 닉네임입니다.", ErrorAction.EDIT_INPUT),
   DUPLICATE_ACCOUNT(HttpStatus.CONFLICT, "이미 사용 중인 계정 정보가 있습니다.", ErrorAction.EDIT_INPUT);
 
   private final HttpStatus httpStatus;

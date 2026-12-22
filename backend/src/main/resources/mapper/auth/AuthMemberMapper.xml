@@ -55,6 +55,19 @@
     SELECT EXISTS(SELECT 1 FROM members WHERE nickname = #{nickname})
   </select>
 
+  <select id="existsByNicknameExcludingMember" resultType="boolean">
+    SELECT EXISTS(SELECT 1 FROM members WHERE nickname = #{nickname} AND id != #{memberId})
+  </select>
+
+  <update id="updateProfile">
+    UPDATE members
+    <set>
+      <if test="nickname != null">nickname = #{nickname},</if>
+      <if test="region != null">region = #{region},</if>
+    </set>
+    WHERE id = #{memberId}
+  </update>
+
   <insert id="insertMember" useGeneratedKeys="true" keyProperty="id">
     INSERT INTO members (
       naver_subject,

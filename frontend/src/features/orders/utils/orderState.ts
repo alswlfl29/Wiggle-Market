@@ -104,6 +104,32 @@ export function isOrderUnresolved(
   );
 }
 
+export function isSystemLateApprovalCancel(
+  order: Pick<OrderDetail, 'cancel_origin' | 'latest_operation'>,
+): boolean {
+  return (
+    order.cancel_origin === 'SYSTEM_LATE_APPROVAL' ||
+    order.latest_operation?.origin === 'SYSTEM_LATE_APPROVAL'
+  );
+}
+
+export function isZeroAmountOrder(
+  order: Pick<OrderDetail, 'total_amount' | 'payment_provider'>,
+): boolean {
+  return order.total_amount === 0 || order.payment_provider === 'NO_CHARGE';
+}
+
+export function isCancelRejected(
+  order: Pick<OrderDetail, 'status' | 'payment_status' | 'latest_operation'>,
+): boolean {
+  return (
+    order.status === 'PAID' &&
+    order.payment_status === 'SUCCEEDED' &&
+    order.latest_operation?.kind === 'CANCEL' &&
+    order.latest_operation?.status === 'FAILED'
+  );
+}
+
 function isOrderExpiredAt(expiresAt: string, serverTime?: string | null): boolean {
   const expiresMs = Date.parse(expiresAt);
   if (Number.isNaN(expiresMs)) {
@@ -150,6 +176,7 @@ export function getOperationOriginLabel(origin: OrderPaymentOperation['origin'])
 
 export function getOrderStatusPresentation(
   order: Pick<OrderSummary, 'status' | 'payment_status' | 'total_amount' | 'expires_at'> & {
+    cancel_origin?: OrderDetail['cancel_origin'];
     latest_operation?: OrderPaymentOperation | null;
   },
   serverTime?: string | null,
@@ -220,7 +247,9 @@ export function getOrderStatusPresentation(
         unresolvedKind: null,
       };
     case 'CANCELLED': {
-      const isLateCancel = order.latest_operation?.origin === 'SYSTEM_LATE_APPROVAL';
+      const isLateCancel =
+        order.cancel_origin === 'SYSTEM_LATE_APPROVAL' ||
+        order.latest_operation?.origin === 'SYSTEM_LATE_APPROVAL';
       return {
         label: '취소',
         tone: 'neutral',
