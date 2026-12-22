@@ -1,0 +1,164 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+    PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+    "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ssafy.market.trade.mapper.MyTradeMapper">
+
+  <resultMap id="MyTradePostRowResultMap" type="com.ssafy.market.trade.domain.MyTradePostRow">
+    <constructor>
+      <idArg column="id" javaType="_long" />
+      <arg column="title" javaType="java.lang.String" />
+      <arg column="trade_type" javaType="com.ssafy.market.trade.domain.TradeType" />
+      <arg column="price" javaType="_long" />
+      <arg column="status" javaType="com.ssafy.market.trade.domain.TradeStatus" />
+      <arg column="region_id" javaType="_long" />
+      <arg column="category_id" javaType="_long" />
+      <arg column="image_id" javaType="java.lang.Long" />
+      <arg column="image_purpose" javaType="java.lang.String" />
+      <arg column="image_mime_type" javaType="java.lang.String" />
+      <arg column="image_byte_size" javaType="java.lang.Long" />
+      <arg column="image_created_at" javaType="java.time.LocalDateTime" />
+      <arg column="created_at" javaType="java.time.LocalDateTime" />
+      <arg column="updated_at" javaType="java.time.LocalDateTime" />
+      <arg column="conversation_count" javaType="_int" />
+      <arg column="new_message_count" javaType="_int" />
+    </constructor>
+  </resultMap>
+
+  <resultMap id="MyTradeHistoryRowResultMap" type="com.ssafy.market.trade.domain.MyTradeHistoryRow">
+    <constructor>
+      <arg column="post_id" javaType="_long" />
+      <arg column="post_title" javaType="java.lang.String" />
+      <arg column="post_trade_type" javaType="com.ssafy.market.trade.domain.TradeType" />
+      <arg column="post_price" javaType="_long" />
+      <arg column="post_status" javaType="com.ssafy.market.trade.domain.TradeStatus" />
+      <arg column="post_region_id" javaType="_long" />
+      <arg column="post_category_id" javaType="_long" />
+      <arg column="post_deleted_at" javaType="java.time.LocalDateTime" />
+      <arg column="image_id" javaType="java.lang.Long" />
+      <arg column="image_purpose" javaType="java.lang.String" />
+      <arg column="image_mime_type" javaType="java.lang.String" />
+      <arg column="image_byte_size" javaType="java.lang.Long" />
+      <arg column="image_created_at" javaType="java.time.LocalDateTime" />
+      <arg column="post_created_at" javaType="java.time.LocalDateTime" />
+      <arg column="post_updated_at" javaType="java.time.LocalDateTime" />
+      <idArg column="reservation_id" javaType="_long" />
+      <arg column="reserved_member_id" javaType="_long" />
+      <arg column="reserved_member_nickname" javaType="java.lang.String" />
+      <arg column="reservation_status" javaType="com.ssafy.market.trade.domain.TradeReservationStatus" />
+      <arg column="reservation_created_at" javaType="java.time.LocalDateTime" />
+      <arg column="reservation_ended_at" javaType="java.time.LocalDateTime" />
+    </constructor>
+  </resultMap>
+
+  <select id="findMyTradePosts" resultMap="MyTradePostRowResultMap">
+    SELECT
+      tp.id,
+      tp.title,
+      tp.trade_type,
+      tp.price,
+      tp.status,
+      tp.region_id,
+      tp.category_id,
+      f.id AS image_id,
+      f.purpose AS image_purpose,
+      f.mime_type AS image_mime_type,
+      f.byte_size AS image_byte_size,
+      f.created_at AS image_created_at,
+      tp.created_at,
+      tp.updated_at,
+      (
+        SELECT COUNT(*)
+        FROM conversations c
+        WHERE c.post_id = tp.id
+      ) AS conversation_count,
+      (
+        SELECT COUNT(*)
+        FROM conversations c
+        INNER JOIN messages m
+          ON m.conversation_id = c.id
+        WHERE c.post_id = tp.id
+          AND m.kind = 'USER'
+          AND m.sender_id &lt;&gt; #{authorId}
+          AND m.sequence_no &gt; c.author_seen_sequence
+      ) AS new_message_count
+    FROM trade_posts tp
+    LEFT JOIN trade_post_images tpi
+      ON tpi.post_id = tp.id
+     AND tpi.display_order = (
+       SELECT MIN(tpi2.display_order)
+       FROM trade_post_images tpi2
+       WHERE tpi2.post_id = tp.id
+     )
+    LEFT JOIN files f
+      ON f.id = tpi.file_id
+    WHERE tp.author_id = #{authorId}
+      AND tp.deleted_at IS NULL
+    <if test="keywordLike != null">
+      AND (
+        tp.title LIKE #{keywordLike} ESCAPE '\\'
+        OR tp.body LIKE #{keywordLike} ESCAPE '\\'
+      )
+    </if>
+    <if test="status != null">
+      AND tp.status = #{status}
+    </if>
+    ORDER BY tp.created_at DESC, tp.id DESC
+    LIMIT #{limitPlusOne} OFFSET #{offset}
+  </select>
+
+  <select id="findMyTradeHistories" resultMap="MyTradeHistoryRowResultMap">
+    SELECT
+      tp.id AS post_id,
+      tp.title AS post_title,
+      tp.trade_type AS post_trade_type,
+      tp.price AS post_price,
+      tp.status AS post_status,
+      tp.region_id AS post_region_id,
+      tp.category_id AS post_category_id,
+      tp.deleted_at AS post_deleted_at,
+      f.id AS image_id,
+      f.purpose AS image_purpose,
+      f.mime_type AS image_mime_type,
+      f.byte_size AS image_byte_size,
+      f.created_at AS image_created_at,
+      tp.created_at AS post_created_at,
+      tp.updated_at AS post_updated_at,
+      tr.id AS reservation_id,
+      tr.reserved_member_id,
+      rm.nickname AS reserved_member_nickname,
+      tr.status AS reservation_status,
+      tr.created_at AS reservation_created_at,
+      tr.ended_at AS reservation_ended_at
+    FROM trade_reservations tr
+    INNER JOIN trade_posts tp
+      ON tp.id = tr.post_id
+    INNER JOIN members rm
+      ON rm.id = tr.reserved_member_id
+    LEFT JOIN trade_post_images tpi
+      ON tpi.post_id = tp.id
+     AND tp.deleted_at IS NULL
+     AND tpi.display_order = (
+       SELECT MIN(tpi2.display_order)
+       FROM trade_post_images tpi2
+       WHERE tpi2.post_id = tp.id
+     )
+    LEFT JOIN files f
+      ON f.id = tpi.file_id
+    WHERE
+    <choose>
+      <when test="perspective.name() == 'AUTHOR'">
+        tp.author_id = #{memberId}
+      </when>
+      <otherwise>
+        tr.reserved_member_id = #{memberId}
+      </otherwise>
+    </choose>
+    <if test="status != null">
+      AND tr.status = #{status}
+    </if>
+    ORDER BY tr.created_at DESC, tr.id DESC
+    LIMIT #{limitPlusOne} OFFSET #{offset}
+  </select>
+
+</mapper>
