@@ -20,6 +20,7 @@ async function mountCallback(initialPath: string) {
       { path: '/login', component: { template: '<div>login</div>' } },
       { path: '/auth/callback', component: AuthCallbackView },
       { path: '/signup/member', component: { template: '<div>signup-member</div>' } },
+      { path: '/signup/seller', component: { template: '<div>signup-seller</div>' } },
       { path: '/trades/new', component: { template: '<div>trade-new</div>' } },
       { path: '/seller/login', component: { template: '<div>seller-login</div>' } },
     ],
@@ -89,6 +90,26 @@ describe('AuthCallbackView', () => {
     expect(signupContext.value?.basic.name).toBe('김예시');
     expect(signupContext.value?.missingFields).toContain('email');
     expect(signupContext.value?.returnTo).toBe('/trades/new');
+  });
+
+  it('navigates to seller signup when SIGNUP_REQUIRED has SELLER flow', async () => {
+    mockedExchangeAuthCode.mockResolvedValueOnce({
+      mode: 'SIGNUP_REQUIRED',
+      expires_at: '2026-12-21T23:00:00Z',
+      flow: 'SELLER',
+      basic: {
+        name: '이예시',
+        email: 'seller@example.com',
+        phone: '01023456789',
+        profile_image_url: null,
+      },
+      missing_fields: [],
+      return_to: '/seller',
+    });
+
+    const { router } = await mountCallback('/auth/callback#exchange_code=code-new-seller');
+    expect(router.currentRoute.value.path).toBe('/signup/seller');
+    expect(useAuthSession().signupContext.value?.flow).toBe('SELLER');
   });
 
   it('redirects to login with error query on OAuth cancellation', async () => {

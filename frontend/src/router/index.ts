@@ -19,7 +19,7 @@ export default createRouter({
     {
       path: '/ticketing',
       name: 'ticketing',
-      component: () => import('../views/RouteShellView.vue'),
+      component: () => import('../views/TicketingListView.vue'),
       meta: {
         title: '티켓팅',
         description: '오늘 오픈하는 육아용품 티켓팅 목록 영역입니다.',
@@ -38,6 +38,7 @@ export default createRouter({
         description: '상품 상세 정보와 하단 고정 구매 액션 영역입니다.',
         showBack: true,
         backTo: '/ticketing',
+        preferHistoryBack: true,
         showBottomNav: false,
         hasStickyAction: true,
         navKey: 'ticketing',
@@ -61,6 +62,32 @@ export default createRouter({
       name: 'ticketing-order-confirm',
       component: () => import('../views/TicketingOrderEntryView.vue'),
       meta: { title: '주문 확인', showBack: true, showBottomNav: false, navKey: 'ticketing' },
+    },
+    {
+      path: '/ticketing/:id/questions/new',
+      name: 'ticketing-question-create',
+      component: () => import('../views/TicketingQuestionCreateView.vue'),
+      meta: {
+        title: '상품 문의 작성',
+        description: '판매업체에 비공개 상품 문의를 작성하는 영역입니다.',
+        showBack: true,
+        showBottomNav: false,
+        hasStickyAction: true,
+        navKey: 'ticketing',
+      },
+    },
+    {
+      path: '/ticketing/:id/questions/:questionId',
+      name: 'ticketing-question-detail',
+      component: () => import('../views/TicketingQuestionDetailView.vue'),
+      meta: {
+        title: '내 문의 상세',
+        description: '내가 작성한 비공개 상품 문의와 답변을 확인·수정·삭제하는 영역입니다.',
+        showBack: true,
+        showBottomNav: false,
+        hasStickyAction: true,
+        navKey: 'ticketing',
+      },
     },
     {
       path: '/login',
@@ -99,12 +126,48 @@ export default createRouter({
     {
       path: '/seller/login',
       name: 'seller-login',
-      component: () => import('../views/RouteShellView.vue'),
+      component: () => import('../views/SellerLoginView.vue'),
       meta: {
         title: '판매업체 로그인',
         description: '판매업체 로그인 및 입점 가입 진입 영역입니다.',
         showBack: true,
         backTo: '/login',
+        showBottomNav: false,
+      },
+    },
+    {
+      path: '/signup/seller',
+      name: 'signup-seller',
+      component: () => import('../views/SellerSignupView.vue'),
+      meta: {
+        title: '업체 회원 가입',
+        description: '판매자 정보, 스토어 정보 입력 및 가입 완료 영역입니다.',
+        showBack: true,
+        backTo: '/seller/login',
+        showBottomNav: false,
+      },
+    },
+    {
+      path: '/seller',
+      name: 'seller-home',
+      component: () => import('../views/RouteShellView.vue'),
+      meta: {
+        title: '업체 관리',
+        description: '판매 상품, 주문 및 문의 관리 영역입니다.',
+        showBack: true,
+        backTo: '/',
+        showBottomNav: false,
+      },
+    },
+    {
+      path: '/seller/products/new',
+      name: 'seller-product-create',
+      component: () => import('../views/RouteShellView.vue'),
+      meta: {
+        title: '상품 등록',
+        description: '판매 상품 등록 및 인증 확인 영역입니다.',
+        showBack: true,
+        backTo: '/seller',
         showBottomNav: false,
       },
     },
@@ -167,7 +230,7 @@ export default createRouter({
     {
       path: '/trades',
       name: 'trades',
-      component: () => import('../views/RouteShellView.vue'),
+      component: () => import('../views/TradeListView.vue'),
       meta: {
         title: '나눔·중고',
         description: '우리 동네 나눔·중고 거래 목록 영역입니다.',
@@ -199,6 +262,7 @@ export default createRouter({
         description: '우리 동네 나눔·중고 물품 상세 영역입니다.',
         showBack: true,
         backTo: '/trades',
+        preferHistoryBack: true,
         showBottomNav: false,
         navKey: 'trade',
       },

@@ -261,3 +261,61 @@ export interface ActiveOrderReservationSession {
   sale: OrderReservationSaleSnapshot;
   server_time_offset_ms: number;
 }
+
+export type QuestionAnswerStatus = 'WAITING' | 'ANSWERED';
+
+export interface QuestionAuthor {
+  id: ApiId;
+  nickname: string;
+}
+
+export interface QuestionAnswer {
+  id: ApiId;
+  body: string;
+  created_at: ApiTimestamp;
+  updated_at: ApiTimestamp;
+}
+
+export interface ProductQuestion {
+  id: ApiId;
+  sale_id: ApiId;
+  author: QuestionAuthor;
+  title: string;
+  body: string;
+  answer_status: QuestionAnswerStatus;
+  current_answer: QuestionAnswer | null;
+  created_at: ApiTimestamp;
+  updated_at: ApiTimestamp;
+  can_edit: boolean;
+  can_delete: boolean;
+}
+
+export interface ProductQuestionCounts {
+  all: number;
+  waiting: number;
+  answered: number;
+}
+
+export interface MyProductQuestionsPage {
+  items: ProductQuestion[];
+  page: number;
+  size: number;
+  has_next: boolean;
+  counts: ProductQuestionCounts;
+}
+
+export interface FetchMyProductQuestionsParams {
+  answer_status?: QuestionAnswerStatus;
+  page?: number;
+  size?: number;
+}
+
+export interface CreateProductQuestionRequest {
+  title: string;
+  body: string;
+}
+
+export interface UpdateProductQuestionRequest {
+  title?: string;
+  body?: string;
+}

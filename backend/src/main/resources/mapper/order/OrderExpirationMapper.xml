@@ -1,0 +1,189 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+    PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+    "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ssafy.market.order.mapper.OrderExpirationMapper">
+
+  <resultMap
+      id="OrderAllocationTargetResultMap"
+      type="com.ssafy.market.order.domain.OrderAllocationTarget">
+    <constructor>
+      <idArg column="id" javaType="_long" />
+      <arg column="sale_id" javaType="_long" />
+      <arg column="buyer_id" javaType="_long" />
+    </constructor>
+  </resultMap>
+
+  <resultMap
+      id="LockedOrderReservationResultMap"
+      type="com.ssafy.market.order.domain.OrderReservation">
+    <constructor>
+      <idArg column="id" javaType="java.lang.Long" />
+      <arg column="buyer_id" javaType="_long" />
+      <arg column="sale_id" javaType="_long" />
+      <arg column="quantity" javaType="_int" />
+      <arg column="client_request_id" javaType="java.lang.String" />
+      <arg column="state" javaType="com.ssafy.market.order.domain.OrderReservationState" />
+      <arg column="expires_at" javaType="java.time.LocalDateTime" />
+      <arg column="consumed_at" javaType="java.time.LocalDateTime" />
+      <arg column="released_at" javaType="java.time.LocalDateTime" />
+      <arg column="created_at" javaType="java.time.LocalDateTime" />
+      <arg column="updated_at" javaType="java.time.LocalDateTime" />
+    </constructor>
+  </resultMap>
+
+  <resultMap
+      id="OrderExpirationTargetResultMap"
+      type="com.ssafy.market.order.domain.OrderExpirationTarget">
+    <constructor>
+      <idArg column="id" javaType="_long" />
+      <arg column="sale_id" javaType="_long" />
+      <arg column="buyer_id" javaType="_long" />
+      <arg column="quantity" javaType="_int" />
+      <arg column="status" javaType="com.ssafy.market.order.domain.OrderStatus" />
+      <arg column="payment_status" javaType="com.ssafy.market.order.domain.PaymentStatus" />
+      <arg column="allocation_state" javaType="com.ssafy.market.order.domain.OrderAllocationState" />
+      <arg column="payment_key" javaType="java.lang.String" />
+      <arg column="expires_at" javaType="java.time.LocalDateTime" />
+    </constructor>
+  </resultMap>
+
+  <select id="findExpiredHeldReservations" resultMap="OrderAllocationTargetResultMap">
+    SELECT
+      id,
+      sale_id,
+      buyer_id
+    FROM order_reservations
+    WHERE state = 'HELD'
+      AND expires_at &lt;= #{now}
+    ORDER BY expires_at ASC, id ASC
+    LIMIT #{limit}
+  </select>
+
+  <select id="findExpiredReadyOrders" resultMap="OrderAllocationTargetResultMap">
+    SELECT
+      id,
+      sale_id,
+      buyer_id
+    FROM orders
+    WHERE status = 'PAYMENT_PENDING'
+      AND payment_status = 'READY'
+      AND expires_at &lt;= #{now}
+    ORDER BY expires_at ASC, id ASC
+    LIMIT #{limit}
+  </select>
+
+  <select id="findReservationTargetById" resultMap="OrderAllocationTargetResultMap">
+    SELECT
+      id,
+      sale_id,
+      buyer_id
+    FROM order_reservations
+    WHERE id = #{reservationId}
+  </select>
+
+  <select id="findOrderTargetById" resultMap="OrderAllocationTargetResultMap">
+    SELECT
+      id,
+      sale_id,
+      buyer_id
+    FROM orders
+    WHERE id = #{orderId}
+  </select>
+
+  <select id="lockSaleById" resultType="java.lang.Long">
+    SELECT id
+    FROM sales
+    WHERE id = #{saleId}
+    FOR UPDATE
+  </select>
+
+  <select id="lockSaleMemberUsage" resultType="java.lang.Integer">
+    SELECT held_quantity
+    FROM sale_member_usage
+    WHERE sale_id = #{saleId}
+      AND member_id = #{memberId}
+    FOR UPDATE
+  </select>
+
+  <select id="lockReservationById" resultMap="LockedOrderReservationResultMap">
+    SELECT
+      id,
+      buyer_id,
+      sale_id,
+      quantity,
+      client_request_id,
+      state,
+      expires_at,
+      consumed_at,
+      released_at,
+      created_at,
+      updated_at
+    FROM order_reservations
+    WHERE id = #{reservationId}
+    FOR UPDATE
+  </select>
+
+  <select id="lockOrderById" resultMap="OrderExpirationTargetResultMap">
+    SELECT
+      id,
+      sale_id,
+      buyer_id,
+      quantity,
+      status,
+      payment_status,
+      allocation_state,
+      payment_key,
+      expires_at
+    FROM orders
+    WHERE id = #{orderId}
+    FOR UPDATE
+  </select>
+
+  <select id="findAnyPaymentOperationId" resultType="java.lang.Long">
+    SELECT id
+    FROM payment_operations
+    WHERE order_id = #{orderId}
+    ORDER BY id ASC
+    LIMIT 1
+    FOR SHARE
+  </select>
+
+  <update id="releaseExpiredReservation">
+    UPDATE order_reservations
+    SET state = 'RELEASED',
+        released_at = #{releasedAt},
+        updated_at = #{releasedAt}
+    WHERE id = #{reservationId}
+      AND state = 'HELD'
+  </update>
+
+  <update id="expireReadyOrder">
+    UPDATE orders
+    SET status = 'EXPIRED',
+        payment_status = 'FAILED',
+        allocation_state = 'RELEASED',
+        updated_at = #{expiredAt}
+    WHERE id = #{orderId}
+      AND status = 'PAYMENT_PENDING'
+      AND payment_status = 'READY'
+      AND allocation_state = 'HELD'
+      AND payment_key IS NULL
+  </update>
+
+  <update id="decrementSaleHeldQuantity">
+    UPDATE sales
+    SET held_quantity = held_quantity - #{quantity}
+    WHERE id = #{saleId}
+      AND held_quantity &gt;= #{quantity}
+  </update>
+
+  <update id="decrementMemberHeldQuantity">
+    UPDATE sale_member_usage
+    SET held_quantity = held_quantity - #{quantity}
+    WHERE sale_id = #{saleId}
+      AND member_id = #{memberId}
+      AND held_quantity &gt;= #{quantity}
+  </update>
+
+</mapper>

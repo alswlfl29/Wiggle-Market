@@ -11,6 +11,7 @@ import ProductGallery from '../features/ticketing/components/ProductGallery.vue'
 import SafeDescriptionDoc from '../features/ticketing/components/SafeDescriptionDoc.vue';
 import SaleCertificationPanel from '../features/ticketing/components/SaleCertificationPanel.vue';
 import SaleNoticeSheet from '../features/ticketing/components/SaleNoticeSheet.vue';
+import SaleQnaPanel from '../features/ticketing/components/SaleQnaPanel.vue';
 import SaleQuantitySheet from '../features/ticketing/components/SaleQuantitySheet.vue';
 import SaleStatusGuideSheet from '../features/ticketing/components/SaleStatusGuideSheet.vue';
 import type {
@@ -97,7 +98,15 @@ const hasPersonalLimit = computed(() =>
   Boolean(sale.value?.viewer && sale.value.viewer.remaining_limit !== null),
 );
 
-const isGuestViewer = computed(() => !sale.value?.viewer);
+const qnaNoticeMessage = computed(() => {
+  const raw = Array.isArray(route.query.qnaNotice)
+    ? route.query.qnaNotice[0]
+    : route.query.qnaNotice;
+  if (raw === 'deleted') {
+    return '문의를 삭제했어요.';
+  }
+  return null;
+});
 
 const productMajorSpecs = computed<{ label: string; value: string }[]>(() => {
   if (!sale.value) {
@@ -280,6 +289,22 @@ function handleRequireLoginFromQuantity() {
 
 function goToLoginFromQna() {
   void router.push(`/login?redirect=${encodeURIComponent(route.fullPath)}`);
+}
+
+function goToCreateQuestion() {
+  if (!saleId.value) {
+    return;
+  }
+  void router.push(`/ticketing/${encodeURIComponent(saleId.value)}/questions/new`);
+}
+
+function goToQuestionDetail(questionId: string) {
+  if (!saleId.value) {
+    return;
+  }
+  void router.push(
+    `/ticketing/${encodeURIComponent(saleId.value)}/questions/${encodeURIComponent(questionId)}`,
+  );
 }
 
 function handleErrorPrimaryAction() {
@@ -502,7 +527,7 @@ onBeforeUnmount(() => {
         </div>
       </section>
 
-      <!-- Q&A 탭 (비회원 보호) -->
+      <!-- Q&A 탭 (B01Q / B01QG) -->
       <section
         v-show="activeTab === 'qna'"
         id="sale-panel-qna"
@@ -511,28 +536,16 @@ onBeforeUnmount(() => {
         class="wm-sale-tab-panel"
         data-testid="panel-qna"
       >
-        <div v-if="isGuestViewer" class="wm-sale-qna-card" data-testid="qna-guest-notice">
-          <h2 class="wm-sale-section__title">상품 Q&A</h2>
-          <p class="wm-sale-qna-card__desc">
-            상품 문의는 비공개 Q&A로 운영되며, 로그인한 회원 본인과 해당 판매업체만 확인할 수
-            있어요.
-          </p>
-          <UiButton
-            variant="outlined"
-            tone="brand"
-            full-width
-            data-testid="qna-login-button"
-            @click="goToLoginFromQna"
-          >
-            로그인하고 문의 확인하기
-          </UiButton>
-        </div>
-        <div v-else class="wm-sale-qna-card" data-testid="qna-member-notice">
-          <h2 class="wm-sale-section__title">비공개 상품 Q&A</h2>
-          <p class="wm-sale-qna-card__desc">
-            작성한 상품 문의는 본인과 판매업체({{ sale.seller.display_name }})만 확인할 수 있어요.
-          </p>
-        </div>
+        <SaleQnaPanel
+          :sale-id="sale.id"
+          :seller-name="sale.seller.display_name"
+          :viewer="sale.viewer"
+          :active="activeTab === 'qna'"
+          :notice-message="qnaNoticeMessage"
+          @require-login="goToLoginFromQna"
+          @create-question="goToCreateQuestion"
+          @select-question="goToQuestionDetail"
+        />
       </section>
 
       <!-- 인증정보 탭 (B02) -->

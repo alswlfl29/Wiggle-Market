@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { UiBottomSheet, UiButton, UiSearchField } from '../../../components/ui';
-import type { AddressSearchResultItem, SelectedRegion } from '../types';
+import type { AddressSearchResultItem, SelectedAddress, SelectedRegion } from '../types';
 import {
   defaultAddressSearchProvider,
   isKakaoPostcodeAvailable,
@@ -13,15 +13,24 @@ import { extractSelectedRegionFromAddress } from '../utils/returnTo';
 export interface RegionSearchSheetProps {
   open: boolean;
   searchProvider?: AddressSearchProvider;
+  sheetTitle?: string;
+  heading?: string;
+  guideDescription?: string;
+  confirmLabel?: string;
 }
 
 const props = withDefaults(defineProps<RegionSearchSheetProps>(), {
   searchProvider: undefined,
+  sheetTitle: '활동지역 검색',
+  heading: '활동지역을 찾아주세요',
+  guideDescription: '선택한 주소의 동 단위 지역을 활동지역으로 사용해요.',
+  confirmLabel: '이 활동지역 선택',
 });
 
 const emit = defineEmits<{
   'update:open': [value: boolean];
   select: [region: SelectedRegion];
+  selectAddress: [address: SelectedAddress];
 }>();
 
 const query = ref('');
@@ -96,6 +105,11 @@ function handleOpenKakaoPostcode() {
         return;
       }
       emit('select', region);
+      emit('selectAddress', {
+        ...region,
+        postalCode: mapped.zonecode,
+        roadAddress: mapped.roadAddress,
+      });
       emit('update:open', false);
     },
   });
@@ -108,10 +122,15 @@ function handleSelectItem(item: AddressSearchResultItem) {
 }
 
 function handleConfirmSelection() {
-  if (!selectedRegionPreview.value) {
+  if (!selectedRegionPreview.value || !selectedItem.value) {
     return;
   }
   emit('select', selectedRegionPreview.value);
+  emit('selectAddress', {
+    ...selectedRegionPreview.value,
+    postalCode: selectedItem.value.zonecode,
+    roadAddress: selectedItem.value.roadAddress,
+  });
   emit('update:open', false);
 }
 
@@ -123,14 +142,14 @@ function handleOpenChange(nextOpen: boolean) {
 <template>
   <UiBottomSheet
     :open="open"
-    title="활동지역 검색"
+    :title="sheetTitle"
     height="full"
-    close-label="활동지역 검색 닫기"
+    :close-label="`${sheetTitle} 닫기`"
     @update:open="handleOpenChange"
   >
     <div class="wm-region-search" data-testid="region-search-sheet">
       <div class="wm-region-search__intro">
-        <h3 class="wm-region-search__heading">활동지역을 찾아주세요</h3>
+        <h3 class="wm-region-search__heading">{{ heading }}</h3>
         <p class="wm-region-search__desc">도로명, 건물명 또는 지번을 입력해 주세요.</p>
       </div>
 
@@ -181,7 +200,7 @@ function handleOpenChange(nextOpen: boolean) {
       <div v-if="!hasSearched" class="wm-region-search__guide" data-testid="region-search-guide">
         <p class="wm-region-search__guide-title">주소를 검색해 주세요</p>
         <p class="wm-region-search__guide-desc">
-          선택한 주소의 동 단위 지역을 활동지역으로 사용해요.
+          {{ guideDescription }}
         </p>
       </div>
 
@@ -234,7 +253,7 @@ function handleOpenChange(nextOpen: boolean) {
         data-testid="region-search-confirm"
         @click="handleConfirmSelection"
       >
-        {{ selectedRegionPreview ? '이 활동지역 선택' : '주소 선택' }}
+        {{ selectedRegionPreview ? confirmLabel : '주소 선택' }}
       </UiButton>
     </template>
   </UiBottomSheet>
