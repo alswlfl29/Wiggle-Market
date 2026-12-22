@@ -18,9 +18,21 @@ vi.mock('../features/home/api/homeApi', () => ({
 const SERVER_TIME = '2026-12-14T01:00:00.000000Z';
 
 const SAMPLE_CATEGORIES: HomeCategoryItem[] = [
-  { id: '1', code: 'OUTDOOR', name: '외출·이동', display_order: 1 },
-  { id: '2', code: 'FURNITURE', name: '가구·생활', display_order: 2 },
-  { id: '3', code: 'TOY', name: '장난감·놀이', display_order: 3 },
+  {
+    id: '1',
+    code: 'OUTDOOR',
+    name: '외출·이동',
+    display_order: 1,
+    children: [{ id: '101', code: 'STROLLER', name: '유모차', display_order: 1 }],
+  },
+  { id: '2', code: 'FURNITURE', name: '가구·생활', display_order: 2, children: [] },
+  {
+    id: '3',
+    code: 'TOY',
+    name: '장난감·놀이',
+    display_order: 3,
+    children: [{ id: '301', code: 'BLOCKS', name: '블록·역할놀이', display_order: 1 }],
+  },
 ];
 
 const SAMPLE_HOME: HomeData = {
@@ -191,9 +203,21 @@ describe('HomeView', () => {
     expect(wrapper.text()).toContain('깨끗하게 세탁한 아기 내의');
     expect(wrapper.text()).not.toContain('보관해 둔 유모차 커버');
 
+    expect(wrapper.find('[data-testid="home-sub-categories"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="home-category-301"]').exists()).toBe(false);
+
     await wrapper.get('[data-testid="home-category-3"]').trigger('click');
     await flushPromises();
     expect(fetchHomeMock).toHaveBeenLastCalledWith({ categoryId: '3' }, expect.any(AbortSignal));
+    expect(wrapper.find('[data-testid="home-sub-categories"]').exists()).toBe(true);
+
+    await wrapper.get('[data-testid="home-category-301"]').trigger('click');
+    await flushPromises();
+    expect(fetchHomeMock).toHaveBeenLastCalledWith({ categoryId: '301' }, expect.any(AbortSignal));
+
+    await wrapper.get('[data-testid="home-category-all"]').trigger('click');
+    await flushPromises();
+    expect(wrapper.find('[data-testid="home-sub-categories"]').exists()).toBe(false);
 
     wrapper.unmount();
   });

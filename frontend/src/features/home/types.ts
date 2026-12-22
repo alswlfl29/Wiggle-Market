@@ -73,11 +73,19 @@ export interface HomeData {
   nearby_trades: HomeTradeSummary[];
 }
 
+export interface HomeCategoryChild {
+  id: ApiId;
+  code: string;
+  name: string;
+  display_order: number;
+}
+
 export interface HomeCategoryItem {
   id: ApiId;
   code: string;
   name: string;
   display_order: number;
+  children?: HomeCategoryChild[];
 }
 
 export interface HomeCategoryListData {

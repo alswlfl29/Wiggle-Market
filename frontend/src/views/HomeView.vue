@@ -72,6 +72,21 @@ const todaySales = computed(() => homeData.value?.today_sales ?? []);
 const upcomingSales = computed(() => homeData.value?.upcoming_sales ?? []);
 const nearbyTrades = computed(() => homeData.value?.nearby_trades ?? []);
 
+const activeParentCategory = computed(() => {
+  if (!selectedCategoryId.value) {
+    return null;
+  }
+  return (
+    categories.value.find(
+      (cat) =>
+        cat.id === selectedCategoryId.value ||
+        (cat.children ?? []).some((child) => child.id === selectedCategoryId.value),
+    ) ?? null
+  );
+});
+
+const subCategories = computed(() => activeParentCategory.value?.children ?? []);
+
 const filteredNearbyTrades = computed(() => {
   if (selectedTradeFilter.value === 'ALL') {
     return nearbyTrades.value;
@@ -292,35 +307,65 @@ onBeforeUnmount(() => {
 
     <HomeHeroBanner @explore="handleExploreTicketing" />
 
-    <div
-      v-if="categories.length > 0"
-      class="wm-home__categories"
-      role="group"
-      aria-label="카테고리 필터"
-    >
-      <UiChip
-        label="전체"
-        variant="filled"
-        tone="brand"
-        size="small"
-        :show-checkmark="false"
-        :selected="selectedCategoryId === null"
-        data-testid="home-category-all"
-        @click="handleSelectCategory(null)"
-      />
-      <UiChip
-        v-for="category in categories"
-        :key="category.id"
-        :label="category.name"
-        :value="category.id"
-        variant="filled"
-        tone="brand"
-        size="small"
-        :show-checkmark="false"
-        :selected="selectedCategoryId === category.id"
-        :data-testid="`home-category-${category.id}`"
-        @click="handleSelectCategory(category.id)"
-      />
+    <div v-if="categories.length > 0" class="wm-home__category-filter">
+      <div class="wm-home__categories" role="group" aria-label="카테고리 필터">
+        <UiChip
+          label="전체"
+          variant="filled"
+          tone="brand"
+          size="small"
+          :show-checkmark="false"
+          :selected="selectedCategoryId === null"
+          data-testid="home-category-all"
+          @click="handleSelectCategory(null)"
+        />
+        <UiChip
+          v-for="category in categories"
+          :key="category.id"
+          :label="category.name"
+          :value="category.id"
+          variant="filled"
+          tone="brand"
+          size="small"
+          :show-checkmark="false"
+          :selected="activeParentCategory?.id === category.id"
+          :data-testid="`home-category-${category.id}`"
+          @click="handleSelectCategory(category.id)"
+        />
+      </div>
+
+      <div
+        v-if="activeParentCategory && subCategories.length > 0"
+        class="wm-home__sub-categories"
+        role="group"
+        aria-label="하위 카테고리 필터"
+        data-testid="home-sub-categories"
+      >
+        <UiChip
+          :label="`${activeParentCategory.name} 전체`"
+          :value="activeParentCategory.id"
+          variant="outlined"
+          tone="brand"
+          size="xsmall"
+          :show-checkmark="false"
+          :selected="selectedCategoryId === activeParentCategory.id"
+          :data-testid="`home-subcategory-all-${activeParentCategory.id}`"
+          @click="handleSelectCategory(activeParentCategory.id)"
+        />
+        <UiChip
+          v-for="child in subCategories"
+          :key="child.id"
+          :label="child.name"
+          :value="child.id"
+          variant="outlined"
+          tone="brand"
+          size="xsmall"
+          :show-checkmark="false"
+          :selected="selectedCategoryId === child.id"
+          :data-testid="`home-category-${child.id}`"
+          @click="handleSelectCategory(child.id)"
+        />
+      </div>
     </div>
 
     <UiStateView
@@ -540,7 +585,14 @@ onBeforeUnmount(() => {
   width: 100%;
 }
 
-.wm-home__categories {
+.wm-home__category-filter {
+  display: flex;
+  flex-direction: column;
+  gap: var(--wm-space-2);
+}
+
+.wm-home__categories,
+.wm-home__sub-categories {
   display: flex;
   align-items: center;
   gap: var(--wm-space-2);
@@ -549,8 +601,15 @@ onBeforeUnmount(() => {
   scrollbar-width: none;
 }
 
-.wm-home__categories::-webkit-scrollbar {
+.wm-home__categories::-webkit-scrollbar,
+.wm-home__sub-categories::-webkit-scrollbar {
   display: none;
+}
+
+.wm-home__sub-categories {
+  padding: var(--wm-space-2);
+  border-radius: var(--wm-radius-sm);
+  background-color: var(--wm-color-soft);
 }
 
 .wm-home__section {

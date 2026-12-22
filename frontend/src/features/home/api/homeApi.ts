@@ -66,5 +66,12 @@ export async function fetchHomeCategories(signal?: AbortSignal): Promise<HomeCat
   if (!Array.isArray(items)) {
     return [];
   }
-  return [...items].sort((a, b) => a.display_order - b.display_order);
+  return [...items]
+    .sort((a, b) => a.display_order - b.display_order)
+    .map((item) => ({
+      ...item,
+      children: Array.isArray(item.children)
+        ? [...item.children].sort((a, b) => a.display_order - b.display_order)
+        : [],
+    }));
 }
