@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import logoSvg from '../assets/Logo.svg';
 import { UiButton } from '../components/ui';
 import { buildNaverAuthorizeUrl } from '../features/auth/api/authApi';
 import { resolveAuthErrorMessage, sanitizeInternalPath } from '../features/auth/utils/returnTo';
@@ -55,7 +56,9 @@ function handleGoMemberLogin() {
 <template>
   <section class="wm-seller-login" aria-labelledby="seller-login-heading">
     <div class="wm-seller-login__hero">
-      <p class="wm-seller-login__brand" data-testid="seller-login-brand">꼬물장터</p>
+      <div class="wm-seller-login__brand" data-testid="seller-login-brand">
+        <img :src="logoSvg" alt="꼬물장터" class="wm-seller-login__brand-logo" />
+      </div>
       <h1 id="seller-login-heading" class="wm-seller-login__title">
         상품과 주문을<br />
         관리하세요
@@ -128,12 +131,15 @@ function handleGoMemberLogin() {
 }
 
 .wm-seller-login__brand {
+  display: inline-flex;
+  align-items: center;
   margin: 0;
-  font-size: 1.75rem;
-  line-height: 1.25;
-  font-weight: 800;
-  letter-spacing: -0.02em;
-  color: #4a3321;
+}
+
+.wm-seller-login__brand-logo {
+  display: block;
+  height: 32px;
+  width: auto;
 }
 
 .wm-seller-login__title {

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { RouterLink, useRoute, useRouter } from 'vue-router';
+import logoSvg from '../assets/Logo.svg';
 import {
   UiButton,
   UiChip,
@@ -220,7 +221,9 @@ onBeforeUnmount(() => {
     <div class="wm-home__header-bleed">
       <UiTopNavigation align="left" :elevated="isScrolled" aria-label="홈 상단 내비게이션">
         <template #title>
-          <span class="wm-home__brand" data-testid="home-brand">꼬물장터</span>
+          <span class="wm-home__brand" data-testid="home-brand">
+            <img :src="logoSvg" alt="꼬물장터" class="wm-home__brand-logo" />
+          </span>
         </template>
         <template #trailing>
           <template v-if="isAuthenticated">
@@ -488,11 +491,14 @@ onBeforeUnmount(() => {
 }
 
 .wm-home__brand {
-  font-size: 1.375rem;
-  line-height: 1.3;
-  font-weight: 800;
-  letter-spacing: -0.02em;
-  color: #4a3321;
+  display: inline-flex;
+  align-items: center;
+}
+
+.wm-home__brand-logo {
+  display: block;
+  height: 26px;
+  width: auto;
 }
 
 .wm-home__region-pill {

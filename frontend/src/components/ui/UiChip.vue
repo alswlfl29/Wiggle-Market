@@ -3,7 +3,7 @@ import { computed } from 'vue';
 
 export type UiChipVariant = 'outlined' | 'filled';
 export type UiChipTone = 'brand' | 'action' | 'neutral';
-export type UiChipSize = 'small' | 'medium';
+export type UiChipSize = 'xsmall' | 'small' | 'medium' | 'large';
 
 export interface UiChipProps {
   label?: string;
@@ -168,10 +168,10 @@ function handleKeydown(event: KeyboardEvent) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
+  width: max-content;
   gap: var(--wm-space-1);
   box-sizing: border-box;
-  min-width: var(--wm-touch-min);
-  min-height: var(--wm-touch-min);
   border: 1px solid transparent;
   border-radius: var(--wm-radius-sm);
   font-family: var(--wm-font-sans);
@@ -185,18 +185,49 @@ function handleKeydown(event: KeyboardEvent) {
     color var(--wm-transition-fast);
 }
 
+.wm-chip__label {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
 button.wm-chip {
   cursor: pointer;
 }
 
-.wm-chip--small {
-  padding: 0 var(--wm-space-3);
+.wm-chip--xsmall {
+  height: 24px;
+  min-height: 24px;
+  padding: 0 8px;
+  border-radius: 6px;
   font-size: var(--wm-text-caption-size);
+  line-height: 1.334;
+}
+
+.wm-chip--small {
+  height: 32px;
+  min-height: 32px;
+  padding: 0 10px;
+  border-radius: var(--wm-radius-sm);
+  font-size: var(--wm-text-label-size);
+  line-height: var(--wm-text-label-line);
 }
 
 .wm-chip--medium {
-  padding: 0 var(--wm-space-4);
+  height: 36px;
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: var(--wm-radius-sm);
   font-size: var(--wm-text-label-size);
+  line-height: var(--wm-text-label-line);
+}
+
+.wm-chip--large {
+  height: 40px;
+  min-height: 40px;
+  padding: 0 14px;
+  border-radius: var(--wm-radius-md);
+  font-size: var(--wm-text-body-size);
+  line-height: var(--wm-text-body-line);
 }
 
 .wm-chip--removable {
@@ -209,32 +240,40 @@ button.wm-chip {
   align-items: center;
   justify-content: center;
   gap: var(--wm-space-1);
-  min-height: var(--wm-touch-min);
-  padding: 0 var(--wm-space-2) 0 var(--wm-space-4);
+  height: 100%;
+  padding: 0 var(--wm-space-1) 0 12px;
   border: 0;
-  border-radius: var(--wm-radius-sm) 0 0 var(--wm-radius-sm);
+  border-radius: inherit;
   background: transparent;
   color: inherit;
   font: inherit;
   cursor: pointer;
 }
 
+.wm-chip--xsmall .wm-chip__trigger {
+  padding-left: 8px;
+}
+
 .wm-chip--small .wm-chip__trigger {
-  padding-left: var(--wm-space-3);
+  padding-left: 10px;
+}
+
+.wm-chip--large .wm-chip__trigger {
+  padding-left: 14px;
 }
 
 .wm-chip__remove {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: var(--wm-touch-min);
-  min-height: var(--wm-touch-min);
-  padding: 0;
+  height: 100%;
+  min-width: 24px;
+  padding: 0 6px;
   border: 0;
   border-radius: 0 var(--wm-radius-sm) var(--wm-radius-sm) 0;
   background: transparent;
   color: inherit;
-  font-size: 1rem;
+  font-size: 0.875rem;
   line-height: 1;
   cursor: pointer;
 }
