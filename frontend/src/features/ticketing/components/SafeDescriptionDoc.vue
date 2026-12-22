@@ -1,7 +1,7 @@
 <script lang="ts">
 import { defineComponent, h, reactive, type PropType, type VNode } from 'vue';
 import type { DescriptionDocNode, DescriptionMark } from '../types';
-import { isSafeHttpUrl, isSafeImageUrl } from '../utils/formatters';
+import { isInternalFileImageUrl, isSafeHttpUrl } from '../utils/formatters';
 
 function applyMarks(content: string | VNode, marks?: DescriptionMark[]): string | VNode {
   if (!marks || marks.length === 0) {
@@ -102,9 +102,9 @@ export default defineComponent({
         case 'hardBreak':
           return h('br', { key });
         case 'image': {
-          const src = typeof node.attrs?.src === 'string' ? node.attrs.src : '';
+          const src = typeof node.attrs?.src === 'string' ? node.attrs.src.trim() : '';
           const alt = typeof node.attrs?.alt === 'string' ? node.attrs.alt : '상품 상세 이미지';
-          if (failedImages[key] || !isSafeImageUrl(src)) {
+          if (failedImages[key] || !isInternalFileImageUrl(src)) {
             return h(
               'div',
               {

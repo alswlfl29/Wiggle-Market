@@ -395,6 +395,11 @@ function buildCheckResponse(mode: string, body: Record<string, unknown>) {
   };
 }
 
+const TINY_PNG_BUFFER = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2dIAAAAASUVORK5CYII=',
+  'base64',
+);
+
 async function navigateToCertificationStep(page: Page) {
   await page.goto('/seller/products/new');
   await page.locator('[data-category-id="11"]').click();
@@ -408,7 +413,17 @@ async function navigateToCertificationStep(page: Page) {
   await page.locator('#wm-sale-supply-quantity').fill('10');
   await page.locator('#wm-sale-per-member-limit').fill('2');
   await page.getByTestId('step-next-button').click();
+
+  await page.getByTestId('gallery-file-input').setInputFiles({
+    name: 'rep.png',
+    mimeType: 'image/png',
+    buffer: TINY_PNG_BUFFER,
+  });
+  await expect(page.getByTestId('gallery-item-0')).toBeVisible();
   await page.getByTestId('step-next-button').click();
+
+  await page.getByTestId('description-editor-content').click();
+  await page.keyboard.type('안전하게 만든 아기 블록 기본 세트입니다.');
   await page.getByTestId('step-next-button').click();
 
   await page.locator('#wm-policy-product-model_name').fill('BB-01');
@@ -427,6 +442,29 @@ test('covers all certification/recall outcomes, partial recall error, model mism
   await page.route('**/api/v1/categories/11/registration-policy', (route) =>
     route.fulfill({ json: POLICY_RESPONSE }),
   );
+  await page.route('**/api/v1/files', async (route) => {
+    await route.fulfill({
+      status: 201,
+      json: {
+        data: {
+          id: '7001',
+          purpose: 'PRODUCT_GALLERY',
+          mime_type: 'image/png',
+          byte_size: TINY_PNG_BUFFER.length,
+          content_url: '/api/v1/files/7001/content',
+          created_at: '2026-12-22T01:00:00Z',
+        },
+        meta: META,
+      },
+    });
+  });
+  await page.route('**/api/v1/files/*/content', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'image/png',
+      body: TINY_PNG_BUFFER,
+    });
+  });
 
   let mode = 'network-error';
   let delayMs = 0;

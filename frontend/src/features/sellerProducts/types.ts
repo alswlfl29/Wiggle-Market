@@ -1,3 +1,21 @@
+import type { DescriptionDocNode } from '../ticketing/types';
+
+export type SellerFilePurpose = 'PRODUCT_GALLERY' | 'PRODUCT_BODY';
+
+export interface UploadedSellerFile {
+  id: string;
+  purpose: SellerFilePurpose;
+  mime_type: string;
+  byte_size: number;
+  content_url: string;
+  created_at: string;
+}
+
+export interface UploadedGalleryImage extends UploadedSellerFile {
+  purpose: 'PRODUCT_GALLERY';
+  file_name?: string;
+}
+
 export interface CategoryChild {
   id: string;
   code: string;
@@ -171,6 +189,9 @@ export interface ProductRegistrationDraft {
   parentCategoryId: string | null;
   categoryId: string | null;
   basic: BasicSaleDraft;
+  galleryImages: UploadedGalleryImage[];
+  descriptionDoc: DescriptionDocNode;
+  bodyImageIds: string[];
   productBase: Record<ProductBaseSourceField, string>;
   manufactureDatePrecision: DatePrecision | null;
   attributeValues: Record<string, string>;
@@ -354,6 +375,12 @@ export function createEmptyProductRegistrationDraft(): ProductRegistrationDraft 
       supplyQuantity: '',
       perMemberLimit: '',
     },
+    galleryImages: [],
+    descriptionDoc: {
+      type: 'doc',
+      content: [{ type: 'paragraph' }],
+    },
+    bodyImageIds: [],
     productBase: {
       model_name: '',
       derivative_model: '',
