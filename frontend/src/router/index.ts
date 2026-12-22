@@ -192,9 +192,21 @@ export default createRouter({
     {
       path: '/seller/sales/:saleId/orders',
       name: 'seller-sale-orders',
-      component: () => import('../views/SellerSaleEntryView.vue'),
+      component: () => import('../views/SellerSaleOrdersView.vue'),
       meta: {
-        title: '이 판매글의 주문',
+        title: '이 상품의 주문',
+        showBack: true,
+        backTo: '/seller/orders',
+        preferHistoryBack: true,
+        showBottomNav: false,
+      },
+    },
+    {
+      path: '/seller/sales/:saleId/orders/:orderId',
+      name: 'seller-sale-order-detail',
+      component: () => import('../views/SellerOrderDetailView.vue'),
+      meta: {
+        title: '주문 상세',
         showBack: true,
         backTo: '/seller/orders',
         preferHistoryBack: true,

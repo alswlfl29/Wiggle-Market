@@ -42,7 +42,10 @@ async function mockSales(page: Page) {
           json: {
             data: {
               sale: makeSale(Number(match[1])),
-              counts: { all: match[2] === 'orders' ? 7 : 0 },
+              counts:
+                match[2] === 'orders'
+                  ? { all: 0, payment_pending: 0, paid: 0, failed: 0, expired: 0, cancelled: 0 }
+                  : { all: 0 },
               items: [],
               page: 1,
               size: 1,
@@ -134,9 +137,9 @@ test('product, order and Q&A tabs navigate by sale ID and explain editing restri
   await expect(page.locator('[data-sale-id="802"]')).toContainText('주문 7건');
   await page.locator('[data-sale-id="802"] button').click();
   await expect(page).toHaveURL(/\/seller\/sales\/802\/orders/);
-  const entry = page.locator('.seller-sale-entry');
-  await expect(entry.getByText('판매글 번호 802', { exact: true })).toBeVisible();
-  await expect(entry.getByText('주문 7건', { exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '이 상품의 주문' })).toBeVisible();
+  await expect(page.getByText('판매글 번호 802', { exact: true })).toBeVisible();
+  await expect(page.getByText('아직 주문이 없어요', { exact: true })).toBeVisible();
   await page.goto('/seller/sales/999/orders');
   await expect(page.getByText('판매글을 확인할 수 없어요', { exact: true })).toBeVisible();
   await expect(page.getByText('같은 상품명', { exact: true })).toHaveCount(0);

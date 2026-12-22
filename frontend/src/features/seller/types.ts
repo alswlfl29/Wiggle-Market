@@ -1,6 +1,6 @@
 import type { RegionLevel, SellerSelfProfile } from '../auth/types';
 import type { ExploreSaleSummary } from '../explore/types';
-import type { OrderCounts } from '../orders/types';
+import type { OrderCounts, OrderDetail, OrderSummary } from '../orders/types';
 
 export type SellerTab = 'products' | 'orders' | 'questions';
 export type QuestionFilter = 'ALL' | 'HAS_WAITING' | 'HAS_ANSWERED';
@@ -45,4 +45,37 @@ export interface SellerProfileUpdateRequest {
   detail_address?: string | null;
   region_code?: string;
   region_level?: RegionLevel;
+}
+
+export type SellerOrderStatus = 'PAYMENT_PENDING' | 'PAID' | 'FAILED' | 'EXPIRED' | 'CANCELLED';
+export interface SellerOrderFilters {
+  q: string;
+  status: SellerOrderStatus | null;
+  from: string;
+  to: string;
+}
+export interface SellerOrderSummary extends Omit<OrderSummary, 'status'> {
+  status: SellerOrderStatus;
+  buyer_name_masked: string;
+}
+export interface SellerOrderPage {
+  items: SellerOrderSummary[];
+  page: number;
+  size: number;
+  has_next: boolean;
+  sale: ExploreSaleSummary;
+  counts: OrderCounts;
+}
+export interface SellerOrderDetail extends Omit<
+  OrderDetail,
+  'status' | 'address' | 'can_pay' | 'can_cancel'
+> {
+  status: SellerOrderStatus;
+  recipient_masked: {
+    name: string;
+    phone: string;
+    region_path: string;
+    road_address_masked: string;
+    detail_address_masked: string;
+  };
 }

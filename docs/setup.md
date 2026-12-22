@@ -67,7 +67,7 @@ DB 없는 골격 실행은 `SPRING_PROFILES_ACTIVE=bootstrap ./mvnw spring-boot:
 
 - 2026-12-22 · Node.js 24.14.1·pnpm 10.34.10: `frontend/`에서 `pnpm lint`, `pnpm format:check`, `pnpm build` 통과. `pnpm test` 223개 통과. Chromium API 대역 회귀 41개 통과(신규 업체 목록 3개 포함). 다른 worktree의 서버를 건드리지 않도록 검증 전용 Playwright 설정에서 preview를 `127.0.0.1:4176`으로 분리했다. 실제 서버·DB·외부 API 호출 검증은 미실행이다.
 - F01/F06/F07은 `PRODUCT-01`로 본인 판매글을 조회한다. 상태 건수는 서버 응답을 사용하고 질문 필터는 서로 겹칠 수 있다. 검색·기간·필터는 URL, 복귀 페이지 수·스크롤·미제출 검색어는 일시 메모리로 유지하며 복귀 시 데이터를 다시 조회한다.
-- `/seller/sales/:saleId/orders`·`questions`는 `PRODUCT-06/08`로 소유권과 선택 판매글·건수를 확인하는 진입 화면이다. 전체 주문 목록·상세는 #145, 질문 목록·답변은 #146에서 연결한다. 상품 등록·수정 폼은 기존 후속 이슈(#124·#153) 범위이며 이번에는 진입 경로와 수정 제한 안내를 제공한다.
+- `/seller/sales/:saleId/orders`·`questions`는 `PRODUCT-06/08`로 소유권과 선택 판매글·건수를 확인하는 진입 화면이다. 주문 목록·상세(`PRODUCT-06/07`, #145)는 `/seller/sales/:saleId/orders[/:orderId]`에서 마스킹된 수령정보만 표시하며 업체 취소 액션은 없다. 질문 목록·답변은 #146에서 연결한다. 상품 등록·수정 폼은 기존 후속 이슈(#124·#153) 범위이며 이번에는 진입 경로와 수정 제한 안내를 제공한다.
 
 ### CI와 사람 검토
 
