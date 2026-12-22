@@ -1,7 +1,15 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router';
-import { UiBadge, UiButton, UiDialog, UiStateView } from '../components/ui';
+import {
+  UiBadge,
+  UiButton,
+  UiDialog,
+  UiStateView,
+  UiTextField,
+  UiTextArea,
+  UiCheckbox,
+} from '../components/ui';
 import {
   releaseOrderReservation,
   releaseOrderReservationKeepalive,
@@ -22,6 +30,13 @@ import {
   formatRemainingCountdown,
 } from '../features/ticketing/utils/reservationPolicy';
 
+import ShippingAddressSearch from '../features/orders/components/ShippingAddressSearch.vue';
+import {
+  useOrderCheckout,
+  clearCheckoutDraft,
+} from '../features/orders/composables/useOrderCheckout';
+import type { OrderResult } from '../features/orders/types';
+
 const route = useRoute();
 const router = useRouter();
 
@@ -34,6 +49,40 @@ const pendingLeaveTarget = ref<string | null>(null);
 const releasing = ref(false);
 const allowLeaveWithoutPrompt = ref(false);
 
+const confirming = computed(() => route.name === 'ticketing-order-confirm');
+const addressSearchOpen = ref(false);
+syncSession();
+const checkout = ref(useOrderCheckout(session.value?.reservation.id ?? 'missing', finishOrder));
+
+async function finishOrder(result: OrderResult) {
+  const order = result?.order;
+  if (
+    !order ||
+    !/^[1-9][0-9]*$/.test(order.id) ||
+    !Number.isSafeInteger(order.total_amount) ||
+    order.total_amount < 0 ||
+    !Number.isFinite(Date.parse(order.expires_at)) ||
+    order.quantity !== session.value?.reservation.quantity ||
+    order.sale_id !== saleId.value
+  )
+    throw new Error('Invalid order result');
+  const paymentReady =
+    result.result === 'READY' &&
+    order.status === 'PAYMENT_PENDING' &&
+    order.payment_status === 'READY' &&
+    order.total_amount > 0;
+  allowLeaveWithoutPrompt.value = true;
+  const reservationId = session.value?.reservation.id;
+  if (reservationId) {
+    clearActiveOrderReservation(reservationId);
+    clearCheckoutDraft(reservationId);
+  }
+  await router.replace(`/orders/${encodeURIComponent(order.id)}${paymentReady ? '/payment' : ''}`);
+}
+function continueToConfirmation() {
+  if (!checkout.value.validate() || !hasActiveHeldReservation.value) return;
+  void router.push(`/ticketing/${encodeURIComponent(saleId.value)}/order/confirm`);
+}
 let timerId: number | null = null;
 
 function syncSession() {
@@ -91,7 +140,13 @@ function stopTimer() {
 }
 
 function handlePageHide() {
-  if (!hasActiveHeldReservation.value || !session.value || allowLeaveWithoutPrompt.value) {
+  if (
+    !hasActiveHeldReservation.value ||
+    !session.value ||
+    allowLeaveWithoutPrompt.value ||
+    checkout.value.busy ||
+    checkout.value.state.uncertain
+  ) {
     return;
   }
   const reservationId = session.value.reservation.id;
@@ -105,6 +160,7 @@ function requestChangeQuantity() {
 
 function goBackToDetail() {
   if (session.value && countdown.value.isExpired) {
+    clearCheckoutDraft(session.value.reservation.id);
     clearActiveOrderReservation(session.value.reservation.id);
     session.value = null;
   }
@@ -139,6 +195,7 @@ async function confirmLeaveAndRelease() {
   } finally {
     if (reservationId) {
       clearActiveOrderReservation(reservationId);
+      clearCheckoutDraft(reservationId);
     }
     session.value = null;
     releasing.value = false;
@@ -155,8 +212,16 @@ function guardActiveReservationNavigation(to: { name?: unknown; fullPath: string
     return true;
   }
 
+  if (checkout.value.busy) return false;
+  if (addressSearchOpen.value) {
+    addressSearchOpen.value = false;
+    return false;
+  }
   // B04 ↔ B05 주문 작성 흐름 내 이동은 이탈로 간주하지 않고 기존 HELD 확보를 유지한다.
-  if (to.name === 'ticketing-order-confirm') {
+  if (
+    (to.name === 'ticketing-order-confirm' || to.name === 'ticketing-order') &&
+    to.fullPath.split('/')[2] === encodeURIComponent(saleId.value)
+  ) {
     return true;
   }
 
@@ -175,12 +240,7 @@ function guardActiveReservationNavigation(to: { name?: unknown; fullPath: string
 
 onBeforeRouteLeave((to) => guardActiveReservationNavigation(to));
 
-onBeforeRouteUpdate((to, from) => {
-  if (String(to.params.id ?? '') === String(from.params.id ?? '')) {
-    return true;
-  }
-  return guardActiveReservationNavigation(to);
-});
+onBeforeRouteUpdate((to) => guardActiveReservationNavigation(to));
 
 watch(
   saleId,
@@ -189,12 +249,14 @@ watch(
     leaveDialogOpen.value = false;
     pendingLeaveTarget.value = null;
     syncSession();
+    if (session.value) checkout.value = useOrderCheckout(session.value.reservation.id, finishOrder);
   },
   { immediate: true },
 );
 
 onMounted(() => {
   startTimer();
+  if (checkout.value.state.uncertain) void checkout.value.recover();
   if (typeof window !== 'undefined') {
     window.addEventListener('pagehide', handlePageHide);
   }
@@ -223,10 +285,20 @@ onBeforeUnmount(() => {
     <template v-else>
       <!-- 단계 표시 (B04: 1 배송지 / 2 주문 확인 / 3 결제) -->
       <ol class="wm-order-steps" aria-label="주문 진행 단계">
-        <li class="wm-order-steps__item wm-order-steps__item--active" aria-current="step">
+        <li
+          class="wm-order-steps__item"
+          :class="{ 'wm-order-steps__item--active': !confirming }"
+          :aria-current="!confirming ? 'step' : undefined"
+        >
           1 배송지
         </li>
-        <li class="wm-order-steps__item">2 주문 확인</li>
+        <li
+          class="wm-order-steps__item"
+          :class="{ 'wm-order-steps__item--active': confirming }"
+          :aria-current="confirming ? 'step' : undefined"
+        >
+          2 주문 확인
+        </li>
         <li class="wm-order-steps__item">3 결제</li>
       </ol>
 
@@ -254,8 +326,8 @@ onBeforeUnmount(() => {
         </UiButton>
       </section>
 
-      <!-- 활성 확보 정보 -->
-      <template v-else>
+      <!-- 만료 뒤에도 입력과 UUID 복구 경로를 보존한다. -->
+      <div class="wm-order-content">
         <section class="wm-order-card" aria-labelledby="reservation-summary-heading">
           <div class="wm-order-card__head">
             <h1 id="reservation-summary-heading" class="wm-order-card__title">재고가 확보됐어요</h1>
@@ -328,15 +400,133 @@ onBeforeUnmount(() => {
           </p>
         </section>
 
-        <!-- B04 배송지 입력 진입 안내 영역 -->
-        <section class="wm-order-shipping" aria-labelledby="shipping-entry-heading">
+        <section
+          v-if="!confirming"
+          class="wm-order-shipping"
+          aria-labelledby="shipping-entry-heading"
+        >
           <h2 id="shipping-entry-heading" class="wm-order-shipping__title">어디로 보내드릴까요?</h2>
-          <p class="wm-order-shipping__desc">
-            확보 번호({{ session.reservation.id }})와 확보 기한으로 배송지 입력 단계에 진입했어요.
-            기한 안에 배송지 입력과 주문 확인을 완료해 주세요.
-          </p>
+          <p class="wm-order-shipping__desc">상품을 받을 분의 정보를 입력해 주세요.</p>
+          <fieldset
+            :disabled="checkout.busy || checkout.state.uncertain || !!checkout.state.pending"
+            class="wm-order-form"
+          >
+            <UiTextField
+              v-model="checkout.state.address.recipient_name"
+              label="받는 분"
+              autocomplete="shipping name"
+              required
+              :maxlength="100"
+              :error="checkout.fields.recipient_name"
+            />
+            <UiTextField
+              v-model="checkout.state.address.phone"
+              label="휴대전화"
+              type="tel"
+              autocomplete="shipping tel"
+              required
+              :error="checkout.fields.phone"
+            />
+            <UiButton variant="outlined" @click="addressSearchOpen = true"
+              >도로명 주소 검색</UiButton
+            >
+            <UiTextField
+              v-model="checkout.state.address.postal_code"
+              label="우편번호"
+              readonly
+              required
+              :error="checkout.fields.postal_code"
+            />
+            <UiTextField
+              v-model="checkout.state.address.road_address"
+              label="기본 주소"
+              readonly
+              required
+              :error="checkout.fields.road_address"
+            />
+            <UiTextField
+              v-model="checkout.state.address.detail_address"
+              label="상세 주소 (선택)"
+              :maxlength="200"
+              :error="checkout.fields.detail_address"
+            />
+            <UiTextArea
+              v-model="checkout.state.address.delivery_request"
+              label="배송 요청사항 (선택)"
+              :maxlength="500"
+              :rows="2"
+              :error="checkout.fields.delivery_request"
+            />
+          </fieldset>
+          <UiButton
+            :disabled="!hasActiveHeldReservation || checkout.busy || checkout.state.uncertain"
+            data-testid="shipping-next"
+            @click="continueToConfirmation"
+            >주문 확인하기</UiButton
+          >
         </section>
-      </template>
+        <section v-else class="wm-order-card" aria-label="주문 확인">
+          <h2 class="wm-order-card__title">주문 내용을 확인해 주세요</h2>
+          <p>{{ checkout.state.address.recipient_name }} · {{ checkout.state.address.phone }}</p>
+          <p>
+            {{ checkout.state.address.postal_code }} {{ checkout.state.address.road_address }}
+            {{ checkout.state.address.detail_address }}
+          </p>
+          <p v-if="checkout.state.address.delivery_request">
+            {{ checkout.state.address.delivery_request }}
+          </p>
+          <p v-if="session.sale.dispatch_notice">{{ session.sale.dispatch_notice }}</p>
+          <UiButton
+            variant="outlined"
+            :disabled="checkout.busy || checkout.state.uncertain || !!checkout.state.pending"
+            @click="router.push(`/ticketing/${encodeURIComponent(saleId)}/order`)"
+            >배송지 수정</UiButton
+          >
+          <p class="wm-order-policy__desc">
+            테스트 결제 안내: 실제 출금·배송·정산은 진행되지 않아요.
+          </p>
+          <UiCheckbox
+            v-model="checkout.state.agreed"
+            label="주문 내용 확인 및 필수 동의"
+            required
+            :disabled="checkout.busy || checkout.state.uncertain || !!checkout.state.pending"
+            :error="checkout.fields.order_agreed"
+          />
+          <UiButton
+            tone="action"
+            size="large"
+            full-width
+            data-testid="order-submit"
+            :loading="checkout.busy"
+            :disabled="
+              !hasActiveHeldReservation ||
+              !checkout.valid ||
+              !checkout.state.agreed ||
+              checkout.blocked ||
+              checkout.state.uncertain
+            "
+            @click="checkout.submit(saleId, session.reservation.quantity, hasActiveHeldReservation)"
+          >
+            {{
+              priceSummary?.totalAmount === 0
+                ? '0원 주문 완료하기'
+                : `${formatKrw(priceSummary?.totalAmount ?? 0)} 결제하기`
+            }}
+          </UiButton>
+        </section>
+        <p v-if="checkout.error" role="alert" data-testid="checkout-error">{{ checkout.error }}</p>
+        <UiButton
+          v-if="checkout.state.uncertain"
+          :loading="checkout.busy"
+          data-testid="recover-order"
+          @click="checkout.recover"
+          >기존 주문 확인</UiButton
+        >
+        <ShippingAddressSearch
+          v-model:open="addressSearchOpen"
+          @select="Object.assign(checkout.state.address, $event)"
+        />
+      </div>
 
       <!-- 이탈 확인 다이얼로그 -->
       <UiDialog
@@ -357,7 +547,17 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.wm-order-entry {
+.wm-order-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--wm-space-4);
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.wm-order-entry,
+.wm-order-content {
   display: flex;
   flex-direction: column;
   gap: var(--wm-space-5);

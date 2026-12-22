@@ -57,6 +57,12 @@ export default createRouter({
       },
     },
     {
+      path: '/ticketing/:id/order/confirm',
+      name: 'ticketing-order-confirm',
+      component: () => import('../views/TicketingOrderEntryView.vue'),
+      meta: { title: '주문 확인', showBack: true, showBottomNav: false, navKey: 'ticketing' },
+    },
+    {
       path: '/login',
       name: 'login',
       component: () => import('../views/LoginView.vue'),
