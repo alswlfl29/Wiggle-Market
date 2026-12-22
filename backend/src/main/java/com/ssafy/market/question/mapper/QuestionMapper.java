@@ -12,6 +12,11 @@ import org.apache.ibatis.annotations.Param;
 
 @Mapper
 public interface QuestionMapper {
+  Optional<com.ssafy.market.question.domain.DeletedQuestionRecord> findSellerDeletedQuestion(
+      @Param("questionId") long questionId,
+      @Param("saleId") long saleId,
+      @Param("sellerId") long sellerId);
+
   boolean saleExists(@Param("saleId") long saleId);
 
   int insertQuestion(NewQuestion question);

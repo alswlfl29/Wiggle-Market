@@ -50,10 +50,10 @@ import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * Opt-in real MySQL writes on newly generated fixtures only. The reply writer models the QA-06
- * transaction contract; the production seller reply API belongs to #125. No schema changes or
- * foreign-key disabling. Existing row fingerprints remain in memory; raw existing values are never
- * selected into Java or printed. AUTO_INCREMENT gaps are intentionally left intact after cleanup.
+ * Opt-in real MySQL writes on newly generated fixtures only, using production buyer and seller
+ * question/answer services. No schema changes or foreign-key disabling. Existing row fingerprints
+ * remain in memory; raw existing values are never selected into Java or printed. AUTO_INCREMENT
+ * gaps are intentionally left intact after cleanup.
  */
 @SpringBootTest(
     properties = {
@@ -77,6 +77,7 @@ class QuestionMySqlIT {
           "product_questions",
           "question_answers");
   @Autowired private QuestionService service;
+  @Autowired private com.ssafy.market.question.service.AnswerService answers;
   @Autowired private QuestionMapper mapper;
   @Autowired private JdbcTemplate jdbc;
   @Autowired private PlatformTransactionManager transactionManager;
@@ -363,7 +364,7 @@ class QuestionMySqlIT {
   void deleteCommitsBeforeWaitingAnswerAndNoAnswerIsInserted() throws Exception {
     long id = Long.parseLong(create("delete then answer").id());
     Race result = race(id, () -> delete(id), () -> reply(id));
-    assertThat(result.second()).isEqualTo(CommonErrorCode.RESOURCE_NOT_FOUND);
+    assertThat(result.second()).isEqualTo(QuestionErrorCode.QUESTION_DELETED);
     assertThat(
             jdbc.queryForObject(
                 "SELECT COUNT(*) FROM question_answers WHERE question_id=?", Long.class, id))
@@ -523,42 +524,93 @@ class QuestionMySqlIT {
     }
   }
 
-  /**
-   * Test-only reply transaction per QA-06; production reply endpoints are intentionally not mocked.
-   */
   private long reply(long id) {
-    return Objects.requireNonNull(
-        tx().execute(status -> {
-          var question = mapper.lockQuestion(id).orElseThrow();
-          if (question.deletedAt() != null)
-            throw new ApiException(CommonErrorCode.RESOURCE_NOT_FOUND);
-          if (question.answerId() != null) throw new ApiException(CommonErrorCode.STATE_CONFLICT);
-          long answer =
-              insert(
-                  "question_answers",
-                  "INSERT INTO question_answers (question_id,author_id,body) VALUES (?, ?, 'test reply body')",
-                  id,
-                  sellerId);
-          assertThat(
-                  jdbc.update(
-                      "UPDATE product_questions SET answer_id=? WHERE id=? AND deleted_at IS NULL AND answer_id IS NULL",
-                      answer,
-                      id))
-              .isEqualTo(1);
-          return answer;
-        }));
+    return Long.parseLong(
+        answers
+            .create(
+                sellerId,
+                Long.toString(id),
+                new com.ssafy.market.question.dto.request.AnswerWriteRequest("test reply body"))
+            .currentAnswer()
+            .id());
   }
 
   private void removeReply(long id, long answer) {
-    tx().executeWithoutResult(status -> {
-      mapper.lockQuestion(id).orElseThrow();
-      mapper.lockCurrentAnswer(answer, id).orElseThrow();
-      jdbc.update(
-          "UPDATE question_answers SET body=NULL,deleted_at=UTC_TIMESTAMP(6) WHERE id=? AND question_id=?",
-          answer,
-          id);
-      jdbc.update("UPDATE product_questions SET answer_id=NULL WHERE id=?", id);
-    });
+    answers.delete(sellerId, Long.toString(answer));
+  }
+
+  @Test
+  void sellerAnswerLifecycleKeepsQuestionTimestampAndProtectsNewAnswer() {
+    var q = create("seller lifecycle");
+    long id = Long.parseLong(q.id());
+    long old = reply(id);
+    assertCode(() -> reply(id), QuestionErrorCode.ANSWER_EXISTS);
+    assertCode(
+        () ->
+            answers.update(
+                otherSellerId,
+                Long.toString(old),
+                new com.ssafy.market.question.dto.request.AnswerWriteRequest("hidden")),
+        CommonErrorCode.RESOURCE_NOT_FOUND);
+    answers.update(
+        sellerId,
+        Long.toString(old),
+        new com.ssafy.market.question.dto.request.AnswerWriteRequest("😀".repeat(2000)));
+    assertThat(service.detail(viewer(buyerId, MemberRole.MEMBER), q.id()).updatedAt())
+        .isEqualTo(q.updatedAt());
+    removeReply(id, old);
+    assertThat(service.detail(viewer(buyerId, MemberRole.MEMBER), q.id()).answerStatus())
+        .isEqualTo("WAITING");
+    long current = reply(id);
+    answers.delete(sellerId, Long.toString(old));
+    assertThat(service.detail(viewer(buyerId, MemberRole.MEMBER), q.id()).currentAnswer().id())
+        .isEqualTo(Long.toString(current));
+    assertThat(service.detail(viewer(buyerId, MemberRole.MEMBER), q.id()).updatedAt())
+        .isEqualTo(q.updatedAt());
+    assertCode(
+        () ->
+            answers.update(
+                sellerId,
+                Long.toString(old),
+                new com.ssafy.market.question.dto.request.AnswerWriteRequest("old")),
+        CommonErrorCode.STATE_CONFLICT);
+    service.delete(buyerId, q.id());
+    assertThat(service.sellerDetail(sellerId, Long.toString(saleId), q.id()))
+        .isInstanceOf(com.ssafy.market.question.dto.response.DeletedQuestionResponse.class);
+    answers.delete(sellerId, Long.toString(current));
+  }
+
+  @Test
+  void concurrentDuplicateAnswersCreateOnlyOneRow() throws Exception {
+    long id = Long.parseLong(create("duplicate answers").id());
+    Race result = race(id, () -> reply(id), () -> reply(id));
+    assertThat(result.second()).isEqualTo(QuestionErrorCode.ANSWER_EXISTS);
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT COUNT(*) FROM question_answers WHERE question_id=?", Long.class, id))
+        .isEqualTo(1L);
+  }
+
+  @Test
+  void delayedDeleteOfOldAnswerWaitsForNewAnswerAndPreservesIt() throws Exception {
+    long id = Long.parseLong(create("old delete race").id());
+    long old = reply(id);
+    removeReply(id, old);
+    Race result =
+        race(
+            id,
+            () -> reply(id),
+            () -> {
+              answers.delete(sellerId, Long.toString(old));
+              return "REPEATED";
+            });
+    assertThat(result.second()).isEqualTo("REPEATED");
+    assertThat(
+            service
+                .detail(viewer(buyerId, MemberRole.MEMBER), Long.toString(id))
+                .currentAnswer()
+                .id())
+        .isEqualTo(result.first().toString());
   }
 
   private String delete(long id) {
