@@ -534,7 +534,7 @@ test.describe('P01/C01/C02 Toss test payment & callbacks', () => {
 
     await page.goto('/orders/902/payment?phase=checking');
     await expect(page.getByTestId('payment-checking-card')).toBeVisible();
-    expect(resultCalls).toBe(1);
+    await expect.poll(() => resultCalls).toBe(1);
 
     await page.getByRole('button', { name: '내 주문 내역' }).click();
     await expect(page).toHaveURL('/orders');
