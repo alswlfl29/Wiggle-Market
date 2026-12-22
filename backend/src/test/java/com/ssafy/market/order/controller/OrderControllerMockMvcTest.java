@@ -23,11 +23,16 @@ import com.ssafy.market.common.masking.BuyerOrderAddressView;
 import com.ssafy.market.common.response.ApiResponseWrappingAdvice;
 import com.ssafy.market.common.web.RequestTrackingFilter;
 import com.ssafy.market.order.dto.response.OrderDetailResponse;
+import com.ssafy.market.order.dto.response.OrderListResponse;
+import com.ssafy.market.order.dto.response.OrderPaymentOperationResponse;
 import com.ssafy.market.order.dto.response.OrderResultResponse;
+import com.ssafy.market.order.dto.response.OrderStatusCountsResponse;
+import com.ssafy.market.order.dto.response.OrderSummaryResponse;
 import com.ssafy.market.order.error.OrderErrorCode;
 import com.ssafy.market.order.service.OrderResult;
 import com.ssafy.market.order.service.OrderService;
 import jakarta.servlet.http.Cookie;
+import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -39,7 +44,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import tools.jackson.databind.json.JsonMapper;
 
-@WebMvcTest(controllers = OrderController.class)
+@WebMvcTest(controllers = {OrderController.class, MeOrderController.class})
 @Import({
   WebCommonConfig.class,
   RequestTrackingFilter.class,
@@ -241,10 +246,14 @@ class OrderControllerMockMvcTest {
         .andExpect(jsonPath("$.error.code").value("FORBIDDEN"));
   }
 
-  private static OrderResultResponse sampleOrderResult(
-      String status, String paymentStatus, String allocationState, String result) {
-    OrderDetailResponse detail =
-        new OrderDetailResponse(
+  @Test
+  void listsMyOrdersWithCountsAndRejectsUnauthenticatedSellerAdminAndInvalidQuery()
+      throws Exception {
+    String token = jwtService.issue(7L);
+    when(memberRoleMapper.findCurrentRole(7L)).thenReturn(Optional.of("MEMBER"));
+
+    OrderSummaryResponse item =
+        new OrderSummaryResponse(
             "901",
             "TEST-20261214-000901",
             "801",
@@ -253,19 +262,236 @@ class OrderControllerMockMvcTest {
             24_000L,
             3_000L,
             27_000L,
-            status,
-            paymentStatus,
-            allocationState,
+            "PAYMENT_PENDING",
+            "TOSS_TEST",
+            "READY",
+            "HELD",
+            null,
+            "2026-12-14T01:00:00.000000Z",
             "2026-12-14T01:00:00.000000Z",
             "2026-12-14T01:30:00.000000Z",
-            "PAID".equals(status) ? "2026-12-14T01:00:00.000000Z" : null,
             null,
-            JsonMapper.builder().build().createObjectNode().put("name", "아기 블록 기본 세트"),
-            "결제 완료 후 2영업일 이내 출고합니다.",
-            new BuyerOrderAddressView(
-                "김예시", "01012345678", "06236", "서울특별시 강남구 테헤란로 100", "101동 1001호", "문 앞에 놓아 주세요."),
+            null);
+    OrderListResponse listResponse =
+        new OrderListResponse(
+            List.of(item), 1, 20, false, new OrderStatusCountsResponse(3, 1, 1, 0, 1, 0));
+
+    when(orderService.getMyOrders(
+            7L, "PAYMENT_PENDING", "2026-12-14T00:00:00Z", "2026-12-15T00:00:00Z", 1, 20))
+        .thenReturn(listResponse);
+
+    mockMvc
+        .perform(
+            get("/api/v1/me/orders")
+                .param("status", "PAYMENT_PENDING")
+                .param("from", "2026-12-14T00:00:00Z")
+                .param("to", "2026-12-15T00:00:00Z")
+                .param("page", "1")
+                .param("size", "20")
+                .cookie(new Cookie("wm_auth", token))
+                .accept(MediaType.APPLICATION_JSON))
+        .andExpect(status().isOk())
+        .andExpect(header().string("Cache-Control", "no-store"))
+        .andExpect(jsonPath("$.data.items[0].id").value("901"))
+        .andExpect(jsonPath("$.data.items[0].product_name").value("아기 블록 기본 세트"))
+        .andExpect(jsonPath("$.data.items[0].payment_provider").value("TOSS_TEST"))
+        .andExpect(jsonPath("$.data.page").value(1))
+        .andExpect(jsonPath("$.data.size").value(20))
+        .andExpect(jsonPath("$.data.has_next").value(false))
+        .andExpect(jsonPath("$.data.counts.all").value(3))
+        .andExpect(jsonPath("$.data.counts.payment_pending").value(1))
+        .andExpect(jsonPath("$.data.counts.paid").value(1))
+        .andExpect(jsonPath("$.data.counts.expired").value(1))
+        .andExpect(jsonPath("$.meta.request_id").isNotEmpty())
+        .andExpect(jsonPath("$.meta.server_time").value(matchesPattern(UTC_MICROS_REGEX)));
+
+    // Unauthenticated -> 401
+    mockMvc
+        .perform(get("/api/v1/me/orders").accept(MediaType.APPLICATION_JSON))
+        .andExpect(status().isUnauthorized())
+        .andExpect(jsonPath("$.error.code").value("UNAUTHENTICATED"));
+
+    // SELLER -> 403
+    String sellerToken = jwtService.issue(9L);
+    when(memberRoleMapper.findCurrentRole(9L)).thenReturn(Optional.of("SELLER"));
+    mockMvc
+        .perform(
+            get("/api/v1/me/orders")
+                .cookie(new Cookie("wm_auth", sellerToken))
+                .accept(MediaType.APPLICATION_JSON))
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.error.code").value("FORBIDDEN"));
+
+    // ADMIN -> 403
+    String adminToken = jwtService.issue(10L);
+    when(memberRoleMapper.findCurrentRole(10L)).thenReturn(Optional.of("ADMIN"));
+    mockMvc
+        .perform(
+            get("/api/v1/me/orders")
+                .cookie(new Cookie("wm_auth", adminToken))
+                .accept(MediaType.APPLICATION_JSON))
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.error.code").value("FORBIDDEN"));
+
+    // Invalid query -> 400 INVALID_INPUT
+    when(orderService.getMyOrders(7L, "BAD", null, null, null, null))
+        .thenThrow(
+            new ApiException(
+                CommonErrorCode.INVALID_INPUT,
+                CommonErrorCode.INVALID_INPUT.defaultMessage(),
+                List.of(
+                    new com.ssafy.market.common.error.FieldErrorItem(
+                        "status", "INVALID_VALUE", "유효하지 않은 주문 상태입니다."))));
+    mockMvc
+        .perform(
+            get("/api/v1/me/orders")
+                .param("status", "BAD")
+                .cookie(new Cookie("wm_auth", token))
+                .accept(MediaType.APPLICATION_JSON))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.error.code").value("INVALID_INPUT"))
+        .andExpect(jsonPath("$.error.fields[0].field").value("status"));
+  }
+
+  @Test
+  void getsMyOrderDetailWithActionsAndHidesForeignOrderAndEnforcesRole() throws Exception {
+    String token = jwtService.issue(7L);
+    when(memberRoleMapper.findCurrentRole(7L)).thenReturn(Optional.of("MEMBER"));
+
+    OrderDetailResponse detail =
+        sampleOrderDetail(
+            "PAYMENT_PENDING",
+            "TOSS_TEST",
+            "READY",
+            "HELD",
+            true,
+            false,
+            false,
+            "PAY",
+            new OrderPaymentOperationResponse(
+                "1601",
+                "APPROVE",
+                "BUYER",
+                "FAILED",
+                "CARD_DECLINED",
+                "2026-12-14T01:02:00.000000Z",
+                "2026-12-14T01:01:00.000000Z",
+                "2026-12-14T01:02:00.000000Z"));
+    when(orderService.getMyOrderDetail(7L, "901")).thenReturn(detail);
+
+    mockMvc
+        .perform(
+            get("/api/v1/orders/901")
+                .cookie(new Cookie("wm_auth", token))
+                .accept(MediaType.APPLICATION_JSON))
+        .andExpect(status().isOk())
+        .andExpect(header().string("Cache-Control", "no-store"))
+        .andExpect(jsonPath("$.data.id").value("901"))
+        .andExpect(jsonPath("$.data.product_snapshot.name").value("아기 블록 기본 세트"))
+        .andExpect(jsonPath("$.data.dispatch_notice").value("결제 완료 후 2영업일 이내 출고합니다."))
+        .andExpect(jsonPath("$.data.address.recipient_name").value("김예시"))
+        .andExpect(jsonPath("$.data.address.phone").value("01012345678"))
+        .andExpect(jsonPath("$.data.can_pay").value(true))
+        .andExpect(jsonPath("$.data.can_cancel").value(false))
+        .andExpect(jsonPath("$.data.requires_result_check").value(false))
+        .andExpect(jsonPath("$.data.next_action").value("PAY"))
+        .andExpect(jsonPath("$.data.latest_operation.error_code").value("CARD_DECLINED"))
+        .andExpect(jsonPath("$.meta.request_id").isNotEmpty());
+
+    // Foreign or missing order -> 404 RESOURCE_NOT_FOUND without leaking address/existence
+    String otherToken = jwtService.issue(8L);
+    when(memberRoleMapper.findCurrentRole(8L)).thenReturn(Optional.of("MEMBER"));
+    when(orderService.getMyOrderDetail(8L, "901"))
+        .thenThrow(new ApiException(CommonErrorCode.RESOURCE_NOT_FOUND));
+
+    mockMvc
+        .perform(
+            get("/api/v1/orders/901")
+                .cookie(new Cookie("wm_auth", otherToken))
+                .accept(MediaType.APPLICATION_JSON))
+        .andExpect(status().isNotFound())
+        .andExpect(jsonPath("$.error.code").value("RESOURCE_NOT_FOUND"))
+        .andExpect(jsonPath("$.data").doesNotExist());
+
+    // SELLER -> 403 FORBIDDEN
+    String sellerToken = jwtService.issue(9L);
+    when(memberRoleMapper.findCurrentRole(9L)).thenReturn(Optional.of("SELLER"));
+    mockMvc
+        .perform(
+            get("/api/v1/orders/901")
+                .cookie(new Cookie("wm_auth", sellerToken))
+                .accept(MediaType.APPLICATION_JSON))
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.error.code").value("FORBIDDEN"));
+
+    // ADMIN -> 403 FORBIDDEN
+    String adminToken = jwtService.issue(10L);
+    when(memberRoleMapper.findCurrentRole(10L)).thenReturn(Optional.of("ADMIN"));
+    mockMvc
+        .perform(
+            get("/api/v1/orders/901")
+                .cookie(new Cookie("wm_auth", adminToken))
+                .accept(MediaType.APPLICATION_JSON))
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.error.code").value("FORBIDDEN"));
+  }
+
+  private static OrderResultResponse sampleOrderResult(
+      String status, String paymentStatus, String allocationState, String result) {
+    boolean paid = "PAID".equals(status);
+    OrderDetailResponse detail =
+        sampleOrderDetail(
+            status,
+            paid ? "NO_CHARGE" : "TOSS_TEST",
+            paymentStatus,
+            allocationState,
+            !paid,
+            paid,
+            false,
+            paid ? "VIEW_ORDER" : "PAY",
             null);
     return new OrderResultResponse(detail, result, null);
+  }
+
+  private static OrderDetailResponse sampleOrderDetail(
+      String status,
+      String paymentProvider,
+      String paymentStatus,
+      String allocationState,
+      boolean canPay,
+      boolean canCancel,
+      boolean requiresResultCheck,
+      String nextAction,
+      OrderPaymentOperationResponse latestOperation) {
+    return new OrderDetailResponse(
+        "901",
+        "TEST-20261214-000901",
+        "801",
+        "아기 블록 기본 세트",
+        1,
+        24_000L,
+        3_000L,
+        27_000L,
+        status,
+        paymentProvider,
+        paymentStatus,
+        allocationState,
+        null,
+        "2026-12-14T01:00:00.000000Z",
+        "2026-12-14T01:00:00.000000Z",
+        "2026-12-14T01:30:00.000000Z",
+        "PAID".equals(status) ? "2026-12-14T01:00:00.000000Z" : null,
+        null,
+        JsonMapper.builder().build().createObjectNode().put("name", "아기 블록 기본 세트"),
+        "결제 완료 후 2영업일 이내 출고합니다.",
+        new BuyerOrderAddressView(
+            "김예시", "01012345678", "06236", "서울특별시 강남구 테헤란로 100", "101동 1001호", "문 앞에 놓아 주세요."),
+        latestOperation,
+        canPay,
+        canCancel,
+        requiresResultCheck,
+        nextAction,
+        List.of());
   }
 
   private static String validCreateOrderJson(String clientRequestId, boolean orderAgreed) {

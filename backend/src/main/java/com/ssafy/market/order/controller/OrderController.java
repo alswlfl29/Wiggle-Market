@@ -7,6 +7,7 @@ import com.ssafy.market.auth.security.RequireRole;
 import com.ssafy.market.common.error.ApiException;
 import com.ssafy.market.common.error.CommonErrorCode;
 import com.ssafy.market.order.dto.request.CreateOrderRequest;
+import com.ssafy.market.order.dto.response.OrderDetailResponse;
 import com.ssafy.market.order.dto.response.OrderResultResponse;
 import com.ssafy.market.order.service.OrderResult;
 import com.ssafy.market.order.service.OrderService;
@@ -51,6 +52,15 @@ public class OrderController {
     AuthenticatedMember member = requireAuthenticatedMember(httpRequest);
     OrderResultResponse response =
         orderService.getOrderByClientRequestId(member.id(), clientRequestId);
+    return ResponseEntity.ok(response);
+  }
+
+  @GetMapping("/{order_id}")
+  @RequireRole(MemberRole.MEMBER)
+  public ResponseEntity<OrderDetailResponse> getMyOrderDetail(
+      @PathVariable("order_id") String orderId, HttpServletRequest httpRequest) {
+    AuthenticatedMember member = requireAuthenticatedMember(httpRequest);
+    OrderDetailResponse response = orderService.getMyOrderDetail(member.id(), orderId);
     return ResponseEntity.ok(response);
   }
 

@@ -8,6 +8,8 @@ import com.ssafy.market.common.error.CommonErrorCode;
 import com.ssafy.market.order.dto.request.CreateOrderRequest;
 import com.ssafy.market.order.dto.request.CreateOrderReservationRequest;
 import com.ssafy.market.order.dto.request.OrderAddressRequest;
+import com.ssafy.market.order.dto.response.OrderDetailResponse;
+import com.ssafy.market.order.dto.response.OrderListResponse;
 import com.ssafy.market.order.dto.response.OrderResultResponse;
 import com.ssafy.market.order.error.OrderErrorCode;
 import com.ssafy.market.order.service.OrderReservationResult;
@@ -97,6 +99,9 @@ class OrderMySqlIT {
   @AfterEach
   void tearDownFixtures() {
     for (Long saleId : createdSaleIds) {
+      jdbcTemplate.update(
+          "DELETE po FROM payment_operations po INNER JOIN orders o ON o.id = po.order_id WHERE o.sale_id = ?",
+          saleId);
       jdbcTemplate.update("DELETE FROM orders WHERE sale_id = ?", saleId);
       jdbcTemplate.update("DELETE FROM order_reservations WHERE sale_id = ?", saleId);
       jdbcTemplate.update("DELETE FROM sale_member_usage WHERE sale_id = ?", saleId);
@@ -367,6 +372,129 @@ class OrderMySqlIT {
     } finally {
       pool2.shutdownNow();
     }
+  }
+
+  @Test
+  void listsAndInspectsOwnOrdersWithCountsSnapshotImmutabilityAndActiveCancelBoundaryOnRealMySql() {
+    LocalDateTime now =
+        LocalDateTime.ofInstant(Instant.now().truncatedTo(ChronoUnit.MICROS), ZoneOffset.UTC);
+
+    long paidProductId = insertValidProduct();
+    long paidSaleId =
+        insertSale(paidProductId, 0L, 0L, 5, 5, now.minusMinutes(10), now.plusHours(1));
+    long pendingProductId = insertValidProduct();
+    long pendingSaleId =
+        insertSale(pendingProductId, 12_000L, 3_000L, 5, 5, now.minusMinutes(10), now.plusHours(1));
+
+    // Buyer A order 1: 0 won -> PAID/SUCCEEDED/SOLD
+    OrderReservationResult rsv1 =
+        orderReservationService.createReservation(
+            buyerAId,
+            new CreateOrderReservationRequest(
+                UUID.randomUUID().toString(), String.valueOf(paidSaleId), 1));
+    OrderResult paidOrder =
+        orderService.createOrder(
+            buyerAId,
+            new CreateOrderRequest(
+                UUID.randomUUID().toString(),
+                String.valueOf(rsv1.reservation().id()),
+                String.valueOf(paidSaleId),
+                1,
+                sampleAddress(),
+                true));
+
+    // Buyer A order 2: 15000 won -> PAYMENT_PENDING/READY/HELD
+    OrderReservationResult rsv2 =
+        orderReservationService.createReservation(
+            buyerAId,
+            new CreateOrderReservationRequest(
+                UUID.randomUUID().toString(), String.valueOf(pendingSaleId), 1));
+    OrderResult pendingOrder =
+        orderService.createOrder(
+            buyerAId,
+            new CreateOrderRequest(
+                UUID.randomUUID().toString(),
+                String.valueOf(rsv2.reservation().id()),
+                String.valueOf(pendingSaleId),
+                1,
+                sampleAddress(),
+                true));
+
+    // Buyer B order (must not appear in Buyer A's list or counts)
+    OrderReservationResult rsvB =
+        orderReservationService.createReservation(
+            buyerBId,
+            new CreateOrderReservationRequest(
+                UUID.randomUUID().toString(), String.valueOf(pendingSaleId), 1));
+    orderService.createOrder(
+        buyerBId,
+        new CreateOrderRequest(
+            UUID.randomUUID().toString(),
+            String.valueOf(rsvB.reservation().id()),
+            String.valueOf(pendingSaleId),
+            1,
+            sampleAddress(),
+            true));
+
+    // Mutate product name and sale price/dispatch_notice AFTER order creation
+    jdbcTemplate.update("UPDATE products SET name = '변경된상품명' WHERE id = ?", pendingProductId);
+    jdbcTemplate.update(
+        "UPDATE sales SET unit_price = 99000, dispatch_notice = '변경된출고안내' WHERE id = ?",
+        pendingSaleId);
+
+    // ORDER-03: filter by status=PAID -> items has 1 PAID order, counts still includes both
+    OrderListResponse filtered = orderService.getMyOrders(buyerAId, "PAID", null, null, 1, 20);
+    assertThat(filtered.items()).hasSize(1);
+    assertThat(filtered.items().get(0).id()).isEqualTo(paidOrder.response().order().id());
+    assertThat(filtered.items().get(0).productName()).isEqualTo("테스트유모차");
+    assertThat(filtered.counts().all()).isEqualTo(2L);
+    assertThat(filtered.counts().paid()).isEqualTo(1L);
+    assertThat(filtered.counts().paymentPending()).isEqualTo(1L);
+
+    // ORDER-04: pending order preserves snapshot & dispatch_notice & unit_price, can_pay=true
+    OrderDetailResponse pendingDetail =
+        orderService.getMyOrderDetail(buyerAId, pendingOrder.response().order().id());
+    assertThat(pendingDetail.productName()).isEqualTo("테스트유모차");
+    assertThat(pendingDetail.productSnapshot().path("name").asString()).isEqualTo("테스트유모차");
+    assertThat(pendingDetail.unitPrice()).isEqualTo(12_000L);
+    assertThat(pendingDetail.dispatchNotice()).isEqualTo("출고안내");
+    assertThat(pendingDetail.address().recipientName()).isEqualTo("김예시");
+    assertThat(pendingDetail.canPay()).isTrue();
+    assertThat(pendingDetail.canCancel()).isFalse();
+    assertThat(pendingDetail.nextAction()).isEqualTo("PAY");
+
+    // ORDER-04: paid order can_cancel=true before active cancel op
+    long paidOrderId = Long.parseLong(paidOrder.response().order().id());
+    OrderDetailResponse paidDetailBefore =
+        orderService.getMyOrderDetail(buyerAId, String.valueOf(paidOrderId));
+    assertThat(paidDetailBefore.canCancel()).isTrue();
+    assertThat(paidDetailBefore.requiresResultCheck()).isFalse();
+
+    // Insert active CANCEL operation -> can_cancel becomes false & requires_result_check=true
+    jdbcTemplate.update(
+        """
+        INSERT INTO payment_operations (
+          order_id, kind, origin, request_id, idempotency_key, status
+        ) VALUES (?, 'CANCEL', 'BUYER', ?, ?, 'IN_FLIGHT')
+        """,
+        paidOrderId,
+        UUID.randomUUID().toString(),
+        "cancel-" + UUID.randomUUID());
+
+    OrderDetailResponse paidDetailDuringCancel =
+        orderService.getMyOrderDetail(buyerAId, String.valueOf(paidOrderId));
+    assertThat(paidDetailDuringCancel.canCancel()).isFalse();
+    assertThat(paidDetailDuringCancel.requiresResultCheck()).isTrue();
+    assertThat(paidDetailDuringCancel.nextAction()).isEqualTo("CHECK_RESULT");
+    assertThat(paidDetailDuringCancel.latestOperation()).isNotNull();
+    assertThat(paidDetailDuringCancel.latestOperation().kind()).isEqualTo("CANCEL");
+    assertThat(paidDetailDuringCancel.latestOperation().status()).isEqualTo("IN_FLIGHT");
+
+    // Foreign buyer access -> 404 RESOURCE_NOT_FOUND
+    assertThatThrownBy(() -> orderService.getMyOrderDetail(buyerBId, String.valueOf(paidOrderId)))
+        .isInstanceOf(ApiException.class)
+        .extracting(ex -> ((ApiException) ex).errorCode())
+        .isEqualTo(CommonErrorCode.RESOURCE_NOT_FOUND);
   }
 
   private static OrderAddressRequest sampleAddress() {

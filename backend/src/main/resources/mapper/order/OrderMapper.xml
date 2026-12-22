@@ -142,8 +142,44 @@
       <arg column="kind" javaType="java.lang.String" />
       <arg column="origin" javaType="java.lang.String" />
       <arg column="status" javaType="java.lang.String" />
+      <arg column="provider_error_code" javaType="java.lang.String" />
+      <arg column="finished_at" javaType="java.time.LocalDateTime" />
       <arg column="created_at" javaType="java.time.LocalDateTime" />
       <arg column="updated_at" javaType="java.time.LocalDateTime" />
+    </constructor>
+  </resultMap>
+
+  <resultMap
+      id="OrderSummaryRowResultMap"
+      type="com.ssafy.market.order.domain.OrderSummaryRow">
+    <constructor>
+      <idArg column="id" javaType="_long" />
+      <arg column="order_number" javaType="java.lang.String" />
+      <arg column="sale_id" javaType="_long" />
+      <arg column="product_name" javaType="java.lang.String" />
+      <arg column="quantity" javaType="_int" />
+      <arg column="unit_price" javaType="_long" />
+      <arg column="delivery_fee" javaType="_long" />
+      <arg column="total_amount" javaType="_long" />
+      <arg column="status" javaType="com.ssafy.market.order.domain.OrderStatus" />
+      <arg column="payment_provider" javaType="com.ssafy.market.order.domain.PaymentProvider" />
+      <arg column="payment_status" javaType="com.ssafy.market.order.domain.PaymentStatus" />
+      <arg column="allocation_state" javaType="com.ssafy.market.order.domain.OrderAllocationState" />
+      <arg column="cancel_origin" javaType="java.lang.String" />
+      <arg column="created_at" javaType="java.time.LocalDateTime" />
+      <arg column="updated_at" javaType="java.time.LocalDateTime" />
+      <arg column="expires_at" javaType="java.time.LocalDateTime" />
+      <arg column="paid_at" javaType="java.time.LocalDateTime" />
+      <arg column="cancelled_at" javaType="java.time.LocalDateTime" />
+    </constructor>
+  </resultMap>
+
+  <resultMap
+      id="OrderStatusCountRowResultMap"
+      type="com.ssafy.market.order.domain.OrderStatusCountRow">
+    <constructor>
+      <arg column="status" javaType="com.ssafy.market.order.domain.OrderStatus" />
+      <arg column="order_count" javaType="_long" />
     </constructor>
   </resultMap>
 
@@ -181,6 +217,92 @@
     FROM orders
     WHERE buyer_id = #{buyerId}
       AND client_request_id = #{clientRequestId}
+  </select>
+
+  <select id="findByIdAndBuyerId" resultMap="OrderRecordResultMap">
+    SELECT
+      id,
+      reservation_id,
+      order_number,
+      sale_id,
+      buyer_id,
+      client_request_id,
+      unit_price,
+      quantity,
+      delivery_fee,
+      total_amount,
+      CAST(product_snapshot AS CHAR) AS product_snapshot,
+      dispatch_notice,
+      status,
+      allocation_state,
+      expires_at,
+      paid_at,
+      cancelled_at,
+      payment_provider,
+      payment_key,
+      payment_status,
+      cancel_origin,
+      recipient_name_enc,
+      phone_enc,
+      postal_code,
+      road_address_enc,
+      detail_address_enc,
+      delivery_request_enc,
+      created_at,
+      updated_at
+    FROM orders
+    WHERE id = #{orderId}
+      AND buyer_id = #{buyerId}
+  </select>
+
+  <select id="findMyOrderSummaries" resultMap="OrderSummaryRowResultMap">
+    SELECT
+      id,
+      order_number,
+      sale_id,
+      COALESCE(JSON_UNQUOTE(JSON_EXTRACT(product_snapshot, '$.name')), '') AS product_name,
+      quantity,
+      unit_price,
+      delivery_fee,
+      total_amount,
+      status,
+      payment_provider,
+      payment_status,
+      allocation_state,
+      cancel_origin,
+      created_at,
+      updated_at,
+      expires_at,
+      paid_at,
+      cancelled_at
+    FROM orders
+    WHERE buyer_id = #{buyerId}
+    <if test="status != null">
+      AND status = #{status}
+    </if>
+    <if test="fromUtc != null">
+      AND created_at &gt;= #{fromUtc}
+    </if>
+    <if test="toUtc != null">
+      AND created_at &lt; #{toUtc}
+    </if>
+    ORDER BY created_at DESC, id DESC
+    LIMIT #{limit} OFFSET #{offset}
+  </select>
+
+  <select id="countMyOrdersByStatus" resultMap="OrderStatusCountRowResultMap">
+    SELECT
+      status,
+      COUNT(*) AS order_count
+    FROM orders
+    WHERE buyer_id = #{buyerId}
+    <if test="fromUtc != null">
+      AND created_at &gt;= #{fromUtc}
+    </if>
+    <if test="toUtc != null">
+      AND created_at &lt; #{toUtc}
+    </if>
+    GROUP BY status
   </select>
 
   <select id="findReservationLookupById" resultMap="OrderReservationLookupResultMap">
@@ -374,12 +496,21 @@
       kind,
       origin,
       status,
+      provider_error_code,
+      finished_at,
       created_at,
       updated_at
     FROM payment_operations
     WHERE order_id = #{orderId}
     ORDER BY created_at DESC, id DESC
     LIMIT 1
+  </select>
+
+  <select id="findActivePaymentOperationKinds" resultType="java.lang.String">
+    SELECT kind
+    FROM payment_operations
+    WHERE order_id = #{orderId}
+      AND active_guard = 1
   </select>
 
 </mapper>

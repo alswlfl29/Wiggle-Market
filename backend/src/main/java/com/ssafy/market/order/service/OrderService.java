@@ -13,6 +13,7 @@ import com.ssafy.market.meta.mapper.CategoryPolicyMapper;
 import com.ssafy.market.order.domain.NewOrder;
 import com.ssafy.market.order.domain.NormalizedOrderAddress;
 import com.ssafy.market.order.domain.OrderAllocationState;
+import com.ssafy.market.order.domain.OrderListQuery;
 import com.ssafy.market.order.domain.OrderPaymentOperationSummary;
 import com.ssafy.market.order.domain.OrderProductImageRow;
 import com.ssafy.market.order.domain.OrderProductSnapshotSource;
@@ -22,24 +23,33 @@ import com.ssafy.market.order.domain.OrderReservationLookup;
 import com.ssafy.market.order.domain.OrderReservationState;
 import com.ssafy.market.order.domain.OrderSaleLockTarget;
 import com.ssafy.market.order.domain.OrderStatus;
+import com.ssafy.market.order.domain.OrderStatusCountRow;
+import com.ssafy.market.order.domain.OrderSummaryRow;
 import com.ssafy.market.order.domain.PaymentProvider;
 import com.ssafy.market.order.domain.PaymentStatus;
 import com.ssafy.market.order.dto.request.CreateOrderRequest;
 import com.ssafy.market.order.dto.request.OrderAddressRequest;
 import com.ssafy.market.order.dto.response.OrderDetailResponse;
+import com.ssafy.market.order.dto.response.OrderListResponse;
 import com.ssafy.market.order.dto.response.OrderPaymentOperationResponse;
 import com.ssafy.market.order.dto.response.OrderResultResponse;
+import com.ssafy.market.order.dto.response.OrderStatusCountsResponse;
+import com.ssafy.market.order.dto.response.OrderSummaryResponse;
 import com.ssafy.market.order.error.OrderErrorCode;
 import com.ssafy.market.order.mapper.OrderMapper;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.regex.Pattern;
@@ -48,6 +58,7 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionOperations;
 import tools.jackson.databind.JsonNode;
 
@@ -59,6 +70,10 @@ public class OrderService {
   private static final long MAX_MONEY_AMOUNT = 10_000_000L;
   private static final int MAX_LOCK_RETRY_ATTEMPTS = 3;
   private static final int DEFAULT_NEXT_CHECK_AFTER_SECONDS = 5;
+  private static final int DEFAULT_PAGE = 1;
+  private static final int DEFAULT_SIZE = 20;
+  private static final int MAX_SIZE = 100;
+  private static final Pattern POSITIVE_ID_PATTERN = Pattern.compile("^[1-9][0-9]*$");
   private static final Pattern UUID_PATTERN =
       Pattern.compile(
           "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$");
@@ -137,6 +152,57 @@ public class OrderService {
             .findByBuyerIdAndClientRequestId(buyerId, clientRequestId)
             .orElseThrow(() -> new ApiException(CommonErrorCode.ORDER_REQUEST_NOT_FOUND));
     return buildOrderResultResponse(order);
+  }
+
+  @Transactional(readOnly = true)
+  public OrderListResponse getMyOrders(
+      long buyerId,
+      String rawStatus,
+      String rawFrom,
+      String rawTo,
+      Integer rawPage,
+      Integer rawSize) {
+    List<FieldErrorItem> errors = new ArrayList<>();
+
+    OrderStatus status = parseOptionalStatus(rawStatus, errors);
+    LocalDateTime fromUtc = parseOptionalOffsetDateTime(rawFrom, "from", errors);
+    LocalDateTime toUtc = parseOptionalOffsetDateTime(rawTo, "to", errors);
+    if (fromUtc != null && toUtc != null && !fromUtc.isBefore(toUtc)) {
+      errors.add(new FieldErrorItem("to", "INVALID_RANGE", "종료 시각은 시작 시각보다 뒤여야 합니다."));
+    }
+    int page = validatePage(rawPage, errors);
+    int size = validateSize(rawSize, errors);
+
+    if (!errors.isEmpty()) {
+      throw new ApiException(
+          CommonErrorCode.INVALID_INPUT, CommonErrorCode.INVALID_INPUT.defaultMessage(), errors);
+    }
+
+    long offset = (long) (page - 1) * size;
+    OrderListQuery query = new OrderListQuery(buyerId, status, fromUtc, toUtc, size + 1, offset);
+    List<OrderSummaryRow> rows = orderMapper.findMyOrderSummaries(query);
+    boolean hasNext = rows.size() > size;
+    List<OrderSummaryRow> pageRows = hasNext ? rows.subList(0, size) : rows;
+    List<OrderSummaryResponse> items = pageRows.stream().map(OrderService::toOrderSummary).toList();
+
+    List<OrderStatusCountRow> countRows =
+        orderMapper.countMyOrdersByStatus(buyerId, fromUtc, toUtc);
+    OrderStatusCountsResponse counts = toStatusCounts(countRows);
+
+    return new OrderListResponse(items, page, size, hasNext, counts);
+  }
+
+  @Transactional(readOnly = true)
+  public OrderDetailResponse getMyOrderDetail(long buyerId, String rawOrderId) {
+    long orderId = parsePositiveId(rawOrderId, "order_id");
+    OrderRecord order =
+        orderMapper
+            .findByIdAndBuyerId(orderId, buyerId)
+            .orElseThrow(() -> new ApiException(CommonErrorCode.RESOURCE_NOT_FOUND));
+    OrderPaymentOperationSummary latestOperation =
+        orderMapper.findLatestPaymentOperation(order.id()).orElse(null);
+    List<String> activeOperationKinds = orderMapper.findActivePaymentOperationKinds(order.id());
+    return buildOrderDetailResponse(order, latestOperation, activeOperationKinds);
   }
 
   private OrderResult convertReservationAtomically(
@@ -260,7 +326,7 @@ public class OrderService {
     }
 
     OrderRecord created = newOrder.toOrderRecord();
-    return new OrderResult(buildOrderResultResponse(created, null), true);
+    return new OrderResult(buildOrderResultResponse(created, null, List.of()), true);
   }
 
   private OrderResult resolveExisting(
@@ -299,11 +365,28 @@ public class OrderService {
   private OrderResultResponse buildOrderResultResponse(OrderRecord order) {
     OrderPaymentOperationSummary latestOperation =
         orderMapper.findLatestPaymentOperation(order.id()).orElse(null);
-    return buildOrderResultResponse(order, latestOperation);
+    List<String> activeOperationKinds = orderMapper.findActivePaymentOperationKinds(order.id());
+    return buildOrderResultResponse(order, latestOperation, activeOperationKinds);
   }
 
   private OrderResultResponse buildOrderResultResponse(
-      OrderRecord order, OrderPaymentOperationSummary latestOperation) {
+      OrderRecord order,
+      OrderPaymentOperationSummary latestOperation,
+      List<String> activeOperationKinds) {
+    OrderDetailResponse detail =
+        buildOrderDetailResponse(order, latestOperation, activeOperationKinds);
+    LocalDateTime nowUtc =
+        LocalDateTime.ofInstant(Instant.now(clock).truncatedTo(ChronoUnit.MICROS), ZoneOffset.UTC);
+    String result = resolveResultCode(order, nowUtc);
+    Integer nextCheckAfterSeconds =
+        "CHECK_REQUIRED".equals(result) ? DEFAULT_NEXT_CHECK_AFTER_SECONDS : null;
+    return new OrderResultResponse(detail, result, nextCheckAfterSeconds);
+  }
+
+  private OrderDetailResponse buildOrderDetailResponse(
+      OrderRecord order,
+      OrderPaymentOperationSummary latestOperation,
+      List<String> activeOperationKinds) {
     JsonNode snapshotNode = snapshotBuilder.parseSnapshot(order.productSnapshotJson());
     String productName = snapshotBuilder.extractProductName(snapshotNode);
     BuyerOrderAddressView addressView =
@@ -315,40 +398,192 @@ public class OrderService {
             order.detailAddressEnc(),
             order.deliveryRequestEnc());
 
-    OrderDetailResponse detail =
-        new OrderDetailResponse(
-            String.valueOf(order.id()),
-            order.orderNumber(),
-            String.valueOf(order.saleId()),
-            productName,
-            order.quantity(),
-            order.unitPrice(),
-            order.deliveryFee(),
-            order.totalAmount(),
-            order.status().name(),
-            order.paymentStatus().name(),
-            order.allocationState().name(),
-            formatUtc(order.createdAt()),
-            formatUtc(order.expiresAt()),
-            formatUtc(order.paidAt()),
-            formatUtc(order.cancelledAt()),
-            snapshotNode,
-            order.dispatchNotice(),
-            addressView,
-            OrderPaymentOperationResponse.from(latestOperation));
+    List<String> activeKinds = activeOperationKinds == null ? List.of() : activeOperationKinds;
+    boolean hasActiveApprove = activeKinds.contains("APPROVE");
+    boolean hasActiveCancel = activeKinds.contains("CANCEL");
 
-    String result = resolveResultCode(order.status(), order.paymentStatus());
-    Integer nextCheckAfterSeconds =
-        "CHECK_REQUIRED".equals(result) ? DEFAULT_NEXT_CHECK_AFTER_SECONDS : null;
-    return new OrderResultResponse(detail, result, nextCheckAfterSeconds);
+    LocalDateTime nowUtc =
+        LocalDateTime.ofInstant(Instant.now(clock).truncatedTo(ChronoUnit.MICROS), ZoneOffset.UTC);
+
+    boolean canPay =
+        order.totalAmount() > 0L
+            && order.status() == OrderStatus.PAYMENT_PENDING
+            && order.paymentStatus() == PaymentStatus.READY
+            && order.allocationState() == OrderAllocationState.HELD
+            && !hasActiveApprove
+            && nowUtc.isBefore(order.expiresAt());
+
+    boolean canCancel =
+        order.status() == OrderStatus.PAID
+            && order.paymentStatus() == PaymentStatus.SUCCEEDED
+            && order.allocationState() == OrderAllocationState.SOLD
+            && order.cancelOrigin() == null
+            && !hasActiveCancel;
+
+    boolean requiresResultCheck =
+        order.paymentStatus() == PaymentStatus.APPROVING
+            || order.paymentStatus() == PaymentStatus.APPROVAL_UNKNOWN
+            || order.paymentStatus() == PaymentStatus.CANCELLING
+            || order.paymentStatus() == PaymentStatus.CANCEL_UNKNOWN
+            || hasActiveApprove
+            || hasActiveCancel;
+
+    String nextAction = resolveNextAction(order.status(), canPay, requiresResultCheck);
+
+    return new OrderDetailResponse(
+        String.valueOf(order.id()),
+        order.orderNumber(),
+        String.valueOf(order.saleId()),
+        productName,
+        order.quantity(),
+        order.unitPrice(),
+        order.deliveryFee(),
+        order.totalAmount(),
+        order.status().name(),
+        order.paymentProvider().name(),
+        order.paymentStatus().name(),
+        order.allocationState().name(),
+        order.cancelOrigin(),
+        formatUtc(order.createdAt()),
+        formatUtc(order.updatedAt()),
+        formatUtc(order.expiresAt()),
+        formatUtc(order.paidAt()),
+        formatUtc(order.cancelledAt()),
+        snapshotNode,
+        order.dispatchNotice(),
+        addressView,
+        OrderPaymentOperationResponse.from(latestOperation),
+        canPay,
+        canCancel,
+        requiresResultCheck,
+        nextAction,
+        List.of());
   }
 
-  private static String resolveResultCode(OrderStatus status, PaymentStatus paymentStatus) {
-    return switch (status) {
-      case PAYMENT_PENDING -> paymentStatus == PaymentStatus.READY ? "READY" : "CHECK_REQUIRED";
+  private static String resolveNextAction(
+      OrderStatus status, boolean canPay, boolean requiresResultCheck) {
+    if (requiresResultCheck) {
+      return "CHECK_RESULT";
+    }
+    if (canPay) {
+      return "PAY";
+    }
+    if (status == OrderStatus.PAID) {
+      return "VIEW_ORDER";
+    }
+    if (status == OrderStatus.FAILED
+        || status == OrderStatus.EXPIRED
+        || status == OrderStatus.PAYMENT_PENDING) {
+      return "RETRY_PURCHASE";
+    }
+    return "NONE";
+  }
+
+  private static OrderSummaryResponse toOrderSummary(OrderSummaryRow row) {
+    return new OrderSummaryResponse(
+        String.valueOf(row.id()),
+        row.orderNumber(),
+        String.valueOf(row.saleId()),
+        row.productName(),
+        row.quantity(),
+        row.unitPrice(),
+        row.deliveryFee(),
+        row.totalAmount(),
+        row.status().name(),
+        row.paymentProvider().name(),
+        row.paymentStatus().name(),
+        row.allocationState().name(),
+        row.cancelOrigin(),
+        formatUtc(row.createdAt()),
+        formatUtc(row.updatedAt()),
+        formatUtc(row.expiresAt()),
+        formatUtc(row.paidAt()),
+        formatUtc(row.cancelledAt()));
+  }
+
+  private static OrderStatusCountsResponse toStatusCounts(List<OrderStatusCountRow> rows) {
+    Map<OrderStatus, Long> counts = new EnumMap<>(OrderStatus.class);
+    if (rows != null) {
+      for (OrderStatusCountRow row : rows) {
+        if (row.status() != null) {
+          counts.put(row.status(), row.count());
+        }
+      }
+    }
+    long paymentPending = counts.getOrDefault(OrderStatus.PAYMENT_PENDING, 0L);
+    long paid = counts.getOrDefault(OrderStatus.PAID, 0L);
+    long failed = counts.getOrDefault(OrderStatus.FAILED, 0L);
+    long expired = counts.getOrDefault(OrderStatus.EXPIRED, 0L);
+    long cancelled = counts.getOrDefault(OrderStatus.CANCELLED, 0L);
+    long all = paymentPending + paid + failed + expired + cancelled;
+    return new OrderStatusCountsResponse(all, paymentPending, paid, failed, expired, cancelled);
+  }
+
+  private static OrderStatus parseOptionalStatus(String rawStatus, List<FieldErrorItem> errors) {
+    if (rawStatus == null || rawStatus.isBlank()) {
+      return null;
+    }
+    String trimmed = rawStatus.trim();
+    try {
+      return OrderStatus.valueOf(trimmed);
+    } catch (IllegalArgumentException ex) {
+      errors.add(new FieldErrorItem("status", "INVALID_VALUE", "유효하지 않은 주문 상태입니다."));
+      return null;
+    }
+  }
+
+  private static LocalDateTime parseOptionalOffsetDateTime(
+      String rawValue, String fieldName, List<FieldErrorItem> errors) {
+    if (rawValue == null || rawValue.isBlank()) {
+      return null;
+    }
+    String trimmed = rawValue.trim();
+    try {
+      OffsetDateTime parsed = OffsetDateTime.parse(trimmed);
+      return parsed
+          .withOffsetSameInstant(ZoneOffset.UTC)
+          .toLocalDateTime()
+          .truncatedTo(ChronoUnit.MICROS);
+    } catch (DateTimeParseException ex) {
+      errors.add(
+          new FieldErrorItem(fieldName, "INVALID_FORMAT", "ISO 8601 오프셋을 포함한 시각 형식이어야 합니다."));
+      return null;
+    }
+  }
+
+  private static int validatePage(Integer rawPage, List<FieldErrorItem> errors) {
+    if (rawPage == null) {
+      return DEFAULT_PAGE;
+    }
+    if (rawPage < 1) {
+      errors.add(new FieldErrorItem("page", "OUT_OF_RANGE", "페이지는 1 이상이어야 합니다."));
+      return DEFAULT_PAGE;
+    }
+    return rawPage;
+  }
+
+  private static int validateSize(Integer rawSize, List<FieldErrorItem> errors) {
+    if (rawSize == null) {
+      return DEFAULT_SIZE;
+    }
+    if (rawSize < 1 || rawSize > MAX_SIZE) {
+      errors.add(new FieldErrorItem("size", "OUT_OF_RANGE", "조회 크기는 1 이상 100 이하여야 합니다."));
+      return DEFAULT_SIZE;
+    }
+    return rawSize;
+  }
+
+  private static String resolveResultCode(OrderRecord order, LocalDateTime nowUtc) {
+    return switch (order.status()) {
+      case PAYMENT_PENDING -> {
+        if (order.paymentStatus() == PaymentStatus.READY) {
+          yield nowUtc.isBefore(order.expiresAt()) ? "READY" : "EXPIRED";
+        }
+        yield "CHECK_REQUIRED";
+      }
       case PAID ->
-          (paymentStatus == PaymentStatus.CANCELLING
-                  || paymentStatus == PaymentStatus.CANCEL_UNKNOWN)
+          (order.paymentStatus() == PaymentStatus.CANCELLING
+                  || order.paymentStatus() == PaymentStatus.CANCEL_UNKNOWN)
               ? "CHECK_REQUIRED"
               : "CONFIRMED";
       case FAILED -> "FAILED";
@@ -391,6 +626,9 @@ public class OrderService {
   }
 
   private static long parsePositiveId(String rawId, String fieldName) {
+    if (rawId == null || !POSITIVE_ID_PATTERN.matcher(rawId).matches()) {
+      throw invalidField(fieldName, "INVALID_FORMAT", "양의 정수 식별자를 입력해 주세요.");
+    }
     try {
       long parsed = Long.parseLong(rawId);
       if (parsed <= 0) {
