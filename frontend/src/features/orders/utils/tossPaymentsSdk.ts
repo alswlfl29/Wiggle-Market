@@ -31,6 +31,7 @@ export interface TossPaymentsFactory {
 declare global {
   interface Window {
     TossPayments?: TossPaymentsFactory;
+    __WM_TOSS_CLIENT_KEY__?: string;
   }
 }
 
@@ -131,9 +132,20 @@ export function extractTossSdkErrorCode(error: unknown): string | null {
   return null;
 }
 
+export function resolveTossClientKey(): string {
+  const fromEnv = (import.meta.env.VITE_TOSS_CLIENT_KEY as string | undefined)?.trim();
+  if (fromEnv) {
+    return fromEnv;
+  }
+  if (typeof window !== 'undefined' && typeof window.__WM_TOSS_CLIENT_KEY__ === 'string') {
+    return window.__WM_TOSS_CLIENT_KEY__.trim();
+  }
+  return '';
+}
+
 export async function requestTossTestCardPayment(
   session: PaymentSession,
-  clientKey = (import.meta.env.VITE_TOSS_CLIENT_KEY as string | undefined)?.trim() ?? '',
+  clientKey = resolveTossClientKey(),
 ): Promise<void> {
   if (!clientKey) {
     throw new TossSdkClientError(

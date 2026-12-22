@@ -49,6 +49,10 @@ async function mockTossSdk(
   mode: 'success' | 'user_cancel' | 'fail_redirect',
   capturedPayloads: unknown[] = [],
 ) {
+  await page.addInitScript(() => {
+    (window as unknown as { __WM_TOSS_CLIENT_KEY__?: string }).__WM_TOSS_CLIENT_KEY__ =
+      'test_ck_e2e_double';
+  });
   await page.exposeFunction('__recordTossRequest', (payload: unknown) => {
     capturedPayloads.push(payload);
   });
