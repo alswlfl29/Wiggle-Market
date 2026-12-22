@@ -383,6 +383,15 @@ onBeforeUnmount(() => {
   <div class="wm-explore-list" data-testid="trade-list-page">
     <header class="wm-explore-list__header">
       <h1 class="wm-explore-list__title">우리 동네 나눔·중고</h1>
+      <UiButton
+        variant="solid"
+        tone="brand"
+        size="small"
+        data-testid="trade-list-write-button"
+        @click="router.push('/trades/new')"
+      >
+        글쓰기
+      </UiButton>
     </header>
 
     <UiSearchField

@@ -116,3 +116,60 @@ export interface ConversationDetail {
   can_complete: boolean;
   reservation?: ConversationReservation | null;
 }
+
+export interface TradePostCreateRequest {
+  trade_type: TradeType;
+  title: string;
+  body: string;
+  category_id: ApiId;
+  region_id: ApiId;
+  price: number;
+  meeting_place: string | null;
+  image_ids: ApiId[];
+}
+
+export interface TradePostUpdateRequest {
+  trade_type?: TradeType;
+  title?: string;
+  body?: string;
+  category_id?: ApiId;
+  region_id?: ApiId;
+  price?: number;
+  meeting_place?: string | null;
+  image_ids?: ApiId[];
+}
+
+export interface TradeFormImageItem {
+  id: ApiId;
+  content_url: string;
+  mime_type: string;
+  byte_size: number;
+  file_name?: string;
+}
+
+export interface MyTradePostItem {
+  id: ApiId;
+  title: string;
+  trade_type: TradeType;
+  price: number;
+  status: TradeStatus;
+  region?: TradeRegion | string | null;
+  category_id: ApiId;
+  representative_image?: TradeFileSummary | null;
+  created_at: ApiTimestamp;
+  updated_at?: ApiTimestamp;
+  conversation_count?: number;
+  new_message_count?: number;
+}
+
+export type TradeFormFieldName =
+  | 'trade_type'
+  | 'title'
+  | 'category_id'
+  | 'price'
+  | 'body'
+  | 'region_id'
+  | 'meeting_place'
+  | 'image_ids';
+
+export type TradeFormFieldErrors = Partial<Record<TradeFormFieldName, string>>;
