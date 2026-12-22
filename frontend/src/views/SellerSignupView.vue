@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
+import logoSvg from '../assets/Logo.svg';
 import { UiButton, UiCheckbox, UiStateView, UiTextField } from '../components/ui';
 import { signupSeller } from '../features/auth/api/authApi';
 import RegionSearchSheet from '../features/auth/components/RegionSearchSheet.vue';
@@ -1024,7 +1025,9 @@ function handleGoFirstProductCreate() {
         </div>
 
         <div class="wm-seller-signup__complete-card">
-          <p class="wm-seller-signup__complete-brand">꼬물장터</p>
+          <div class="wm-seller-signup__complete-brand">
+            <img :src="logoSvg" alt="꼬물장터" class="wm-seller-signup__complete-brand-logo" />
+          </div>
           <p class="wm-seller-signup__complete-store" data-testid="seller-complete-display-name">
             {{ completedSeller.display_name }}
           </p>
@@ -1311,11 +1314,16 @@ function handleGoFirstProductCreate() {
 }
 
 .wm-seller-signup__complete-brand {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   margin: 0;
-  font-size: 1.75rem;
-  line-height: 1.25;
-  font-weight: 800;
-  color: #4a3321;
+}
+
+.wm-seller-signup__complete-brand-logo {
+  display: block;
+  height: 32px;
+  width: auto;
 }
 
 .wm-seller-signup__complete-store {

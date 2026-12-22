@@ -363,14 +363,12 @@ test.describe('ticketing private Q&A flow (390x844)', () => {
       });
     });
 
-    // 비회원 B01QG 확인: my-questions 미호출, 더미 행 없음, 로그인 유도
+    // 비회원 B01QG 확인: my-questions 미호출, 더미 행 없음, 로그인 버튼 미표시
     await page.goto('/ticketing/801?tab=qna');
     await expect(page.getByTestId('qna-guest-notice')).toBeVisible();
     await expect(page.getByTestId('qna-item')).toHaveCount(0);
+    await expect(page.getByTestId('qna-login-button')).toHaveCount(0);
     expect(myQuestionsRequested).toBe(false);
-
-    await page.getByTestId('qna-login-button').click();
-    await expect(page).toHaveURL('/login?redirect=%2Fticketing%2F801%3Ftab%3Dqna');
 
     // 타인 질문 ID 직접 접근 -> 404 차단
     await page.goto('/ticketing/801/questions/9999');

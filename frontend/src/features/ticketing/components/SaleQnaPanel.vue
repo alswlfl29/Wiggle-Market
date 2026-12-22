@@ -192,16 +192,6 @@ defineExpose({
       <p class="wm-qna-guest__desc">
         상품 문의는 비공개로 전달돼요. 작성자와 판매업체만 내용을 볼 수 있어요.
       </p>
-      <UiButton
-        variant="solid"
-        tone="brand"
-        size="large"
-        full-width
-        data-testid="qna-login-button"
-        @click="emit('require-login')"
-      >
-        로그인하고 문의하기
-      </UiButton>
     </section>
 
     <!-- 일반 회원 외 역할 제한 -->

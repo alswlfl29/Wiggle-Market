@@ -790,19 +790,27 @@ onBeforeUnmount(() => {
 
 .wm-sale-tabs {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--wm-space-2);
   padding-top: var(--wm-space-2);
 }
 
 .wm-sale-tabs__item {
-  min-height: var(--wm-touch-min);
-  padding: 0 var(--wm-space-4);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  height: 32px;
+  min-height: 32px;
+  padding: 0 var(--wm-space-3);
   border: 1px solid transparent;
   border-radius: var(--wm-radius-sm);
   background-color: var(--wm-color-soft);
   color: var(--wm-color-ink);
-  font-size: var(--wm-text-label-size);
+  font-size: var(--wm-text-caption-size);
+  line-height: var(--wm-text-caption-line);
   font-weight: 600;
+  white-space: nowrap;
   cursor: pointer;
   transition: background-color var(--wm-transition-fast);
 }

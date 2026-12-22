@@ -633,20 +633,23 @@ onBeforeUnmount(() => {
 
 .wm-explore-list__sort-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
   gap: var(--wm-space-2);
 }
 
 .wm-explore-list__sort-btn {
+  flex-shrink: 0;
   min-height: var(--wm-touch-min);
-  padding: 0 var(--wm-space-2);
+  padding: 0 var(--wm-space-3);
   border: 0;
   background: transparent;
   font-family: var(--wm-font-sans);
   font-size: var(--wm-text-caption-size);
   line-height: var(--wm-text-caption-line);
   font-weight: 500;
+  white-space: nowrap;
   color: var(--wm-color-muted);
   cursor: pointer;
   border-radius: var(--wm-radius-sm);
