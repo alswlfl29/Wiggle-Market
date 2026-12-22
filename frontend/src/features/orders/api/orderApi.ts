@@ -1,6 +1,7 @@
 import { http } from '../../../lib/http';
 import type { ApiResponse } from '../../../types/api';
 import type {
+  CreateOrderRequest,
   FetchMyOrdersParams,
   FetchMyOrdersResponse,
   FetchOrderDetailResponse,
@@ -9,6 +10,22 @@ import type {
   OrderResult,
   RecheckOrderResultResponse,
 } from '../types';
+
+// ORDER-01/02: 응답이 불명확하면 화면에서 기존 UUID 조회를 먼저 수행한다.
+export async function createOrder(payload: CreateOrderRequest): Promise<OrderResult> {
+  const response = await http.post<ApiResponse<OrderResult>>('/orders', payload, {
+    skipAuthHandler: true,
+  });
+  return response.data.data;
+}
+
+export async function fetchOrderByRequestId(requestId: string): Promise<OrderResult> {
+  const response = await http.get<ApiResponse<OrderResult>>(
+    `/orders/by-request/${encodeURIComponent(requestId)}`,
+    { skipAuthHandler: true },
+  );
+  return response.data.data;
+}
 
 export async function fetchMyOrders(
   params: FetchMyOrdersParams = {},

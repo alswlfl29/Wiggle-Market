@@ -121,6 +121,15 @@ export interface OrderResult {
   next_check_after_seconds: number | null;
 }
 
+export interface CreateOrderRequest {
+  client_request_id: string;
+  reservation_id: ApiId;
+  sale_id: ApiId;
+  quantity: number;
+  address: BuyerOrderAddress;
+  order_agreed: true;
+}
+
 export interface FetchMyOrdersParams {
   status?: OrderStatus;
   from?: string;
