@@ -178,6 +178,18 @@ export default createRouter({
       meta: { title: 'Q&A 관리', showBack: true, backTo: '/', showBottomNav: false },
     },
     {
+      path: '/seller/profile',
+      name: 'seller-profile',
+      component: () => import('../views/SellerProfileView.vue'),
+      meta: {
+        title: '업체 정보',
+        description: '판매업체 공개 스토어 정보와 비공개 판매자 정보를 조회·수정하는 영역입니다.',
+        showBack: true,
+        backTo: '/seller',
+        showBottomNav: false,
+      },
+    },
+    {
       path: '/seller/sales/:saleId/orders',
       name: 'seller-sale-orders',
       component: () => import('../views/SellerSaleEntryView.vue'),
