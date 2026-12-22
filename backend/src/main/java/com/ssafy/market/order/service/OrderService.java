@@ -441,11 +441,19 @@ public class OrderService {
             && !hasActiveApprove
             && nowUtc.isBefore(order.expiresAt());
 
+    boolean isNormalCancellable =
+        order.allocationState() == OrderAllocationState.SOLD && order.cancelOrigin() == null;
+    boolean isLateApprovalRetryCancellable =
+        order.paymentProvider() == PaymentProvider.TOSS_TEST
+            && (order.allocationState() == OrderAllocationState.HELD
+                || order.allocationState() == OrderAllocationState.RELEASED)
+            && "SYSTEM_LATE_APPROVAL".equals(order.cancelOrigin())
+            && order.paymentKey() != null
+            && !order.paymentKey().isBlank();
     boolean canCancel =
         order.status() == OrderStatus.PAID
             && order.paymentStatus() == PaymentStatus.SUCCEEDED
-            && order.allocationState() == OrderAllocationState.SOLD
-            && order.cancelOrigin() == null
+            && (isNormalCancellable || isLateApprovalRetryCancellable)
             && !hasActiveCancel;
 
     boolean requiresResultCheck =

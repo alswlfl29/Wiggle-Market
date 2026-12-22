@@ -745,13 +745,15 @@
   <update id="startOrderBuyerCancellation">
     UPDATE orders
     SET payment_status = 'CANCELLING',
-        cancel_origin = 'BUYER',
+        cancel_origin = COALESCE(cancel_origin, 'BUYER'),
         updated_at = #{updatedAt}
     WHERE id = #{orderId}
       AND status = 'PAID'
       AND payment_status = 'SUCCEEDED'
-      AND allocation_state = 'SOLD'
-      AND cancel_origin IS NULL
+      AND (
+        (allocation_state = 'SOLD' AND cancel_origin IS NULL)
+        OR (allocation_state IN ('HELD', 'RELEASED') AND cancel_origin = 'SYSTEM_LATE_APPROVAL')
+      )
       AND payment_key IS NOT NULL
   </update>
 

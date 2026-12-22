@@ -694,8 +694,8 @@ class OrderServiceTest {
     assertThat(activeCancelDetail.requiresResultCheck()).isTrue();
     assertThat(activeCancelDetail.nextAction()).isEqualTo("CHECK_RESULT");
 
-    // 5. PAID/SUCCEEDED with SYSTEM_LATE_APPROVAL -> can_cancel=false
-    OrderRecord lateApprovalOrder =
+    // 5. PAID/SUCCEEDED with SYSTEM_LATE_APPROVAL and null paymentKey -> can_cancel=false
+    OrderRecord lateApprovalWithoutKey =
         sampleOrderRecord(
             5004L,
             27_000L,
@@ -707,10 +707,53 @@ class OrderServiceTest {
             RSV_EXPIRES,
             RSV_CREATED,
             null);
-    when(orderMapper.findByIdAndBuyerId(5004L, 7L)).thenReturn(Optional.of(lateApprovalOrder));
+    when(orderMapper.findByIdAndBuyerId(5004L, 7L)).thenReturn(Optional.of(lateApprovalWithoutKey));
     when(orderMapper.findLatestPaymentOperation(5004L)).thenReturn(Optional.empty());
     when(orderMapper.findActivePaymentOperationKinds(5004L)).thenReturn(List.of());
     assertThat(orderService.getMyOrderDetail(7L, "5004").canCancel()).isFalse();
+
+    // 5b. PAID/SUCCEEDED/RELEASED or HELD with SYSTEM_LATE_APPROVAL and non-null paymentKey ->
+    // can_cancel=true when no active CANCEL operation exists; false when active CANCEL exists
+    OrderRecord lateApprovalReleasedWithKey =
+        sampleOrderRecord(
+            5006L,
+            27_000L,
+            OrderStatus.PAID,
+            PaymentProvider.TOSS_TEST,
+            PaymentStatus.SUCCEEDED,
+            OrderAllocationState.RELEASED,
+            "SYSTEM_LATE_APPROVAL",
+            "pk-late-5006",
+            RSV_EXPIRES,
+            RSV_CREATED,
+            null);
+    when(orderMapper.findByIdAndBuyerId(5006L, 7L))
+        .thenReturn(Optional.of(lateApprovalReleasedWithKey));
+    when(orderMapper.findLatestPaymentOperation(5006L)).thenReturn(Optional.empty());
+    when(orderMapper.findActivePaymentOperationKinds(5006L)).thenReturn(List.of());
+    assertThat(orderService.getMyOrderDetail(7L, "5006").canCancel()).isTrue();
+
+    when(orderMapper.findActivePaymentOperationKinds(5006L)).thenReturn(List.of("CANCEL"));
+    assertThat(orderService.getMyOrderDetail(7L, "5006").canCancel()).isFalse();
+
+    OrderRecord lateApprovalHeldWithKey =
+        sampleOrderRecord(
+            5007L,
+            27_000L,
+            OrderStatus.PAID,
+            PaymentProvider.TOSS_TEST,
+            PaymentStatus.SUCCEEDED,
+            OrderAllocationState.HELD,
+            "SYSTEM_LATE_APPROVAL",
+            "pk-late-5007",
+            RSV_EXPIRES,
+            RSV_CREATED,
+            null);
+    when(orderMapper.findByIdAndBuyerId(5007L, 7L))
+        .thenReturn(Optional.of(lateApprovalHeldWithKey));
+    when(orderMapper.findLatestPaymentOperation(5007L)).thenReturn(Optional.empty());
+    when(orderMapper.findActivePaymentOperationKinds(5007L)).thenReturn(List.of());
+    assertThat(orderService.getMyOrderDetail(7L, "5007").canCancel()).isTrue();
 
     // 6. CANCELLED -> can_pay=false, can_cancel=false, next_action=NONE
     OrderRecord cancelledOrder =
@@ -765,6 +808,32 @@ class OrderServiceTest {
       LocalDateTime expiresAt,
       LocalDateTime paidAt,
       LocalDateTime cancelledAt) {
+    return sampleOrderRecord(
+        id,
+        totalAmount,
+        status,
+        provider,
+        paymentStatus,
+        allocationState,
+        cancelOrigin,
+        null,
+        expiresAt,
+        paidAt,
+        cancelledAt);
+  }
+
+  private OrderRecord sampleOrderRecord(
+      long id,
+      long totalAmount,
+      OrderStatus status,
+      PaymentProvider provider,
+      PaymentStatus paymentStatus,
+      OrderAllocationState allocationState,
+      String cancelOrigin,
+      String paymentKey,
+      LocalDateTime expiresAt,
+      LocalDateTime paidAt,
+      LocalDateTime cancelledAt) {
     return new OrderRecord(
         id,
         901L,
@@ -784,7 +853,7 @@ class OrderServiceTest {
         paidAt,
         cancelledAt,
         provider,
-        null,
+        paymentKey,
         paymentStatus,
         cancelOrigin,
         piiCipher.encrypt("김예시"),
