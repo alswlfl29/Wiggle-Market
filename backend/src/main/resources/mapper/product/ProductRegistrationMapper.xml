@@ -124,4 +124,117 @@
     )
   </insert>
 
+  <resultMap id="ProductEditTargetResultMap" type="com.ssafy.market.product.domain.ProductEditTarget">
+    <constructor>
+      <arg column="id" javaType="_long" />
+      <arg column="seller_id" javaType="_long" />
+      <arg column="version" javaType="_int" />
+    </constructor>
+  </resultMap>
+
+  <select id="findProductForEdit" resultMap="ProductEditTargetResultMap">
+    SELECT
+      id,
+      seller_id,
+      version
+    FROM products
+    WHERE id = #{productId}
+    <if test="lock">FOR UPDATE</if>
+  </select>
+
+  <resultMap id="SaleEditTargetResultMap" type="com.ssafy.market.product.domain.SaleEditTarget">
+    <constructor>
+      <arg column="id" javaType="_long" />
+      <arg column="product_id" javaType="_long" />
+      <arg column="seller_id" javaType="_long" />
+      <arg column="version" javaType="_int" />
+      <arg column="starts_at" javaType="java.time.LocalDateTime" />
+      <arg column="created_at" javaType="java.time.LocalDateTime" />
+      <arg column="held_quantity" javaType="_int" />
+      <arg column="sold_quantity" javaType="_int" />
+    </constructor>
+  </resultMap>
+
+  <select id="findSaleForEdit" resultMap="SaleEditTargetResultMap">
+    SELECT
+      id,
+      product_id,
+      seller_id,
+      version,
+      starts_at,
+      created_at,
+      held_quantity,
+      sold_quantity
+    FROM sales
+    WHERE id = #{saleId}
+    <if test="lock">FOR UPDATE</if>
+  </select>
+
+  <select id="findOrderForEdit" resultType="java.lang.Long">
+    SELECT id
+    FROM orders
+    WHERE sale_id = #{saleId}
+    ORDER BY id
+    LIMIT 1
+    <if test="lock">FOR UPDATE</if>
+  </select>
+
+  <delete id="deleteProductImages">
+    DELETE FROM product_images
+    WHERE product_id = #{productId}
+  </delete>
+
+  <delete id="deleteProductDescriptionImages">
+    DELETE FROM product_description_images
+    WHERE product_id = #{productId}
+  </delete>
+
+  <delete id="deleteProductChecks">
+    DELETE FROM product_checks
+    WHERE product_id = #{productId}
+  </delete>
+
+  <update id="updateProduct">
+    UPDATE products
+    SET
+      category_id = #{product.categoryId},
+      name = #{product.name},
+      model_name = #{product.modelName},
+      derivative_model = #{product.derivativeModel},
+      seller_sku = #{product.sellerSku},
+      brand = #{product.brand},
+      manufacturer = #{product.manufacturer},
+      manufactured_on = #{product.manufacturedOn},
+      manufacture_date_precision = #{product.manufactureDatePrecision},
+      attribute_values = #{product.attributeValuesJson},
+      notice_values = #{product.noticeValuesJson},
+      quality_assurance = #{product.qualityAssurance},
+      description_doc = #{product.descriptionDocJson},
+      certification_type = #{product.certificationType},
+      certification_number = #{product.certificationNumber},
+      version = version + 1,
+      updated_at = #{now}
+    WHERE id = #{product.id}
+      AND seller_id = #{product.sellerId}
+      AND version = #{version}
+  </update>
+
+  <update id="updateSale">
+    UPDATE sales
+    SET
+      title = #{sale.title},
+      category_id = #{sale.categoryId},
+      unit_price = #{sale.unitPrice},
+      supply_quantity = #{sale.supplyQuantity},
+      per_member_limit = #{sale.perMemberLimit},
+      starts_at = #{sale.startsAt},
+      ends_at = #{sale.endsAt},
+      delivery_fee = #{sale.deliveryFee},
+      dispatch_notice = #{sale.dispatchNotice},
+      version = version + 1,
+      updated_at = #{now}
+    WHERE id = #{sale.id}
+      AND seller_id = #{sale.sellerId}
+      AND version = #{version}
+  </update>
 </mapper>

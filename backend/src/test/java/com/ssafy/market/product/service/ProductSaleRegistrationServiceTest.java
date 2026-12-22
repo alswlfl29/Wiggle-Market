@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -28,11 +29,14 @@ import com.ssafy.market.meta.domain.ValidatedCategoryPolicy;
 import com.ssafy.market.meta.service.CategoryPolicyService;
 import com.ssafy.market.meta.service.CategoryPolicyValidator;
 import com.ssafy.market.product.domain.ProductCheckInsertRow;
+import com.ssafy.market.product.domain.ProductEditTarget;
 import com.ssafy.market.product.domain.ProductImageInsertRow;
 import com.ssafy.market.product.domain.ProductInsertCommand;
+import com.ssafy.market.product.domain.SaleEditTarget;
 import com.ssafy.market.product.domain.SaleInsertCommand;
 import com.ssafy.market.product.dto.request.ProductRegistrationInput;
 import com.ssafy.market.product.dto.request.ProductSaleRegisterRequest;
+import com.ssafy.market.product.dto.request.ProductSaleReplaceRequest;
 import com.ssafy.market.product.dto.request.SaleRegistrationInput;
 import com.ssafy.market.product.dto.response.ProductCertificationCheckResponse;
 import com.ssafy.market.product.dto.response.ProductCheckAssessmentResponse;
@@ -53,7 +57,10 @@ import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
@@ -408,6 +415,322 @@ class ProductSaleRegistrationServiceTest {
         .satisfies(ex -> assertThat(((ApiException) ex).errorCode()).isEqualTo(expectedErrorCode));
   }
 
+  @Test
+  void replacesBothVersionsAndAllRelatedRowsAfterFreshCheckOutsideTransaction() {
+    editableTargets();
+    when(productCheckService.assessValidated(any(), any(), any(), any(), any(), any(), any()))
+        .thenAnswer(inv -> {
+          assertThat(transactionManager.beginCount).isZero();
+          assertThat(inv.<String>getArgument(2)).isEqualTo(validRequest().product().name());
+          return passingAssessment();
+        });
+    SellerSaleRegistrationResponse response = service.replace(SELLER_ID, "801", replacement());
+    assertThat(response.id()).isEqualTo("801");
+    assertThat(response.productId()).isEqualTo("601");
+    assertThat(response.productVersion()).isEqualTo(4);
+    assertThat(response.saleVersion()).isEqualTo(6);
+    assertThat(response.createdAt()).isEqualTo("2026-12-21T00:00:00.000000Z");
+    assertThat(response.updatedAt()).isEqualTo("2026-12-22T01:00:00.000000Z");
+    assertThat(response.canEdit()).isTrue();
+    assertThat(response.displayStatus()).isEqualTo("SCHEDULED");
+    ArgumentCaptor<ProductInsertCommand> product =
+        ArgumentCaptor.forClass(ProductInsertCommand.class);
+    ArgumentCaptor<SaleInsertCommand> sale = ArgumentCaptor.forClass(SaleInsertCommand.class);
+    InOrder ordered = inOrder(productRegistrationMapper);
+    ordered.verify(productRegistrationMapper).findProductForEdit(601L, true);
+    ordered.verify(productRegistrationMapper).findSaleForEdit(801L, true);
+    ordered.verify(productRegistrationMapper).findOrderForEdit(801L, true);
+    ordered.verify(productRegistrationMapper).updateProduct(product.capture(), eq(3), any());
+    ordered.verify(productRegistrationMapper).updateSale(sale.capture(), eq(5), any());
+    assertThat(product.getValue().getId()).isEqualTo(601L);
+    assertThat(sale.getValue().getId()).isEqualTo(801L);
+    assertThat(sale.getValue().getTitle()).isEqualTo(product.getValue().getName());
+    assertThat(sale.getValue().getCategoryId()).isEqualTo(product.getValue().getCategoryId());
+    verify(productRegistrationMapper).deleteProductImages(601L);
+    verify(productRegistrationMapper).deleteProductDescriptionImages(601L);
+    verify(productRegistrationMapper).deleteProductChecks(601L);
+    ArgumentCaptor<List<ProductCheckInsertRow>> checks = ArgumentCaptor.forClass(List.class);
+    verify(productRegistrationMapper).insertProductChecks(checks.capture());
+    assertThat(checks.getValue())
+        .hasSize(2)
+        .allSatisfy(row -> assertThat(row.productId()).isEqualTo(601L));
+    assertThat(transactionManager.commitCount).isEqualTo(1);
+    verify(productRegistrationMapper, never()).insertProduct(any());
+    verify(productRegistrationMapper, never()).insertSale(any());
+  }
+
+  @ParameterizedTest
+  @CsvSource({"2,5", "3,4", "2,4"})
+  void refusesEitherStaleVersionBeforeExternalCheck(int productVersion, int saleVersion) {
+    editableTargets();
+    ProductSaleReplaceRequest input =
+        new ProductSaleReplaceRequest(
+            validRequest().product(), validRequest().sale(), productVersion, saleVersion);
+    assertReplaceError(input, CommonErrorCode.VERSION_CONFLICT);
+    verify(productCheckService, never())
+        .assessValidated(any(), any(), any(), any(), any(), any(), any());
+    assertNoReplacementWrites();
+  }
+
+  @ParameterizedTest
+  @CsvSource({"4,5", "3,6", "4,6"})
+  void refusesOtherTabCommitDuringInspection(int productVersion, int saleVersion) {
+    editableTargets();
+    when(productRegistrationMapper.findProductForEdit(601L, true))
+        .thenReturn(Optional.of(new ProductEditTarget(601L, SELLER_ID, productVersion)));
+    when(productRegistrationMapper.findSaleForEdit(801L, true))
+        .thenReturn(Optional.of(editableSale(saleVersion, 0, 0)));
+    assertReplaceError(replacement(), CommonErrorCode.VERSION_CONFLICT);
+    assertNoReplacementWrites();
+    assertThat(transactionManager.rollbackCount).isEqualTo(1);
+  }
+
+  @Test
+  void refusesExistingStartedSaleEvenWhenSubmittedStartIsInFuture() {
+    editableTargets();
+    SaleEditTarget started =
+        new SaleEditTarget(
+            801,
+            601,
+            SELLER_ID,
+            5,
+            LocalDateTime.of(2026, 12, 22, 1, 0),
+            LocalDateTime.of(2026, 12, 21, 0, 0),
+            0,
+            0);
+    when(productRegistrationMapper.findSaleForEdit(801L, false)).thenReturn(Optional.of(started));
+    assertReplaceError(replacement(), ProductErrorCode.SALE_NOT_EDITABLE);
+    verify(productCheckService, never())
+        .assessValidated(any(), any(), any(), any(), any(), any(), any());
+    assertNoReplacementWrites();
+  }
+
+  @Test
+  void refusesExistingStartElapsedDuringInspectionEvenIfNewStartIsLater() {
+    editableTargets();
+    when(productCheckService.assessValidated(any(), any(), any(), any(), any(), any(), any()))
+        .thenAnswer(inv -> {
+          currentInstant.set(Instant.parse("2026-12-22T01:30:00Z"));
+          return passingAssessment();
+        });
+    assertReplaceError(replacement(), ProductErrorCode.SALE_NOT_EDITABLE);
+    assertNoReplacementWrites();
+    assertThat(transactionManager.rollbackCount).isEqualTo(1);
+  }
+
+  @Test
+  void rechecksExistingStartAfterWaitingForSaleLock() {
+    editableTargets();
+    when(productRegistrationMapper.findSaleForEdit(801L, true))
+        .thenAnswer(inv -> {
+          currentInstant.set(Instant.parse("2026-12-22T01:30:00Z"));
+          return Optional.of(editableSale(5, 0, 0));
+        });
+    assertReplaceError(replacement(), ProductErrorCode.SALE_NOT_EDITABLE);
+    assertNoReplacementWrites();
+  }
+
+  @Test
+  void refusesNewStartElapsedDuringInspectionWhileOldStartIsStillFuture() {
+    editableTargets();
+    ProductSaleReplaceRequest request =
+        new ProductSaleReplaceRequest(
+            validRequest().product(),
+            new SaleRegistrationInput(
+                24000L, 30, 2, "2026-12-22T01:10:00Z", "2026-12-22T09:00:00Z", 3000L, "출고 안내"),
+            3,
+            5);
+    when(productCheckService.assessValidated(any(), any(), any(), any(), any(), any(), any()))
+        .thenAnswer(inv -> {
+          currentInstant.set(Instant.parse("2026-12-22T01:10:00Z"));
+          return passingAssessment();
+        });
+    assertReplaceError(request, CommonErrorCode.INVALID_INPUT);
+    assertNoReplacementWrites();
+  }
+
+  @Test
+  void refusesOrderCreatedDuringInspectionUsingCurrentLockingRead() {
+    editableTargets();
+    when(productRegistrationMapper.findOrderForEdit(801L, true)).thenReturn(Optional.of(901L));
+    assertReplaceError(replacement(), ProductErrorCode.SALE_NOT_EDITABLE);
+    assertNoReplacementWrites();
+  }
+
+  @Test
+  void refusesEvenCancelledOrExpiredExistingOrderRegardlessOfAggregates() {
+    editableTargets();
+    when(productRegistrationMapper.findOrderForEdit(801L, false)).thenReturn(Optional.of(901L));
+    assertReplaceError(replacement(), ProductErrorCode.SALE_NOT_EDITABLE);
+    verify(productCheckService, never())
+        .assessValidated(any(), any(), any(), any(), any(), any(), any());
+    assertNoReplacementWrites();
+  }
+
+  @ParameterizedTest
+  @CsvSource({"1,0", "0,1"})
+  void refusesAllocatedInventory(int held, int sold) {
+    editableTargets();
+    when(productRegistrationMapper.findSaleForEdit(801L, true))
+        .thenReturn(Optional.of(editableSale(5, held, sold)));
+    assertReplaceError(replacement(), ProductErrorCode.SALE_NOT_EDITABLE);
+    assertNoReplacementWrites();
+  }
+
+  @Test
+  void refusesNonOwnerWithoutExternalCallsOrWrites() {
+    editableTargets();
+    assertThatThrownBy(() -> service.replace(99L, "801", replacement()))
+        .isInstanceOfSatisfying(
+            ApiException.class,
+            ex -> assertThat(ex.errorCode()).isEqualTo(CommonErrorCode.RESOURCE_NOT_FOUND));
+    verify(productCheckService, never())
+        .assessValidated(any(), any(), any(), any(), any(), any(), any());
+    assertNoReplacementWrites();
+  }
+
+  @Test
+  void refusesMissingSaleAndInvalidPath() {
+    assertThatThrownBy(() -> service.replace(SELLER_ID, "801", replacement()))
+        .isInstanceOfSatisfying(
+            ApiException.class,
+            ex -> assertThat(ex.errorCode()).isEqualTo(CommonErrorCode.RESOURCE_NOT_FOUND));
+    assertThatThrownBy(() -> service.replace(SELLER_ID, "0", replacement()))
+        .isInstanceOfSatisfying(
+            ApiException.class,
+            ex -> assertThat(ex.errorCode()).isEqualTo(CommonErrorCode.INVALID_INPUT));
+    assertNoReplacementWrites();
+  }
+
+  @Test
+  void requiresFullInputAndBothPositiveVersions() {
+    for (ProductSaleReplaceRequest request :
+        List.of(
+            new ProductSaleReplaceRequest(null, validRequest().sale(), 3, 5),
+            new ProductSaleReplaceRequest(validRequest().product(), null, 3, 5),
+            new ProductSaleReplaceRequest(validRequest().product(), validRequest().sale(), null, 5),
+            new ProductSaleReplaceRequest(validRequest().product(), validRequest().sale(), 3, null),
+            new ProductSaleReplaceRequest(validRequest().product(), validRequest().sale(), 0, 5),
+            new ProductSaleReplaceRequest(
+                validRequest().product(), validRequest().sale(), 3, -1))) {
+      assertReplaceError(request, CommonErrorCode.INVALID_INPUT);
+    }
+    assertReplaceError(null, CommonErrorCode.INVALID_INPUT);
+    assertNoReplacementWrites();
+  }
+
+  @Test
+  void refusesCategoryPolicyChangedDuringInspection() {
+    editableTargets();
+    ValidatedCategoryPolicy original = toyPolicy();
+    ValidatedCategoryPolicy changed =
+        new ValidatedCategoryPolicy(
+            original.category(),
+            original.productFields(),
+            original.noticeGroupCode(),
+            original.noticeFields(),
+            original.certificationTypes(),
+            false,
+            List.of("changed"));
+    when(categoryPolicyService.loadValidatedPolicy(CATEGORY_ID)).thenReturn(original, changed);
+    assertReplaceError(replacement(), CommonErrorCode.VERSION_CONFLICT);
+    assertNoReplacementWrites();
+  }
+
+  @Test
+  void rechecksFilesAfterExternalInspection() {
+    editableTargets();
+    when(fileMapper.findByIds(anyList()))
+        .thenReturn(
+            List.of(
+                fileRecord(501L, SELLER_ID, "PRODUCT_GALLERY"),
+                fileRecord(502L, SELLER_ID, "PRODUCT_GALLERY"),
+                fileRecord(511L, SELLER_ID, "PRODUCT_BODY")),
+            List.of());
+    assertReplaceError(replacement(), CommonErrorCode.FILE_ACCESS_DENIED);
+    assertNoReplacementWrites();
+  }
+
+  @Test
+  void refusesFreshFailedCheckInsteadOfTrustingPreviouslyPassedChecks() {
+    editableTargets();
+    ProductCheckAssessmentResponse passed = passingAssessment();
+    when(productCheckService.assessValidated(any(), any(), any(), any(), any(), any(), any()))
+        .thenReturn(
+            new ProductCheckAssessmentResponse(
+                passed.inputs(), passed.checks(), false, List.of("RECALL_FOUND"), List.of()));
+    assertReplaceError(replacement(), ProductErrorCode.PRODUCT_CHECK_REJECTED);
+    assertNoReplacementWrites();
+    assertThat(transactionManager.beginCount).isZero();
+  }
+
+  @Test
+  void rollsBackWhenSaleVersionConditionalUpdateFailsAfterProductUpdate() {
+    editableTargets();
+    when(productRegistrationMapper.updateSale(any(), eq(5), any())).thenReturn(0);
+    assertReplaceError(replacement(), CommonErrorCode.VERSION_CONFLICT);
+    assertThat(transactionManager.rollbackCount).isEqualTo(1);
+    assertThat(transactionManager.commitCount).isZero();
+    verify(productRegistrationMapper, never()).deleteProductImages(601L);
+  }
+
+  @Test
+  void rollsBackAllChangesWhenRelatedImageInsertFails() {
+    editableTargets();
+    doThrow(new DataIntegrityViolationException("simulated failure"))
+        .when(productRegistrationMapper)
+        .insertProductImages(anyList());
+    assertThatThrownBy(() -> service.replace(SELLER_ID, "801", replacement()))
+        .isInstanceOf(DataIntegrityViolationException.class);
+    assertThat(transactionManager.rollbackCount).isEqualTo(1);
+    assertThat(transactionManager.commitCount).isZero();
+  }
+
+  private void editableTargets() {
+    when(productRegistrationMapper.findSaleForEdit(801L, false))
+        .thenReturn(Optional.of(editableSale(5, 0, 0)));
+    when(productRegistrationMapper.findSaleForEdit(801L, true))
+        .thenReturn(Optional.of(editableSale(5, 0, 0)));
+    when(productRegistrationMapper.findProductForEdit(601L, false))
+        .thenReturn(Optional.of(new ProductEditTarget(601, SELLER_ID, 3)));
+    when(productRegistrationMapper.findProductForEdit(601L, true))
+        .thenReturn(Optional.of(new ProductEditTarget(601, SELLER_ID, 3)));
+    when(productRegistrationMapper.updateProduct(any(), eq(3), any())).thenReturn(1);
+    when(productRegistrationMapper.updateSale(any(), eq(5), any())).thenReturn(1);
+  }
+
+  private SaleEditTarget editableSale(int version, int held, int sold) {
+    return new SaleEditTarget(
+        801,
+        601,
+        SELLER_ID,
+        version,
+        LocalDateTime.of(2026, 12, 22, 1, 30),
+        LocalDateTime.of(2026, 12, 21, 0, 0),
+        held,
+        sold);
+  }
+
+  private ProductSaleReplaceRequest replacement() {
+    return new ProductSaleReplaceRequest(validRequest().product(), validRequest().sale(), 3, 5);
+  }
+
+  private void assertReplaceError(
+      ProductSaleReplaceRequest request, com.ssafy.market.common.error.ErrorCode expected) {
+    assertThatThrownBy(() -> service.replace(SELLER_ID, "801", request))
+        .isInstanceOfSatisfying(
+            ApiException.class, ex -> assertThat(ex.errorCode()).isEqualTo(expected));
+  }
+
+  private void assertNoReplacementWrites() {
+    verify(productRegistrationMapper, never())
+        .updateProduct(any(), org.mockito.ArgumentMatchers.anyInt(), any());
+    verify(productRegistrationMapper, never())
+        .updateSale(any(), org.mockito.ArgumentMatchers.anyInt(), any());
+    verify(productRegistrationMapper, never()).deleteProductImages(601L);
+    verify(productRegistrationMapper, never()).deleteProductChecks(601L);
+  }
+
   private ProductSaleRegisterRequest validRequest() {
     return new ProductSaleRegisterRequest(
         validProductInput(List.of("501", "502")), validSaleInput());
@@ -597,11 +920,13 @@ class ProductSaleRegistrationServiceTest {
   }
 
   private static final class RecordingTransactionManager implements PlatformTransactionManager {
+    int beginCount = 0;
     int commitCount = 0;
     int rollbackCount = 0;
 
     @Override
     public TransactionStatus getTransaction(TransactionDefinition definition) {
+      beginCount++;
       return new SimpleTransactionStatus();
     }
 

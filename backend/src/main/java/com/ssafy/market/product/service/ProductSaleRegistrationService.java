@@ -21,12 +21,15 @@ import com.ssafy.market.meta.error.MetaErrorCode;
 import com.ssafy.market.meta.service.CategoryPolicyService;
 import com.ssafy.market.meta.service.CategoryPolicyValidator;
 import com.ssafy.market.product.domain.ProductCheckInsertRow;
+import com.ssafy.market.product.domain.ProductEditTarget;
 import com.ssafy.market.product.domain.ProductImageInsertRow;
 import com.ssafy.market.product.domain.ProductInsertCommand;
+import com.ssafy.market.product.domain.SaleEditTarget;
 import com.ssafy.market.product.domain.SaleInsertCommand;
 import com.ssafy.market.product.domain.ValidatedTiptapDescription;
 import com.ssafy.market.product.dto.request.ProductRegistrationInput;
 import com.ssafy.market.product.dto.request.ProductSaleRegisterRequest;
+import com.ssafy.market.product.dto.request.ProductSaleReplaceRequest;
 import com.ssafy.market.product.dto.request.SaleRegistrationInput;
 import com.ssafy.market.product.dto.response.ProductCertificationCheckResponse;
 import com.ssafy.market.product.dto.response.ProductCheckAssessmentResponse;
@@ -165,6 +168,141 @@ public class ProductSaleRegistrationService {
             assessment));
   }
 
+  /** PRODUCT-05: inspect outside locks, then products → sales → orders and atomic replacement. */
+  public SellerSaleRegistrationResponse replace(
+      long sellerId, String rawSaleId, ProductSaleReplaceRequest request) {
+    long saleId = parsePositiveId(rawSaleId, "sale_id");
+    if (request == null
+        || request.product() == null
+        || request.sale() == null
+        || request.productVersion() == null
+        || request.productVersion() <= 0
+        || request.saleVersion() == null
+        || request.saleVersion() <= 0) {
+      throw new ApiException(CommonErrorCode.INVALID_INPUT, "상품·판매 전체 입력과 양쪽 version이 필요합니다.");
+    }
+    SaleEditTarget initialSale =
+        productRegistrationMapper
+            .findSaleForEdit(saleId, false)
+            .orElseThrow(() -> new ApiException(CommonErrorCode.RESOURCE_NOT_FOUND));
+    ProductEditTarget initialProduct =
+        productRegistrationMapper
+            .findProductForEdit(initialSale.productId(), false)
+            .orElseThrow(() -> new ApiException(CommonErrorCode.RESOURCE_NOT_FOUND));
+    assertEditable(sellerId, initialProduct, initialSale, request, false);
+
+    long categoryId = parsePositiveId(request.product().categoryId(), "product.category_id");
+    ValidatedCategoryPolicy policy = categoryPolicyService.loadValidatedPolicy(categoryId);
+    categoryPolicyValidator.assertRegistrationReady(policy);
+    ValidatedProductInput product = validateProduct(request.product(), policy);
+    ValidatedTiptapDescription description =
+        tiptapDescriptionValidator.validate(request.product().descriptionDoc());
+    ValidatedSaleInput sale = validateSale(request.sale(), nowUtc());
+    SellerProfileRecord seller = loadSellerProfile(sellerId);
+    verifyAndOrderFiles(sellerId, product.galleryImageIds(), description.distinctImageFileIds());
+    // Never trust a previously saved/client-provided assessment: always check the submitted input.
+    ProductCheckAssessmentResponse assessment =
+        productCheckService.assessValidated(
+            policy,
+            product.certPolicy(),
+            product.name(),
+            product.modelName(),
+            product.derivativeModel(),
+            product.manufacturer(),
+            product.certificationNumber());
+    if (!assessment.registrationAllowed()) {
+      throwForFailedCheck(assessment);
+    }
+    return transactionOperations.execute(status -> {
+      ProductEditTarget lockedProduct =
+          productRegistrationMapper
+              .findProductForEdit(initialProduct.id(), true)
+              .orElseThrow(() -> new ApiException(CommonErrorCode.RESOURCE_NOT_FOUND));
+      SaleEditTarget lockedSale =
+          productRegistrationMapper
+              .findSaleForEdit(saleId, true)
+              .orElseThrow(() -> new ApiException(CommonErrorCode.RESOURCE_NOT_FOUND));
+      assertEditable(sellerId, lockedProduct, lockedSale, request, true);
+      // Revalidate the input basis after the external call and after waiting for both locks.
+      ValidatedCategoryPolicy currentPolicy = categoryPolicyService.loadValidatedPolicy(categoryId);
+      if (!policy.equals(currentPolicy)) {
+        throw new ApiException(
+            CommonErrorCode.VERSION_CONFLICT, "품목 정책이 변경되었습니다. 최신 정책으로 다시 검사해 주세요.");
+      }
+      validateProduct(request.product(), currentPolicy);
+      List<StoredFileRecord> gallery =
+          verifyAndOrderFiles(
+              sellerId, product.galleryImageIds(), description.distinctImageFileIds());
+      LocalDateTime now = nowUtc();
+      // Recheck time immediately before writing, including the EXISTING start, not only the new
+      // one.
+      if (!lockedSale.startsAt().isAfter(now)) {
+        throw new ApiException(ProductErrorCode.SALE_NOT_EDITABLE);
+      }
+      validateSale(request.sale(), now);
+      ProductInsertCommand productCommand = productCommand(sellerId, product, description);
+      productCommand.setId(lockedProduct.id());
+      SaleInsertCommand saleCommand = saleCommand(sellerId, lockedProduct.id(), product, sale);
+      saleCommand.setId(saleId);
+      if (productRegistrationMapper.updateProduct(productCommand, request.productVersion(), now)
+              != 1
+          || productRegistrationMapper.updateSale(saleCommand, request.saleVersion(), now) != 1) {
+        throw new ApiException(CommonErrorCode.VERSION_CONFLICT);
+      }
+      productRegistrationMapper.deleteProductImages(lockedProduct.id());
+      List<ProductImageInsertRow> images = new ArrayList<>();
+      for (int i = 0; i < product.galleryImageIds().size(); i++) {
+        images.add(
+            new ProductImageInsertRow(lockedProduct.id(), product.galleryImageIds().get(i), i));
+      }
+      productRegistrationMapper.insertProductImages(images);
+      productRegistrationMapper.deleteProductDescriptionImages(lockedProduct.id());
+      if (!description.distinctImageFileIds().isEmpty()) {
+        productRegistrationMapper.insertProductDescriptionImages(
+            lockedProduct.id(), description.distinctImageFileIds());
+      }
+      productRegistrationMapper.deleteProductChecks(lockedProduct.id());
+      List<ProductCheckInsertRow> checks = buildProductCheckRows(lockedProduct.id(), assessment);
+      if (!checks.isEmpty()) {
+        productRegistrationMapper.insertProductChecks(checks);
+      }
+      return buildResponse(
+          saleId,
+          lockedProduct.id(),
+          seller,
+          product,
+          description,
+          sale,
+          gallery,
+          now.toInstant(ZoneOffset.UTC),
+          lockedSale.createdAt().toInstant(ZoneOffset.UTC),
+          lockedProduct.version() + 1,
+          lockedSale.version() + 1);
+    });
+  }
+
+  private void assertEditable(
+      long sellerId,
+      ProductEditTarget product,
+      SaleEditTarget sale,
+      ProductSaleReplaceRequest request,
+      boolean lock) {
+    if (sale.sellerId() != sellerId
+        || product.sellerId() != sellerId
+        || sale.productId() != product.id()) {
+      throw new ApiException(CommonErrorCode.RESOURCE_NOT_FOUND);
+    }
+    if (!sale.startsAt().isAfter(nowUtc())
+        || sale.heldQuantity() != 0
+        || sale.soldQuantity() != 0
+        || productRegistrationMapper.findOrderForEdit(sale.id(), lock).isPresent()) {
+      throw new ApiException(ProductErrorCode.SALE_NOT_EDITABLE);
+    }
+    if (product.version() != request.productVersion() || sale.version() != request.saleVersion()) {
+      throw new ApiException(CommonErrorCode.VERSION_CONFLICT);
+    }
+  }
+
   private SellerSaleRegistrationResponse persistAtomically(
       long sellerId,
       SellerProfileRecord sellerProfile,
@@ -190,29 +328,7 @@ public class ProductSaleRegistrationService {
         verifyAndOrderFiles(
             sellerId, product.galleryImageIds(), description.distinctImageFileIds());
 
-    String attributeValuesJson = serializeJson(product.attributeValues());
-    String noticeValuesJson = serializeJson(product.noticeValues());
-
-    ProductInsertCommand productCommand =
-        new ProductInsertCommand(
-            sellerId,
-            product.categoryId(),
-            product.name(),
-            product.modelName(),
-            product.derivativeModel(),
-            product.sellerSku(),
-            product.brand(),
-            product.manufacturer(),
-            product.manufacturedOn(),
-            product.manufactureDatePrecision() == null
-                ? null
-                : product.manufactureDatePrecision().name(),
-            attributeValuesJson,
-            noticeValuesJson,
-            product.qualityAssurance(),
-            description.serializedJson(),
-            product.certificationType().name(),
-            product.certificationNumber());
+    ProductInsertCommand productCommand = productCommand(sellerId, product, description);
 
     productRegistrationMapper.insertProduct(productCommand);
     Long productId = productCommand.getId();
@@ -234,19 +350,8 @@ public class ProductSaleRegistrationService {
     List<ProductCheckInsertRow> checkRows = buildProductCheckRows(productId, assessment);
     productRegistrationMapper.insertProductChecks(checkRows);
 
-    SaleInsertCommand saleCommand =
-        new SaleInsertCommand(
-            sellerId,
-            productId,
-            product.name(),
-            product.categoryId(),
-            sale.unitPrice(),
-            sale.supplyQuantity(),
-            sale.perMemberLimit(),
-            sale.startsAt(),
-            sale.endsAt(),
-            sale.deliveryFee(),
-            sale.dispatchNotice());
+    SaleInsertCommand saleCommand = saleCommand(sellerId, productId, product, sale);
+
     productRegistrationMapper.insertSale(saleCommand);
     Long saleId = saleCommand.getId();
     if (saleId == null) {
@@ -261,7 +366,49 @@ public class ProductSaleRegistrationService {
         description,
         sale,
         orderedGalleryFiles,
-        nowInstant);
+        nowInstant,
+        nowInstant,
+        1,
+        1);
+  }
+
+  private ProductInsertCommand productCommand(
+      long sellerId, ValidatedProductInput product, ValidatedTiptapDescription description) {
+    return new ProductInsertCommand(
+        sellerId,
+        product.categoryId(),
+        product.name(),
+        product.modelName(),
+        product.derivativeModel(),
+        product.sellerSku(),
+        product.brand(),
+        product.manufacturer(),
+        product.manufacturedOn(),
+        product.manufactureDatePrecision() == null
+            ? null
+            : product.manufactureDatePrecision().name(),
+        serializeJson(product.attributeValues()),
+        serializeJson(product.noticeValues()),
+        product.qualityAssurance(),
+        description.serializedJson(),
+        product.certificationType().name(),
+        product.certificationNumber());
+  }
+
+  private SaleInsertCommand saleCommand(
+      long sellerId, long productId, ValidatedProductInput product, ValidatedSaleInput sale) {
+    return new SaleInsertCommand(
+        sellerId,
+        productId,
+        product.name(),
+        product.categoryId(),
+        sale.unitPrice(),
+        sale.supplyQuantity(),
+        sale.perMemberLimit(),
+        sale.startsAt(),
+        sale.endsAt(),
+        sale.deliveryFee(),
+        sale.dispatchNotice());
   }
 
   private SellerSaleRegistrationResponse buildResponse(
@@ -272,7 +419,10 @@ public class ProductSaleRegistrationService {
       ValidatedTiptapDescription description,
       ValidatedSaleInput sale,
       List<StoredFileRecord> orderedGalleryFiles,
-      Instant persistedAt) {
+      Instant persistedAt,
+      Instant createdAt,
+      int productVersion,
+      int saleVersion) {
     List<SaleFileImageResponse> gallery =
         orderedGalleryFiles.stream().map(this::toSaleFileImageResponse).toList();
     List<String> galleryImageIds = gallery.stream().map(SaleFileImageResponse::id).toList();
@@ -330,13 +480,13 @@ public class ProductSaleRegistrationService {
         sale.perMemberLimit(),
         sale.dispatchNotice(),
         viewer,
-        1,
-        1,
+        productVersion,
+        saleVersion,
         sale.supplyQuantity(),
         0,
         0,
         true,
-        timestamp,
+        ServerTime.format(createdAt),
         timestamp);
   }
 
