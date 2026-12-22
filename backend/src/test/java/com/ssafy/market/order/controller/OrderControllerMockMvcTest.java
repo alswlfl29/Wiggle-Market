@@ -825,6 +825,141 @@ class OrderControllerMockMvcTest {
         .andExpect(jsonPath("$.error.code").value("RESOURCE_NOT_FOUND"));
   }
 
+  @Test
+  void cancelsOrderWithCancelledPendingAndErrorResponses() throws Exception {
+    String token = jwtService.issue(7L);
+    String csrf = csrfService.issue(token);
+    when(memberRoleMapper.findCurrentRole(7L)).thenReturn(Optional.of("MEMBER"));
+
+    OrderDetailResponse cancelledDetail =
+        sampleOrderDetail(
+            "CANCELLED",
+            "TOSS_TEST",
+            "CANCELLED",
+            "RELEASED",
+            false,
+            false,
+            false,
+            "VIEW_ORDER",
+            null);
+    OrderResultResponse cancelledResponse =
+        new OrderResultResponse(cancelledDetail, "CANCELLED", null);
+
+    OrderDetailResponse pendingDetail =
+        sampleOrderDetail(
+            "PAID",
+            "TOSS_TEST",
+            "CANCEL_UNKNOWN",
+            "SOLD",
+            false,
+            false,
+            true,
+            "CHECK_PAYMENT_RESULT",
+            null);
+    OrderResultResponse pendingResponse =
+        new OrderResultResponse(pendingDetail, "CHECK_REQUIRED", 5);
+
+    when(orderPaymentService.cancelOrder(7L, "901"))
+        .thenReturn(new OrderPaymentResult(cancelledResponse, false))
+        .thenReturn(new OrderPaymentResult(pendingResponse, true));
+
+    // 200 OK (CANCELLED)
+    mockMvc
+        .perform(
+            post("/api/v1/orders/901/cancellation")
+                .cookie(new Cookie("wm_auth", token), new Cookie("wm_csrf", csrf))
+                .header("Origin", ORIGIN)
+                .header("X-CSRF-Token", csrf)
+                .accept(MediaType.APPLICATION_JSON))
+        .andExpect(status().isOk())
+        .andExpect(header().string("Cache-Control", "no-store"))
+        .andExpect(jsonPath("$.data.order.status").value("CANCELLED"))
+        .andExpect(jsonPath("$.data.order.payment_status").value("CANCELLED"))
+        .andExpect(jsonPath("$.data.order.allocation_state").value("RELEASED"))
+        .andExpect(jsonPath("$.data.result").value("CANCELLED"))
+        .andExpect(jsonPath("$.data.next_check_after_seconds").doesNotExist());
+
+    // 202 Accepted (CHECK_REQUIRED + next_check_after_seconds=5)
+    mockMvc
+        .perform(
+            post("/api/v1/orders/901/cancellation")
+                .cookie(new Cookie("wm_auth", token), new Cookie("wm_csrf", csrf))
+                .header("Origin", ORIGIN)
+                .header("X-CSRF-Token", csrf)
+                .accept(MediaType.APPLICATION_JSON))
+        .andExpect(status().isAccepted())
+        .andExpect(header().string("Cache-Control", "no-store"))
+        .andExpect(jsonPath("$.data.order.payment_status").value("CANCEL_UNKNOWN"))
+        .andExpect(jsonPath("$.data.result").value("CHECK_REQUIRED"))
+        .andExpect(jsonPath("$.data.next_check_after_seconds").value(5));
+
+    // Not cancellable -> 409 ORDER_NOT_CANCELLABLE
+    when(orderPaymentService.cancelOrder(7L, "902"))
+        .thenThrow(new ApiException(OrderErrorCode.ORDER_NOT_CANCELLABLE));
+    mockMvc
+        .perform(
+            post("/api/v1/orders/902/cancellation")
+                .cookie(new Cookie("wm_auth", token), new Cookie("wm_csrf", csrf))
+                .header("Origin", ORIGIN)
+                .header("X-CSRF-Token", csrf)
+                .accept(MediaType.APPLICATION_JSON))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.error.code").value("ORDER_NOT_CANCELLABLE"));
+
+    // Other member or missing -> 404 RESOURCE_NOT_FOUND
+    when(orderPaymentService.cancelOrder(7L, "999"))
+        .thenThrow(new ApiException(CommonErrorCode.RESOURCE_NOT_FOUND));
+    mockMvc
+        .perform(
+            post("/api/v1/orders/999/cancellation")
+                .cookie(new Cookie("wm_auth", token), new Cookie("wm_csrf", csrf))
+                .header("Origin", ORIGIN)
+                .header("X-CSRF-Token", csrf)
+                .accept(MediaType.APPLICATION_JSON))
+        .andExpect(status().isNotFound())
+        .andExpect(jsonPath("$.error.code").value("RESOURCE_NOT_FOUND"));
+
+    // Invalid order_id -> 400 INVALID_INPUT
+    when(orderPaymentService.cancelOrder(7L, "abc"))
+        .thenThrow(
+            new ApiException(
+                CommonErrorCode.INVALID_INPUT,
+                CommonErrorCode.INVALID_INPUT.defaultMessage(),
+                List.of(
+                    new com.ssafy.market.common.error.FieldErrorItem(
+                        "order_id", "INVALID_FORMAT", "양의 정수 식별자를 입력해 주세요."))));
+    mockMvc
+        .perform(
+            post("/api/v1/orders/abc/cancellation")
+                .cookie(new Cookie("wm_auth", token), new Cookie("wm_csrf", csrf))
+                .header("Origin", ORIGIN)
+                .header("X-CSRF-Token", csrf)
+                .accept(MediaType.APPLICATION_JSON))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.error.code").value("INVALID_INPUT"))
+        .andExpect(jsonPath("$.error.fields[0].field").value("order_id"));
+
+    // Non-MEMBER (SELLER) -> 403 FORBIDDEN
+    String sellerToken = jwtService.issue(9L);
+    String sellerCsrf = csrfService.issue(sellerToken);
+    when(memberRoleMapper.findCurrentRole(9L)).thenReturn(Optional.of("SELLER"));
+    mockMvc
+        .perform(
+            post("/api/v1/orders/901/cancellation")
+                .cookie(new Cookie("wm_auth", sellerToken), new Cookie("wm_csrf", sellerCsrf))
+                .header("Origin", ORIGIN)
+                .header("X-CSRF-Token", sellerCsrf)
+                .accept(MediaType.APPLICATION_JSON))
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.error.code").value("FORBIDDEN"));
+
+    // Unauthenticated -> 401 UNAUTHENTICATED
+    mockMvc
+        .perform(post("/api/v1/orders/901/cancellation").header("Origin", ORIGIN))
+        .andExpect(status().isUnauthorized())
+        .andExpect(jsonPath("$.error.code").value("UNAUTHENTICATED"));
+  }
+
   private static OrderResultResponse sampleOrderResult(
       String status, String paymentStatus, String allocationState, String result) {
     boolean paid = "PAID".equals(status);

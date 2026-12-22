@@ -742,6 +742,19 @@
       AND status IN ('PAYMENT_PENDING', 'EXPIRED', 'FAILED')
   </update>
 
+  <update id="startOrderBuyerCancellation">
+    UPDATE orders
+    SET payment_status = 'CANCELLING',
+        cancel_origin = 'BUYER',
+        updated_at = #{updatedAt}
+    WHERE id = #{orderId}
+      AND status = 'PAID'
+      AND payment_status = 'SUCCEEDED'
+      AND allocation_state = 'SOLD'
+      AND cancel_origin IS NULL
+      AND payment_key IS NOT NULL
+  </update>
+
   <update id="completeOrderCancellation">
     UPDATE orders
     SET status = 'CANCELLED',
