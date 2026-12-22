@@ -93,7 +93,32 @@ public class ProductCheckService {
                     MetaErrorCode.CATEGORY_POLICY_INVALID, "해당 품목에서 허용되지 않은 인증 유형입니다."));
 
     NormalizedInput input = validateAndNormalizeInput(request, policy, certPolicy, categoryId);
+    return evaluateNormalized(policy, certPolicy, input);
+  }
 
+  /** PRODUCT-03: 이미 검증된 품목 정책과 정규화 입력으로 공식 인증·국내외 리콜 최종 재검사를 수행한다. */
+  public ProductCheckAssessmentResponse assessValidated(
+      ValidatedCategoryPolicy policy,
+      CategoryCertificationType certPolicy,
+      String name,
+      String modelName,
+      String derivativeModel,
+      String manufacturer,
+      String certificationNumber) {
+    NormalizedInput input =
+        new NormalizedInput(
+            policy.category().id(),
+            name,
+            modelName,
+            derivativeModel,
+            manufacturer,
+            certPolicy.certificationType(),
+            certificationNumber);
+    return evaluateNormalized(policy, certPolicy, input);
+  }
+
+  private ProductCheckAssessmentResponse evaluateNormalized(
+      ValidatedCategoryPolicy policy, CategoryCertificationType certPolicy, NormalizedInput input) {
     LinkedHashSet<String> blockingCodes = new LinkedHashSet<>();
     LinkedHashSet<String> guidance = new LinkedHashSet<>();
 

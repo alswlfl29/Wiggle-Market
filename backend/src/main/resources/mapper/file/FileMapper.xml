@@ -50,6 +50,22 @@
     WHERE id = #{fileId}
   </select>
 
+  <select id="findByIds" resultMap="StoredFileRecordResultMap">
+    SELECT
+      id,
+      owner_id,
+      purpose,
+      storage_key,
+      mime_type,
+      byte_size,
+      created_at
+    FROM files
+    WHERE id IN
+    <foreach collection="fileIds" item="fileId" open="(" separator="," close=")">
+      #{fileId}
+    </foreach>
+  </select>
+
   <select id="existsPublicTradePostImage" resultType="boolean">
     SELECT EXISTS (
       SELECT 1

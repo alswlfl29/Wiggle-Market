@@ -1,0 +1,127 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+    PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+    "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ssafy.market.product.mapper.ProductRegistrationMapper">
+
+  <insert
+      id="insertProduct"
+      parameterType="com.ssafy.market.product.domain.ProductInsertCommand"
+      useGeneratedKeys="true"
+      keyProperty="id"
+      keyColumn="id">
+    INSERT INTO products (
+      seller_id,
+      category_id,
+      name,
+      model_name,
+      derivative_model,
+      seller_sku,
+      brand,
+      manufacturer,
+      manufactured_on,
+      manufacture_date_precision,
+      attribute_values,
+      notice_values,
+      quality_assurance,
+      description_doc,
+      certification_type,
+      certification_number
+    ) VALUES (
+      #{sellerId},
+      #{categoryId},
+      #{name},
+      #{modelName},
+      #{derivativeModel},
+      #{sellerSku},
+      #{brand},
+      #{manufacturer},
+      #{manufacturedOn},
+      #{manufactureDatePrecision},
+      #{attributeValuesJson},
+      #{noticeValuesJson},
+      #{qualityAssurance},
+      #{descriptionDocJson},
+      #{certificationType},
+      #{certificationNumber}
+    )
+  </insert>
+
+  <insert id="insertProductImages">
+    INSERT INTO product_images (
+      product_id,
+      file_id,
+      display_order
+    ) VALUES
+    <foreach collection="images" item="image" separator=",">
+      (#{image.productId}, #{image.fileId}, #{image.displayOrder})
+    </foreach>
+  </insert>
+
+  <insert id="insertProductDescriptionImages">
+    INSERT INTO product_description_images (
+      product_id,
+      file_id
+    ) VALUES
+    <foreach collection="fileIds" item="fileId" separator=",">
+      (#{productId}, #{fileId})
+    </foreach>
+  </insert>
+
+  <insert id="insertProductChecks">
+    INSERT INTO product_checks (
+      product_id,
+      check_kind,
+      result_status,
+      match_status,
+      restriction_found,
+      result_data,
+      checked_at
+    ) VALUES
+    <foreach collection="checks" item="check" separator=",">
+      (
+        #{check.productId},
+        #{check.checkKind},
+        #{check.resultStatus},
+        #{check.matchStatus},
+        #{check.restrictionFound},
+        #{check.resultDataJson},
+        #{check.checkedAt}
+      )
+    </foreach>
+  </insert>
+
+  <insert
+      id="insertSale"
+      parameterType="com.ssafy.market.product.domain.SaleInsertCommand"
+      useGeneratedKeys="true"
+      keyProperty="id"
+      keyColumn="id">
+    INSERT INTO sales (
+      seller_id,
+      product_id,
+      title,
+      category_id,
+      unit_price,
+      supply_quantity,
+      per_member_limit,
+      starts_at,
+      ends_at,
+      delivery_fee,
+      dispatch_notice
+    ) VALUES (
+      #{sellerId},
+      #{productId},
+      #{title},
+      #{categoryId},
+      #{unitPrice},
+      #{supplyQuantity},
+      #{perMemberLimit},
+      #{startsAt},
+      #{endsAt},
+      #{deliveryFee},
+      #{dispatchNotice}
+    )
+  </insert>
+
+</mapper>
