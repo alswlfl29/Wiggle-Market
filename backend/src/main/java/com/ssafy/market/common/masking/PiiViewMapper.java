@@ -40,6 +40,10 @@ public class PiiViewMapper {
         piiCipher.decrypt(deliveryRequestEnc));
   }
 
+  public String maskRecipientName(String recipientNameEnc) {
+    return PiiMasker.maskName(piiCipher.decrypt(recipientNameEnc));
+  }
+
   public SellerMaskedRecipientView toSellerMaskedRecipient(
       String recipientNameEnc,
       String phoneEnc,
