@@ -1,13 +1,18 @@
 import { http } from '../../../lib/http';
 import type { ApiResponse } from '../../../types/api';
 import type {
+  ConfirmPaymentRequest,
   CreateOrderRequest,
   FetchMyOrdersParams,
   FetchMyOrdersResponse,
   FetchOrderDetailResponse,
+  FetchPaymentSessionResponse,
   OrderDetail,
   OrderListPage,
   OrderResult,
+  PaymentActionResultResponse,
+  PaymentInterruptionRequest,
+  PaymentSession,
   RecheckOrderResultResponse,
 } from '../types';
 
@@ -71,6 +76,66 @@ export async function fetchOrderDetail(
 
   return {
     order: response.data.data,
+    serverTime: response.data.meta.server_time,
+  };
+}
+
+export async function fetchPaymentSession(
+  orderId: string,
+  signal?: AbortSignal,
+): Promise<FetchPaymentSessionResponse> {
+  const response = await http.get<ApiResponse<PaymentSession>>(
+    `/orders/${encodeURIComponent(orderId)}/payment-session`,
+    {
+      signal,
+      skipAuthHandler: true,
+    },
+  );
+
+  return {
+    session: response.data.data,
+    serverTime: response.data.meta.server_time,
+  };
+}
+
+export async function confirmOrderPayment(
+  orderId: string,
+  payload: ConfirmPaymentRequest,
+  signal?: AbortSignal,
+): Promise<PaymentActionResultResponse> {
+  const response = await http.post<ApiResponse<OrderResult>>(
+    `/orders/${encodeURIComponent(orderId)}/payment-confirmation`,
+    payload,
+    {
+      signal,
+      skipAuthHandler: true,
+    },
+  );
+
+  return {
+    data: response.data.data,
+    httpStatus: response.status,
+    serverTime: response.data.meta.server_time,
+  };
+}
+
+export async function reportOrderPaymentInterruption(
+  orderId: string,
+  payload?: PaymentInterruptionRequest,
+  signal?: AbortSignal,
+): Promise<PaymentActionResultResponse> {
+  const response = await http.post<ApiResponse<OrderResult>>(
+    `/orders/${encodeURIComponent(orderId)}/payment-interruption`,
+    payload ?? {},
+    {
+      signal,
+      skipAuthHandler: true,
+    },
+  );
+
+  return {
+    data: response.data.data,
+    httpStatus: response.status,
     serverTime: response.data.meta.server_time,
   };
 }

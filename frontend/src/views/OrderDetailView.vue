@@ -83,6 +83,7 @@ const latestOperationText = computed(() => {
   }
   const kindLabel = op.kind === 'APPROVE' ? '결제 승인' : '전체 취소';
   const statusMap = {
+    IN_FLIGHT: '요청 중',
     PENDING: '요청 중',
     UNKNOWN: '결과 확인 중',
     SUCCEEDED: '완료',
