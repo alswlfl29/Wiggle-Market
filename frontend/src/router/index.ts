@@ -324,13 +324,14 @@ export default createRouter({
     {
       path: '/trades/new',
       name: 'trade-create',
-      component: () => import('../views/RouteShellView.vue'),
+      component: () => import('../views/TradeWriteView.vue'),
       meta: {
         title: '나눔·중고 등록',
         description: '사용하지 않는 육아용품 나눔·중고 등록 영역입니다.',
         showBack: true,
         backTo: '/trades',
         showBottomNav: false,
+        hasStickyAction: true,
         navKey: 'trade',
       },
     },
@@ -366,13 +367,14 @@ export default createRouter({
     {
       path: '/trades/:id/edit',
       name: 'trade-edit',
-      component: () => import('../views/RouteShellView.vue'),
+      component: () => import('../views/TradeWriteView.vue'),
       meta: {
         title: '나눔·중고 수정',
         description: '나눔·중고 게시글 수정 및 삭제 확인 영역입니다.',
         showBack: true,
         preferHistoryBack: true,
         showBottomNav: false,
+        hasStickyAction: true,
         navKey: 'trade',
       },
     },

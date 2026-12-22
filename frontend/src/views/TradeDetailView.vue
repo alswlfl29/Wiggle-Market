@@ -4,11 +4,13 @@ import { useRoute, useRouter } from 'vue-router';
 import { UiBadge, UiButton, UiDialog, UiStateView, UiStickyActionBar } from '../components/ui';
 import { fetchMyProfile } from '../features/auth/api/authApi';
 import { useAuthSession } from '../features/auth/composables/useAuthSession';
+import { tradeListCache } from '../features/explore/state/exploreListCache';
 import {
   fetchConversationDetail,
   fetchMyTradeConversations,
   fetchTradeDetail,
 } from '../features/trade/api/tradeDetailApi';
+import { deleteTradePost } from '../features/trade/api/tradeWriteApi';
 import TradeImageGallery from '../features/trade/components/TradeImageGallery.vue';
 import TradeReportSheet from '../features/trade/components/TradeReportSheet.vue';
 import type { ConversationReservationScope, TradeDetail } from '../features/trade/types';
@@ -41,6 +43,8 @@ const reservationScope = ref<ConversationReservationScope | null>(null);
 
 const reportSheetOpen = ref(false);
 const deleteDialogOpen = ref(false);
+const deleting = ref(false);
+const deleteFeedback = ref<{ title: string; description: string } | null>(null);
 
 let detailAbort: AbortController | null = null;
 let sessionAbort: AbortController | null = null;
@@ -220,18 +224,54 @@ function handlePrimaryAction() {
 }
 
 function handleOpenDeleteDialog() {
-  if (!trade.value?.viewer.can_delete) {
+  if (!trade.value?.viewer.can_delete || deleting.value) {
     return;
   }
+  deleteFeedback.value = null;
   deleteDialogOpen.value = true;
 }
 
-function handleConfirmDeleteNavigation() {
-  deleteDialogOpen.value = false;
-  if (!trade.value) {
+async function handleConfirmDelete() {
+  if (!trade.value || deleting.value) {
     return;
   }
-  void router.push(`/trades/${encodeURIComponent(trade.value.id)}/edit?mode=delete`);
+  const targetId = trade.value.id;
+  deleting.value = true;
+  deleteFeedback.value = null;
+
+  try {
+    await deleteTradePost(targetId);
+    deleteDialogOpen.value = false;
+    tradeListCache.clear();
+    await router.replace('/trades');
+  } catch (error) {
+    deleteDialogOpen.value = false;
+    if (isApiError(error) && (error.status === 409 || error.code === 'TRADE_NOT_EDITABLE')) {
+      await loadTradeDetail();
+      const currentStatusLabel =
+        trade.value?.status === 'RESERVED'
+          ? '예약 중'
+          : trade.value?.status === 'COMPLETED'
+            ? '거래 완료'
+            : '변경된 상태';
+      deleteFeedback.value = {
+        title: `현재 상태(${currentStatusLabel})에서는 삭제할 수 없어요`,
+        description:
+          error.message ||
+          '거래 가능 상태인 본인 게시글만 삭제할 수 있어요. 최신 상태를 확인해 주세요.',
+      };
+      return;
+    }
+    deleteFeedback.value = {
+      title: '게시글을 삭제하지 못했어요',
+      description:
+        isApiError(error) && error.message
+          ? error.message
+          : '네트워크 상태를 확인한 뒤 다시 시도해 주세요.',
+    };
+  } finally {
+    deleting.value = false;
+  }
 }
 
 function handleReportProceed() {
@@ -379,6 +419,16 @@ onBeforeUnmount(() => {
       </section>
 
       <div
+        v-if="deleteFeedback"
+        class="wm-trade-detail__banner wm-trade-detail__banner--warning"
+        role="alert"
+        data-testid="trade-delete-feedback"
+      >
+        <p class="wm-trade-detail__banner-title">{{ deleteFeedback.title }}</p>
+        <p class="wm-trade-detail__banner-desc">{{ deleteFeedback.description }}</p>
+      </div>
+
+      <div
         v-if="actionPlan.reservationNotice"
         class="wm-trade-detail__banner"
         :class="{
@@ -503,11 +553,13 @@ onBeforeUnmount(() => {
         v-model:open="deleteDialogOpen"
         title="게시글을 삭제할까요?"
         description="삭제된 게시글은 다시 복구할 수 없으며, 기존 대화 참여자에게만 삭제 안내가 표시돼요."
-        confirm-label="삭제 화면으로 이동"
+        confirm-label="삭제하기"
         cancel-label="취소"
         confirm-tone="danger"
+        :loading="deleting"
+        loading-label="삭제 중"
         data-testid="trade-delete-dialog"
-        @confirm="handleConfirmDeleteNavigation"
+        @confirm="handleConfirmDelete"
       />
     </template>
   </div>
