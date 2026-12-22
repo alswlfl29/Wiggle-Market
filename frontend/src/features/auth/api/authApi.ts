@@ -6,6 +6,8 @@ import type {
   MemberProfile,
   MemberSignupRequest,
   MemberSignupResponse,
+  SellerSignupRequest,
+  SellerSignupResponse,
 } from '../types';
 import { sanitizeInternalPath } from '../utils/returnTo';
 
@@ -38,6 +40,18 @@ export async function signupMember(
 ): Promise<MemberSignupResponse> {
   const response = await http.post<ApiResponse<MemberSignupResponse>>(
     '/auth/signups/member',
+    payload,
+    { signal, skipAuthHandler: true },
+  );
+  return response.data.data;
+}
+
+export async function signupSeller(
+  payload: SellerSignupRequest,
+  signal?: AbortSignal,
+): Promise<SellerSignupResponse> {
+  const response = await http.post<ApiResponse<SellerSignupResponse>>(
+    '/auth/signups/seller',
     payload,
     { signal, skipAuthHandler: true },
   );

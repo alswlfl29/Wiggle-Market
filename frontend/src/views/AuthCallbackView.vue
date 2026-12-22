@@ -79,7 +79,7 @@ async function processCallback() {
     if (result.mode === 'SIGNUP_REQUIRED') {
       setSignupContextFromExchange(result);
       if (result.flow === 'SELLER') {
-        await router.replace('/seller/login');
+        await router.replace('/signup/seller');
         return;
       }
       await router.replace('/signup/member');
