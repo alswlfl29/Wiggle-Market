@@ -57,6 +57,32 @@ export default createRouter({
       },
     },
     {
+      path: '/ticketing/:id/questions/new',
+      name: 'ticketing-question-create',
+      component: () => import('../views/TicketingQuestionCreateView.vue'),
+      meta: {
+        title: '상품 문의 작성',
+        description: '판매업체에 비공개 상품 문의를 작성하는 영역입니다.',
+        showBack: true,
+        showBottomNav: false,
+        hasStickyAction: true,
+        navKey: 'ticketing',
+      },
+    },
+    {
+      path: '/ticketing/:id/questions/:questionId',
+      name: 'ticketing-question-detail',
+      component: () => import('../views/TicketingQuestionDetailView.vue'),
+      meta: {
+        title: '내 문의 상세',
+        description: '내가 작성한 비공개 상품 문의와 답변을 확인·수정·삭제하는 영역입니다.',
+        showBack: true,
+        showBottomNav: false,
+        hasStickyAction: true,
+        navKey: 'ticketing',
+      },
+    },
+    {
       path: '/login',
       name: 'login',
       component: () => import('../views/LoginView.vue'),
