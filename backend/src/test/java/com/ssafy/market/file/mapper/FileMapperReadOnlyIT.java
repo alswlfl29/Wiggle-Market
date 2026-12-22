@@ -2,6 +2,7 @@ package com.ssafy.market.file.mapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -24,6 +25,7 @@ class FileMapperReadOnlyIT {
   @Test
   void executesFileReadOnlyQueriesOnRealMySql() {
     assertThat(fileMapper.findById(0L)).isEmpty();
+    assertThat(fileMapper.findByIds(List.of(0L))).isEmpty();
     assertThat(fileMapper.existsPublicTradePostImage(0L)).isFalse();
     assertThat(fileMapper.existsPublicProductImage(0L)).isFalse();
     assertThat(fileMapper.findBuyerOrderSnapshotCandidates(0L, "%0%")).isEmpty();

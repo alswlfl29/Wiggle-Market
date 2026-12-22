@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+    PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+    "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ssafy.market.trade.mapper.TradePostMapper">
+
+  <resultMap id="TradePostLockRowResultMap" type="com.ssafy.market.trade.domain.TradePostLockRow">
+    <constructor>
+      <idArg column="id" javaType="_long" />
+      <arg column="author_id" javaType="_long" />
+      <arg column="category_id" javaType="_long" />
+      <arg column="region_id" javaType="_long" />
+      <arg column="trade_type" javaType="com.ssafy.market.trade.domain.TradeType" />
+      <arg column="title" javaType="java.lang.String" />
+      <arg column="body" javaType="java.lang.String" />
+      <arg column="price" javaType="_long" />
+      <arg column="meeting_place" javaType="java.lang.String" />
+      <arg column="status" javaType="com.ssafy.market.trade.domain.TradeStatus" />
+      <arg column="deleted_at" javaType="java.time.LocalDateTime" />
+    </constructor>
+  </resultMap>
+
+  <insert
+      id="insertTradePost"
+      parameterType="com.ssafy.market.trade.domain.NewTradePostCommand"
+      useGeneratedKeys="true"
+      keyProperty="id"
+      keyColumn="id">
+    INSERT INTO trade_posts (
+      author_id,
+      category_id,
+      region_id,
+      trade_type,
+      title,
+      body,
+      price,
+      meeting_place,
+      status
+    ) VALUES (
+      #{authorId},
+      #{categoryId},
+      #{regionId},
+      #{tradeType},
+      #{title},
+      #{body},
+      #{price},
+      #{meetingPlace},
+      'AVAILABLE'
+    )
+  </insert>
+
+  <select id="lockTradePostById" resultMap="TradePostLockRowResultMap">
+    SELECT
+      id,
+      author_id,
+      category_id,
+      region_id,
+      trade_type,
+      title,
+      body,
+      price,
+      meeting_place,
+      status,
+      deleted_at
+    FROM trade_posts
+    WHERE id = #{postId}
+    FOR UPDATE
+  </select>
+
+  <update id="updateTradePost" parameterType="com.ssafy.market.trade.domain.UpdateTradePostCommand">
+    UPDATE trade_posts
+    SET
+      category_id = #{categoryId},
+      region_id = #{regionId},
+      trade_type = #{tradeType},
+      title = #{title},
+      body = #{body},
+      price = #{price},
+      meeting_place = #{meetingPlace},
+      updated_at = #{updatedAt}
+    WHERE id = #{id}
+      AND deleted_at IS NULL
+      AND status = 'AVAILABLE'
+  </update>
+
+  <update id="softDeleteTradePost">
+    UPDATE trade_posts
+    SET
+      deleted_at = #{deletedAt},
+      updated_at = #{deletedAt}
+    WHERE id = #{postId}
+      AND deleted_at IS NULL
+      AND status = 'AVAILABLE'
+  </update>
+
+  <delete id="deleteTradePostImages">
+    DELETE FROM trade_post_images
+    WHERE post_id = #{postId}
+  </delete>
+
+  <insert id="insertTradePostImages">
+    INSERT INTO trade_post_images (
+      post_id,
+      file_id,
+      display_order
+    ) VALUES
+    <foreach collection="images" item="image" separator=",">
+      (#{image.postId}, #{image.fileId}, #{image.displayOrder})
+    </foreach>
+  </insert>
+
+</mapper>
