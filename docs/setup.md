@@ -49,6 +49,12 @@ DB 없는 골격 실행은 `SPRING_PROFILES_ACTIVE=bootstrap ./mvnw spring-boot:
 - 실제 서버·DB 흐름과 API 대역 화면 테스트, 외부 API의 대역·테스트 환경·실호출은 구분합니다. 실행하지 못한 검사는 이유를 적고 통과로 표시하지 않습니다.
 - 결과에는 실제 명령·환경·통과/실패/미실행/해당 없음·남은 위험을 간결하게 기록합니다. 기존 오류와 이번 변경의 오류를 구분하며 검증 통과를 위해 테스트를 무력화하지 않습니다.
 
+### 일반 회원 프로필·로그아웃 (#102)
+
+- 2026-12-23 · JDK 21.0.13.1: `backend/`에서 `./mvnw -Dtest=MemberProfileServiceTest,ProfileAndLogoutMockMvcTest,MemberAuthAndMeWebMvcContractTest,RegionServiceTest test` 56개 통과. `./mvnw verify` 전체 463개 통과(실패·오류·건너뜀 0), Spotless·JAR 빌드 통과.
+- `./mvnw -Dtest=MemberProfileMapperReadOnlyIT -Dspring.config.import=optional:file:<기존 .env>[.properties] test`로 실제 MySQL SELECT 및 닉네임/지역/동시 변경 SQL의 EXPLAIN 1개 통과. 회원·거래글 쓰기는 수행하지 않았다. 중복 경합은 DuplicateKeyException 대역 검증이며 실제 DB 동시 쓰기·브라우저 탭 검증은 미실행이다.
+- [AUTH-08 로컬 계약](API/인증회원/profile-contract.md) 참조. 사칭·비속어 금지 목록·판정은 사용자 결정(2026-12-23)에 따라 이번 구현 범위에서 보류한다. 로그아웃의 탭 알림·캐시/SSE 정리는 #141 범위다.
+
 ### 비공개 질문·업체 답변 MySQL 쓰기·경합 검증 (#97·#125)
 
 `QuestionMySqlIT`는 로컬 `wiggle_market`의 실제 MySQL 검증이며 기본 `verify`에는 포함되지 않습니다. 테스트 데이터 생성·정리가 허용된 환경에서 DB 환경변수 또는 로컬 `.env`를 준비하고 `backend/`에서 실행합니다. 다른 작업 폴더의 설정을 재사용할 때는 해당 파일을 `spring.config.import`로 명시하며 시크릿을 복사·기록하지 않습니다.
