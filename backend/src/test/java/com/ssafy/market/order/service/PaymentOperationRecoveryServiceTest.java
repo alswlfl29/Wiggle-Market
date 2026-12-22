@@ -473,6 +473,228 @@ class PaymentOperationRecoveryServiceTest {
     verify(tossPaymentClient, never()).lookupPayment(any());
   }
 
+  @Test
+  void confirmsNormallyWhenActualApprovalWasBeforeExpiresAtEvenAfterDeadlineElapsed() {
+    LocalDateTime pastExpiresAt = NOW_UTC.minusSeconds(30);
+    LocalDateTime approvedBeforeExpires = pastExpiresAt.minusSeconds(1);
+    OrderRecord approvingOrder =
+        sampleOrder(
+            OrderStatus.PAYMENT_PENDING,
+            PaymentStatus.APPROVING,
+            OrderAllocationState.HELD,
+            PAYMENT_KEY,
+            pastExpiresAt,
+            null);
+    PaymentOperationRecord op =
+        sampleOperation(18L, "APPROVE", "BUYER", "IN_FLIGHT", 1, NOW_UTC.minusSeconds(5));
+    OrderRecord paidOrder =
+        sampleOrder(
+            OrderStatus.PAID,
+            PaymentStatus.SUCCEEDED,
+            OrderAllocationState.SOLD,
+            PAYMENT_KEY,
+            pastExpiresAt,
+            approvedBeforeExpires);
+
+    when(orderMapper.lockPaymentOperationById(18L)).thenReturn(Optional.of(op));
+    when(orderMapper.claimPaymentOperationLease(18L, NOW_UTC.plusSeconds(30), NOW_UTC))
+        .thenReturn(1);
+    when(orderMapper.findById(901L))
+        .thenReturn(Optional.of(approvingOrder))
+        .thenReturn(Optional.of(paidOrder));
+    stubCanonicalFinalizeLocks(approvingOrder, op);
+    when(orderMapper.completeOrderApproval(901L, approvedBeforeExpires, NOW_UTC)).thenReturn(1);
+    when(orderMapper.moveSaleHeldToSold(801L, 2)).thenReturn(1);
+    when(orderMapper.moveMemberHeldToPaid(801L, 7L, 2)).thenReturn(1);
+    when(orderMapper.updatePaymentOperationOutcome(18L, "SUCCEEDED", null, null, NOW_UTC, NOW_UTC))
+        .thenReturn(1);
+    when(tossPaymentClient.lookupPayment(any()))
+        .thenReturn(TossPaymentLookupResult.approved(PAYMENT_KEY, approvedBeforeExpires));
+
+    PaymentOperationRecoveryService.RecoveryOutcome outcome =
+        recoveryService.recoverOperationById(18L);
+
+    assertThat(outcome).isEqualTo(PaymentOperationRecoveryService.RecoveryOutcome.CONVERGED);
+    verify(orderMapper).completeOrderApproval(901L, approvedBeforeExpires, NOW_UTC);
+    verify(orderMapper).moveSaleHeldToSold(801L, 2);
+    verify(orderMapper).moveMemberHeldToPaid(801L, 7L, 2);
+    verify(orderMapper, never()).markOrderLateApprovalCancelling(anyLong(), any(), any(), any());
+  }
+
+  @Test
+  void marksLateApprovalCancellingWhenExpiredReleasedOrderApprovesExternally() {
+    OrderRecord expiredReleasedOrder =
+        sampleOrder(
+            OrderStatus.EXPIRED,
+            PaymentStatus.FAILED,
+            OrderAllocationState.RELEASED,
+            PAYMENT_KEY,
+            EXPIRES_UTC,
+            null);
+    PaymentOperationRecord op =
+        sampleOperation(19L, "APPROVE", "BUYER", "UNKNOWN", 1, NOW_UTC.minusSeconds(5));
+    OrderRecord cancellingOrder =
+        sampleOrder(
+            OrderStatus.PAID,
+            PaymentStatus.CANCELLING,
+            OrderAllocationState.RELEASED,
+            PAYMENT_KEY,
+            EXPIRES_UTC,
+            NOW_UTC.minusSeconds(1));
+
+    when(orderMapper.lockPaymentOperationById(19L)).thenReturn(Optional.of(op));
+    when(orderMapper.claimPaymentOperationLease(19L, NOW_UTC.plusSeconds(30), NOW_UTC))
+        .thenReturn(1);
+    when(orderMapper.findById(901L))
+        .thenReturn(Optional.of(expiredReleasedOrder))
+        .thenReturn(Optional.of(cancellingOrder));
+    stubCanonicalFinalizeLocks(expiredReleasedOrder, op);
+    LocalDateTime approvedAt = NOW_UTC.minusSeconds(1);
+    when(orderMapper.markOrderLateApprovalCancelling(901L, PAYMENT_KEY, approvedAt, NOW_UTC))
+        .thenReturn(1);
+    when(orderMapper.updatePaymentOperationOutcome(19L, "SUCCEEDED", null, null, NOW_UTC, NOW_UTC))
+        .thenReturn(1);
+    when(orderMapper.findActivePaymentOperationKinds(901L)).thenReturn(List.of());
+    when(tossPaymentClient.lookupPayment(any()))
+        .thenReturn(TossPaymentLookupResult.approved(PAYMENT_KEY, approvedAt));
+
+    PaymentOperationRecoveryService.RecoveryOutcome outcome =
+        recoveryService.recoverOperationById(19L);
+
+    assertThat(outcome).isEqualTo(PaymentOperationRecoveryService.RecoveryOutcome.CONVERGED);
+    verify(orderMapper).markOrderLateApprovalCancelling(901L, PAYMENT_KEY, approvedAt, NOW_UTC);
+    verify(orderMapper)
+        .insertPaymentOperation(
+            argThat((NewPaymentOperation newOp) ->
+                newOp.getOrderId() == 901L
+                    && "CANCEL".equals(newOp.getKind())
+                    && "SYSTEM_LATE_APPROVAL".equals(newOp.getOrigin())
+                    && "PENDING".equals(newOp.getStatus())));
+    verify(orderMapper, never()).completeOrderApproval(anyLong(), any(), any());
+    verify(orderMapper, never()).moveSaleHeldToSold(anyLong(), anyInt());
+  }
+
+  @Test
+  void keepsApprovalUnknownWithUntrustedApprovalMetadataWhenApprovedAtOrPaymentKeyMissing() {
+    OrderRecord approvingOrderNoKey =
+        sampleOrder(
+            OrderStatus.PAYMENT_PENDING,
+            PaymentStatus.APPROVING,
+            OrderAllocationState.HELD,
+            null,
+            EXPIRES_UTC,
+            null);
+    PaymentOperationRecord op =
+        sampleOperation(20L, "APPROVE", "BUYER", "IN_FLIGHT", 1, NOW_UTC.minusSeconds(5));
+
+    when(orderMapper.lockPaymentOperationById(20L)).thenReturn(Optional.of(op));
+    when(orderMapper.claimPaymentOperationLease(20L, NOW_UTC.plusSeconds(30), NOW_UTC))
+        .thenReturn(1);
+    when(orderMapper.findById(901L)).thenReturn(Optional.of(approvingOrderNoKey));
+    stubCanonicalFinalizeLocks(approvingOrderNoKey, op);
+    when(orderMapper.markOrderApprovalUnknown(901L, NOW_UTC)).thenReturn(1);
+    when(orderMapper.updatePaymentOperationOutcome(
+            20L, "UNKNOWN", "UNTRUSTED_APPROVAL_METADATA", NOW_UTC.plusSeconds(5), null, NOW_UTC))
+        .thenReturn(1);
+    when(tossPaymentClient.lookupPayment(any()))
+        .thenReturn(TossPaymentLookupResult.approved(null, NOW_UTC.minusSeconds(2)));
+
+    PaymentOperationRecoveryService.RecoveryOutcome outcome =
+        recoveryService.recoverOperationById(20L);
+
+    assertThat(outcome).isEqualTo(PaymentOperationRecoveryService.RecoveryOutcome.DEFERRED);
+    verify(orderMapper).markOrderApprovalUnknown(901L, NOW_UTC);
+    verify(orderMapper)
+        .updatePaymentOperationOutcome(
+            20L, "UNKNOWN", "UNTRUSTED_APPROVAL_METADATA", NOW_UTC.plusSeconds(5), null, NOW_UTC);
+    verify(orderMapper, never()).completeOrderApproval(anyLong(), any(), any());
+    verify(orderMapper, never()).markOrderLateApprovalCancelling(anyLong(), any(), any(), any());
+  }
+
+  @Test
+  void restoresLateApprovalOrderAndPreservesOriginWhenSystemCancelIsRejected() {
+    OrderRecord cancellingOrder =
+        sampleOrder(
+            OrderStatus.PAID,
+            PaymentStatus.CANCELLING,
+            OrderAllocationState.HELD,
+            PAYMENT_KEY,
+            EXPIRES_UTC,
+            EXPIRES_UTC.plusSeconds(5),
+            "SYSTEM_LATE_APPROVAL");
+    PaymentOperationRecord systemCancelOp =
+        sampleOperation(21L, "CANCEL", "SYSTEM_LATE_APPROVAL", "PENDING", 0, null);
+
+    when(orderMapper.lockPaymentOperationById(21L)).thenReturn(Optional.of(systemCancelOp));
+    when(orderMapper.claimPaymentOperationLease(21L, NOW_UTC.plusSeconds(30), NOW_UTC))
+        .thenReturn(1);
+    when(orderMapper.findById(901L)).thenReturn(Optional.of(cancellingOrder));
+    stubCanonicalFinalizeLocks(cancellingOrder, systemCancelOp);
+    when(orderMapper.restoreOrderAfterCancelRejected(901L, false, NOW_UTC)).thenReturn(1);
+    when(orderMapper.updatePaymentOperationOutcome(
+            21L, "FAILED", "NOT_CANCELABLE_PAYMENT", null, NOW_UTC, NOW_UTC))
+        .thenReturn(1);
+    when(tossPaymentClient.lookupPayment(any()))
+        .thenReturn(TossPaymentLookupResult.approved(PAYMENT_KEY, EXPIRES_UTC.plusSeconds(5)));
+    when(tossPaymentClient.cancelPayment(any()))
+        .thenReturn(TossCancelResult.rejected("NOT_CANCELABLE_PAYMENT"));
+
+    PaymentOperationRecoveryService.RecoveryOutcome outcome =
+        recoveryService.recoverOperationById(21L);
+
+    assertThat(outcome).isEqualTo(PaymentOperationRecoveryService.RecoveryOutcome.CONVERGED);
+    verify(orderMapper).restoreOrderAfterCancelRejected(901L, false, NOW_UTC);
+    verify(orderMapper)
+        .updatePaymentOperationOutcome(
+            21L, "FAILED", "NOT_CANCELABLE_PAYMENT", null, NOW_UTC, NOW_UTC);
+    verify(orderMapper, never()).decrementSaleHeldQuantity(anyLong(), anyInt());
+    verify(orderMapper, never()).decrementSaleSoldQuantity(anyLong(), anyInt());
+    verify(orderMapper, never()).decrementMemberHeldQuantity(anyLong(), anyLong(), anyInt());
+    verify(orderMapper, never()).decrementMemberPaidQuantity(anyLong(), anyLong(), anyInt());
+  }
+
+  @Test
+  void marksCancelUnknownWithBackoffWhenSystemLateApprovalCancelIsUnknown() {
+    OrderRecord cancellingOrder =
+        sampleOrder(
+            OrderStatus.PAID,
+            PaymentStatus.CANCELLING,
+            OrderAllocationState.HELD,
+            PAYMENT_KEY,
+            EXPIRES_UTC,
+            EXPIRES_UTC.plusSeconds(5),
+            "SYSTEM_LATE_APPROVAL");
+    PaymentOperationRecord systemCancelOp =
+        sampleOperation(
+            22L, "CANCEL", "SYSTEM_LATE_APPROVAL", "UNKNOWN", 1, NOW_UTC.minusSeconds(5));
+
+    when(orderMapper.lockPaymentOperationById(22L)).thenReturn(Optional.of(systemCancelOp));
+    when(orderMapper.claimPaymentOperationLease(22L, NOW_UTC.plusSeconds(30), NOW_UTC))
+        .thenReturn(1);
+    when(orderMapper.findById(901L)).thenReturn(Optional.of(cancellingOrder));
+    stubCanonicalFinalizeLocks(cancellingOrder, systemCancelOp);
+    when(orderMapper.markOrderCancelUnknown(901L, NOW_UTC)).thenReturn(1);
+    when(orderMapper.updatePaymentOperationOutcome(
+            22L, "UNKNOWN", "HTTP_500", NOW_UTC.plusSeconds(5), null, NOW_UTC))
+        .thenReturn(1);
+    when(tossPaymentClient.lookupPayment(any()))
+        .thenReturn(TossPaymentLookupResult.approved(PAYMENT_KEY, EXPIRES_UTC.plusSeconds(5)));
+    when(tossPaymentClient.cancelPayment(any())).thenReturn(TossCancelResult.unknown("HTTP_500"));
+
+    PaymentOperationRecoveryService.RecoveryOutcome outcome =
+        recoveryService.recoverOperationById(22L);
+
+    assertThat(outcome).isEqualTo(PaymentOperationRecoveryService.RecoveryOutcome.DEFERRED);
+    verify(orderMapper).markOrderCancelUnknown(901L, NOW_UTC);
+    verify(orderMapper)
+        .updatePaymentOperationOutcome(
+            22L, "UNKNOWN", "HTTP_500", NOW_UTC.plusSeconds(5), null, NOW_UTC);
+    verify(orderMapper, never()).decrementSaleHeldQuantity(anyLong(), anyInt());
+    verify(orderMapper, never()).decrementSaleSoldQuantity(anyLong(), anyInt());
+    verify(orderMapper, never()).decrementMemberHeldQuantity(anyLong(), anyLong(), anyInt());
+    verify(orderMapper, never()).decrementMemberPaidQuantity(anyLong(), anyLong(), anyInt());
+  }
+
   private void stubCanonicalFinalizeLocks(OrderRecord order, PaymentOperationRecord op) {
     when(orderMapper.lockSaleById(801L))
         .thenReturn(
@@ -515,6 +737,17 @@ class PaymentOperationRecoveryServiceTest {
       String paymentKey,
       LocalDateTime expiresAt,
       LocalDateTime paidAt) {
+    return sampleOrder(status, paymentStatus, allocationState, paymentKey, expiresAt, paidAt, null);
+  }
+
+  private OrderRecord sampleOrder(
+      OrderStatus status,
+      PaymentStatus paymentStatus,
+      OrderAllocationState allocationState,
+      String paymentKey,
+      LocalDateTime expiresAt,
+      LocalDateTime paidAt,
+      String cancelOrigin) {
     return new OrderRecord(
         901L,
         501L,
@@ -536,7 +769,7 @@ class PaymentOperationRecoveryServiceTest {
         PaymentProvider.TOSS_TEST,
         paymentKey,
         paymentStatus,
-        null,
+        cancelOrigin,
         "enc-name",
         "enc-phone",
         "06236",

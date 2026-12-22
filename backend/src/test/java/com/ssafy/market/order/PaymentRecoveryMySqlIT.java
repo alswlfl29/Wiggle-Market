@@ -2,6 +2,7 @@ package com.ssafy.market.order;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -346,6 +347,301 @@ class PaymentRecoveryMySqlIT {
             String.class,
             orderId);
     assertThat(finalCancelOpStatus).isEqualTo("SUCCEEDED");
+    assertSaleAndMemberCounts(saleId, buyerAId, 0, 0, 0, 0);
+  }
+
+  @Test
+  void doesNotMiscancelWhenActualApprovalWasBeforeExpiresAtDespiteLateResponse() {
+    long productId = insertValidProduct();
+    LocalDateTime now = currentUtcNow();
+    long saleId =
+        insertSale(productId, 10_000L, 3_000L, 5, 5, now.minusMinutes(60), now.plusHours(1));
+    long orderId = createReadyOrder(saleId, buyerAId, 2);
+    String paymentKey = "pk-on-time-delayed-" + orderId;
+
+    LocalDateTime pastCreatedAt = now.minusMinutes(31);
+    LocalDateTime pastExpiresAt = now.minusMinutes(1);
+    jdbcTemplate.update(
+        "UPDATE orders SET created_at = ?, expires_at = ?, payment_status = 'APPROVING', payment_key = ? WHERE id = ?",
+        pastCreatedAt,
+        pastExpiresAt,
+        paymentKey,
+        orderId);
+    insertExpiredInFlightApproveOperation(orderId, now);
+
+    when(tossPaymentClient.lookupPayment(any()))
+        .thenReturn(TossPaymentLookupResult.approved(paymentKey, pastExpiresAt.minusSeconds(1)));
+
+    recoveryService.recoverPendingOperations();
+
+    Map<String, Object> orderRow =
+        jdbcTemplate.queryForMap(
+            "SELECT status, payment_status, allocation_state, paid_at FROM orders WHERE id = ?",
+            orderId);
+    assertThat(orderRow.get("status")).isEqualTo("PAID");
+    assertThat(orderRow.get("payment_status")).isEqualTo("SUCCEEDED");
+    assertThat(orderRow.get("allocation_state")).isEqualTo("SOLD");
+    assertThat(orderRow.get("paid_at")).isNotNull();
+    assertSaleAndMemberCounts(saleId, buyerAId, 0, 2, 0, 2);
+  }
+
+  @Test
+  void recoversPostReleaseApprovalOnExpiredOrderViaRecheckAndNeverDoubleReleasesInventory() {
+    long productId = insertValidProduct();
+    LocalDateTime now = currentUtcNow();
+    long saleId =
+        insertSale(productId, 10_000L, 3_000L, 5, 5, now.minusMinutes(60), now.plusHours(1));
+    long orderId = createReadyOrder(saleId, buyerAId, 2);
+    String paymentKey = "pk-post-release-" + orderId;
+
+    jdbcTemplate.update(
+        """
+        UPDATE orders
+        SET created_at = ?, expires_at = ?, status = 'EXPIRED', payment_status = 'FAILED',
+            allocation_state = 'RELEASED'
+        WHERE id = ?
+        """,
+        now.minusMinutes(31),
+        now.minusMinutes(1),
+        orderId);
+    jdbcTemplate.update(
+        "UPDATE sales SET held_quantity = 0, sold_quantity = 0 WHERE id = ?", saleId);
+    jdbcTemplate.update(
+        "UPDATE sale_member_usage SET held_quantity = 0, paid_quantity = 0 WHERE sale_id = ? AND member_id = ?",
+        saleId,
+        buyerAId);
+    assertSaleAndMemberCounts(saleId, buyerAId, 0, 0, 0, 0);
+
+    when(tossPaymentClient.lookupPayment(any()))
+        .thenReturn(TossPaymentLookupResult.approved(paymentKey, now.minusSeconds(10)));
+
+    OrderPaymentResult recheckResult =
+        orderPaymentService.recheckPaymentResult(buyerAId, String.valueOf(orderId));
+    assertThat(recheckResult.pending()).isTrue();
+    assertThat(recheckResult.response().result()).isEqualTo("CHECK_REQUIRED");
+
+    Map<String, Object> cancellingRow =
+        jdbcTemplate.queryForMap(
+            "SELECT status, payment_status, allocation_state, cancel_origin FROM orders WHERE id = ?",
+            orderId);
+    assertThat(cancellingRow.get("status")).isEqualTo("PAID");
+    assertThat(cancellingRow.get("payment_status")).isEqualTo("CANCELLING");
+    assertThat(cancellingRow.get("allocation_state")).isEqualTo("RELEASED");
+    assertThat(cancellingRow.get("cancel_origin")).isEqualTo("SYSTEM_LATE_APPROVAL");
+
+    Map<String, Object> cancelOpRow =
+        jdbcTemplate.queryForMap(
+            "SELECT origin, status FROM payment_operations WHERE order_id = ? AND kind = 'CANCEL'",
+            orderId);
+    assertThat(cancelOpRow.get("origin")).isEqualTo("SYSTEM_LATE_APPROVAL");
+    assertThat(cancelOpRow.get("status")).isEqualTo("PENDING");
+
+    when(tossPaymentClient.lookupPayment(any()))
+        .thenReturn(TossPaymentLookupResult.approved(paymentKey, now.minusSeconds(10)));
+    when(tossPaymentClient.cancelPayment(any()))
+        .thenReturn(TossCancelResult.cancelled(currentUtcNow()));
+
+    recoveryService.recoverPendingOperations();
+
+    Map<String, Object> cancelledRow =
+        jdbcTemplate.queryForMap(
+            "SELECT status, payment_status, allocation_state, cancel_origin FROM orders WHERE id = ?",
+            orderId);
+    assertThat(cancelledRow.get("status")).isEqualTo("CANCELLED");
+    assertThat(cancelledRow.get("payment_status")).isEqualTo("CANCELLED");
+    assertThat(cancelledRow.get("allocation_state")).isEqualTo("RELEASED");
+    assertThat(cancelledRow.get("cancel_origin")).isEqualTo("SYSTEM_LATE_APPROVAL");
+    assertSaleAndMemberCounts(saleId, buyerAId, 0, 0, 0, 0);
+  }
+
+  @Test
+  void preservesLateApprovalOriginOnSystemCancelRejectedAndAllowsExplicitBuyerRetryCancel() {
+    long productId = insertValidProduct();
+    LocalDateTime now = currentUtcNow();
+    long saleId =
+        insertSale(productId, 10_000L, 3_000L, 5, 5, now.minusMinutes(60), now.plusHours(1));
+    long orderId = createReadyOrder(saleId, buyerAId, 2);
+    String paymentKey = "pk-late-reject-" + orderId;
+
+    LocalDateTime pastCreatedAt = now.minusMinutes(31);
+    LocalDateTime pastExpiresAt = now.minusMinutes(1);
+    jdbcTemplate.update(
+        """
+        UPDATE orders
+        SET created_at = ?, expires_at = ?, status = 'PAID', payment_status = 'CANCELLING',
+            allocation_state = 'HELD', cancel_origin = 'SYSTEM_LATE_APPROVAL',
+            payment_key = ?, paid_at = ?
+        WHERE id = ?
+        """,
+        pastCreatedAt,
+        pastExpiresAt,
+        paymentKey,
+        pastExpiresAt.plusSeconds(10),
+        orderId);
+    jdbcTemplate.update(
+        """
+        INSERT INTO payment_operations (
+          order_id, kind, origin, request_id, idempotency_key,
+          status, attempt_count, next_check_at, created_at, updated_at
+        ) VALUES (?, 'CANCEL', 'SYSTEM_LATE_APPROVAL', ?, ?, 'PENDING', 0, ?, ?, ?)
+        """,
+        orderId,
+        UUID.randomUUID().toString(),
+        "cancel-late-" + UUID.randomUUID(),
+        now,
+        now,
+        now);
+
+    when(tossPaymentClient.lookupPayment(any()))
+        .thenReturn(TossPaymentLookupResult.approved(paymentKey, pastExpiresAt.plusSeconds(10)));
+    when(tossPaymentClient.cancelPayment(any()))
+        .thenReturn(TossCancelResult.rejected("NOT_CANCELABLE_PAYMENT"));
+
+    recoveryService.recoverPendingOperations();
+
+    Map<String, Object> restoredRow =
+        jdbcTemplate.queryForMap(
+            "SELECT status, payment_status, allocation_state, cancel_origin FROM orders WHERE id = ?",
+            orderId);
+    assertThat(restoredRow.get("status")).isEqualTo("PAID");
+    assertThat(restoredRow.get("payment_status")).isEqualTo("SUCCEEDED");
+    assertThat(restoredRow.get("allocation_state")).isEqualTo("HELD");
+    assertThat(restoredRow.get("cancel_origin")).isEqualTo("SYSTEM_LATE_APPROVAL");
+
+    String sysOpStatus =
+        jdbcTemplate.queryForObject(
+            "SELECT status FROM payment_operations WHERE order_id = ? AND kind = 'CANCEL' AND origin = 'SYSTEM_LATE_APPROVAL'",
+            String.class,
+            orderId);
+    assertThat(sysOpStatus).isEqualTo("FAILED");
+    assertThat(orderService.getMyOrderDetail(buyerAId, String.valueOf(orderId)).canCancel())
+        .isTrue();
+
+    when(tossPaymentClient.cancelPayment(any()))
+        .thenReturn(TossCancelResult.cancelled(currentUtcNow()));
+
+    OrderPaymentResult buyerCancelResult =
+        orderPaymentService.cancelOrder(buyerAId, String.valueOf(orderId));
+    assertThat(buyerCancelResult.pending()).isFalse();
+    assertThat(buyerCancelResult.response().result()).isEqualTo("CANCELLED");
+
+    Map<String, Object> cancelledRow =
+        jdbcTemplate.queryForMap(
+            "SELECT status, payment_status, allocation_state, cancel_origin FROM orders WHERE id = ?",
+            orderId);
+    assertThat(cancelledRow.get("status")).isEqualTo("CANCELLED");
+    assertThat(cancelledRow.get("payment_status")).isEqualTo("CANCELLED");
+    assertThat(cancelledRow.get("allocation_state")).isEqualTo("RELEASED");
+    assertThat(cancelledRow.get("cancel_origin")).isEqualTo("SYSTEM_LATE_APPROVAL");
+
+    String buyerOpStatus =
+        jdbcTemplate.queryForObject(
+            "SELECT status FROM payment_operations WHERE order_id = ? AND kind = 'CANCEL' AND origin = 'BUYER'",
+            String.class,
+            orderId);
+    assertThat(buyerOpStatus).isEqualTo("SUCCEEDED");
+    assertSaleAndMemberCounts(saleId, buyerAId, 0, 0, 0, 0);
+  }
+
+  @Test
+  void recoversLateApprovalCancelAfterUnknownAndRestartAndConcurrentWorkerRace() throws Exception {
+    long productId = insertValidProduct();
+    LocalDateTime now = currentUtcNow();
+    long saleId =
+        insertSale(productId, 10_000L, 3_000L, 5, 5, now.minusMinutes(60), now.plusHours(1));
+    long orderId = createReadyOrder(saleId, buyerAId, 2);
+    String paymentKey = "pk-late-race-" + orderId;
+
+    LocalDateTime pastCreatedAt = now.minusMinutes(31);
+    LocalDateTime pastExpiresAt = now.minusMinutes(1);
+    jdbcTemplate.update(
+        """
+        UPDATE orders
+        SET created_at = ?, expires_at = ?, status = 'PAID', payment_status = 'CANCELLING',
+            allocation_state = 'HELD', cancel_origin = 'SYSTEM_LATE_APPROVAL',
+            payment_key = ?, paid_at = ?
+        WHERE id = ?
+        """,
+        pastCreatedAt,
+        pastExpiresAt,
+        paymentKey,
+        pastExpiresAt.plusSeconds(10),
+        orderId);
+    jdbcTemplate.update(
+        """
+        INSERT INTO payment_operations (
+          order_id, kind, origin, request_id, idempotency_key,
+          status, attempt_count, next_check_at, created_at, updated_at
+        ) VALUES (?, 'CANCEL', 'SYSTEM_LATE_APPROVAL', ?, ?, 'PENDING', 0, ?, ?, ?)
+        """,
+        orderId,
+        UUID.randomUUID().toString(),
+        "cancel-late-race-" + UUID.randomUUID(),
+        now,
+        now,
+        now);
+
+    when(tossPaymentClient.lookupPayment(any()))
+        .thenReturn(TossPaymentLookupResult.approved(paymentKey, pastExpiresAt.plusSeconds(10)));
+    when(tossPaymentClient.cancelPayment(any())).thenReturn(TossCancelResult.unknown("HTTP_500"));
+
+    recoveryService.recoverPendingOperations();
+
+    Map<String, Object> unknownRow =
+        jdbcTemplate.queryForMap(
+            "SELECT status, payment_status, allocation_state FROM orders WHERE id = ?", orderId);
+    assertThat(unknownRow.get("status")).isEqualTo("PAID");
+    assertThat(unknownRow.get("payment_status")).isEqualTo("CANCEL_UNKNOWN");
+    assertThat(unknownRow.get("allocation_state")).isEqualTo("HELD");
+
+    // Simulate server restart leaving an expired IN_FLIGHT lease
+    jdbcTemplate.update(
+        "UPDATE payment_operations SET status = 'IN_FLIGHT', lease_until = ?, next_check_at = ? WHERE order_id = ? AND kind = 'CANCEL'",
+        now.minusSeconds(10),
+        now.minusSeconds(5),
+        orderId);
+    clearInvocations(tossPaymentClient);
+
+    when(tossPaymentClient.lookupPayment(any()))
+        .thenReturn(TossPaymentLookupResult.approved(paymentKey, pastExpiresAt.plusSeconds(10)));
+    when(tossPaymentClient.cancelPayment(any()))
+        .thenAnswer(inv -> {
+          Thread.sleep(150);
+          return TossCancelResult.cancelled(currentUtcNow());
+        });
+
+    ExecutorService pool = Executors.newFixedThreadPool(2);
+    CountDownLatch ready = new CountDownLatch(2);
+    CountDownLatch start = new CountDownLatch(1);
+    try {
+      Future<PaymentOperationRecoverySummary> worker1 =
+          pool.submit(() -> {
+            ready.countDown();
+            start.await();
+            return recoveryService.recoverPendingOperations();
+          });
+      Future<PaymentOperationRecoverySummary> worker2 =
+          pool.submit(() -> {
+            ready.countDown();
+            start.await();
+            return recoveryService.recoverPendingOperations();
+          });
+      ready.await();
+      start.countDown();
+      worker1.get();
+      worker2.get();
+    } finally {
+      pool.shutdownNow();
+    }
+
+    verify(tossPaymentClient, times(1)).cancelPayment(any());
+
+    Map<String, Object> cancelledRow =
+        jdbcTemplate.queryForMap(
+            "SELECT status, payment_status, allocation_state FROM orders WHERE id = ?", orderId);
+    assertThat(cancelledRow.get("status")).isEqualTo("CANCELLED");
+    assertThat(cancelledRow.get("payment_status")).isEqualTo("CANCELLED");
+    assertThat(cancelledRow.get("allocation_state")).isEqualTo("RELEASED");
     assertSaleAndMemberCounts(saleId, buyerAId, 0, 0, 0, 0);
   }
 

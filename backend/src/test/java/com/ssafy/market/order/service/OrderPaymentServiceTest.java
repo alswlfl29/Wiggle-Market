@@ -1377,6 +1377,586 @@ class OrderPaymentServiceTest {
     verify(orderMapper, never()).completeOrderApproval(anyLong(), any(), any());
   }
 
+  @Test
+  void confirmsNormallyWhenActualApprovalWasBeforeExpiresAtDespiteDelayedResponse() {
+    LocalDateTime startUtc = EXPIRES_UTC.minusSeconds(1);
+    LocalDateTime responseUtc = EXPIRES_UTC.plusSeconds(10);
+    LocalDateTime approvedAtUtc = EXPIRES_UTC.minusSeconds(1);
+    java.util.concurrent.atomic.AtomicReference<Instant> currentInstant =
+        new java.util.concurrent.atomic.AtomicReference<>(startUtc.toInstant(ZoneOffset.UTC));
+    Clock advancingClock =
+        new Clock() {
+          @Override
+          public ZoneOffset getZone() {
+            return ZoneOffset.UTC;
+          }
+
+          @Override
+          public Clock withZone(java.time.ZoneId zone) {
+            return this;
+          }
+
+          @Override
+          public Instant instant() {
+            return currentInstant.get();
+          }
+        };
+    PiiViewMapper piiViewMapper = new PiiViewMapper(piiCipher);
+    OrderProductSnapshotBuilder snapshotBuilder =
+        new OrderProductSnapshotBuilder(JsonMapper.builder().build(), piiViewMapper);
+    TransactionOperations noTx = TransactionOperations.withoutTransaction();
+    OrderService localOrderService =
+        new OrderService(
+            orderMapper,
+            categoryPolicyMapper,
+            snapshotBuilder,
+            piiCipher,
+            piiViewMapper,
+            noTx,
+            advancingClock);
+    OrderPaymentService delayedResponsePaymentService =
+        new OrderPaymentService(
+            orderMapper,
+            localOrderService,
+            snapshotBuilder,
+            tossPaymentClient,
+            noTx,
+            advancingClock);
+
+    OrderRecord readyOrder =
+        sampleOrder(
+            OrderStatus.PAYMENT_PENDING,
+            PaymentProvider.TOSS_TEST,
+            PaymentStatus.READY,
+            OrderAllocationState.HELD,
+            27_000L,
+            null,
+            EXPIRES_UTC,
+            null);
+    OrderRecord approvingOrder =
+        sampleOrder(
+            OrderStatus.PAYMENT_PENDING,
+            PaymentProvider.TOSS_TEST,
+            PaymentStatus.APPROVING,
+            OrderAllocationState.HELD,
+            27_000L,
+            PAYMENT_KEY,
+            EXPIRES_UTC,
+            null);
+    OrderRecord paidOrder =
+        sampleOrder(
+            OrderStatus.PAID,
+            PaymentProvider.TOSS_TEST,
+            PaymentStatus.SUCCEEDED,
+            OrderAllocationState.SOLD,
+            27_000L,
+            PAYMENT_KEY,
+            EXPIRES_UTC,
+            approvedAtUtc);
+
+    when(orderMapper.lockOrderByIdAndBuyerId(901L, 7L))
+        .thenReturn(Optional.of(readyOrder))
+        .thenReturn(Optional.of(approvingOrder));
+    when(orderMapper.findActivePaymentOperationKinds(901L)).thenReturn(List.of());
+    when(orderMapper.startOrderApproval(901L, PAYMENT_KEY, startUtc)).thenReturn(1);
+    doAnswer(
+            inv -> {
+              NewPaymentOperation op = inv.getArgument(0);
+              op.setId(1691L);
+              return 1;
+            })
+        .when(orderMapper)
+        .insertPaymentOperation(any(NewPaymentOperation.class));
+    when(orderMapper.lockSaleById(801L))
+        .thenReturn(
+            Optional.of(
+                new OrderSaleLockTarget(801L, 20L, 100L, 10L, 12_000L, 3_000L, "출고 안내", 2, 0)));
+    when(orderMapper.lockSaleMemberUsage(801L, 7L))
+        .thenReturn(Optional.of(new SaleMemberUsage(801L, 7L, 2, 0)));
+    when(orderMapper.lockPaymentOperationById(1691L))
+        .thenReturn(
+            Optional.of(
+                new PaymentOperationRecord(
+                    1691L,
+                    901L,
+                    "APPROVE",
+                    "BUYER",
+                    "req-delay",
+                    "approve-901-delay",
+                    "IN_FLIGHT",
+                    1,
+                    startUtc.plusSeconds(5),
+                    null,
+                    null,
+                    null,
+                    startUtc,
+                    startUtc)));
+    when(orderMapper.completeOrderApproval(901L, approvedAtUtc, responseUtc)).thenReturn(1);
+    when(orderMapper.moveSaleHeldToSold(801L, 2)).thenReturn(1);
+    when(orderMapper.moveMemberHeldToPaid(801L, 7L, 2)).thenReturn(1);
+    when(orderMapper.updatePaymentOperationOutcome(
+            1691L, "SUCCEEDED", null, null, responseUtc, responseUtc))
+        .thenReturn(1);
+    when(orderMapper.findByIdAndBuyerId(901L, 7L)).thenReturn(Optional.of(paidOrder));
+    when(orderMapper.findLatestPaymentOperation(901L)).thenReturn(Optional.empty());
+    when(tossPaymentClient.confirmPayment(any()))
+        .thenAnswer(inv -> {
+          currentInstant.set(responseUtc.toInstant(ZoneOffset.UTC));
+          return TossConfirmResult.approved(approvedAtUtc);
+        });
+
+    OrderPaymentResult result =
+        delayedResponsePaymentService.confirmPayment(
+            7L, "901", new ConfirmPaymentRequest(ORDER_NUMBER, PAYMENT_KEY, 27_000L));
+
+    assertThat(result.pending()).isFalse();
+    assertThat(result.response().result()).isEqualTo("CONFIRMED");
+    assertThat(result.response().order().status()).isEqualTo("PAID");
+    assertThat(result.response().order().allocationState()).isEqualTo("SOLD");
+    verify(orderMapper).completeOrderApproval(901L, approvedAtUtc, responseUtc);
+    verify(orderMapper).moveSaleHeldToSold(801L, 2);
+    verify(orderMapper).moveMemberHeldToPaid(801L, 7L, 2);
+    verify(orderMapper, never()).markOrderLateApprovalCancelling(anyLong(), any(), any(), any());
+  }
+
+  @Test
+  void marksLateApprovalCancellingAndEnqueuesCancelWhenApprovedAtOrAfterExpiresAt() {
+    OrderRecord readyOrder =
+        sampleOrder(
+            OrderStatus.PAYMENT_PENDING,
+            PaymentProvider.TOSS_TEST,
+            PaymentStatus.READY,
+            OrderAllocationState.HELD,
+            27_000L,
+            null,
+            EXPIRES_UTC,
+            null);
+    OrderRecord approvingOrder =
+        sampleOrder(
+            OrderStatus.PAYMENT_PENDING,
+            PaymentProvider.TOSS_TEST,
+            PaymentStatus.APPROVING,
+            OrderAllocationState.HELD,
+            27_000L,
+            PAYMENT_KEY,
+            EXPIRES_UTC,
+            null);
+    OrderRecord cancellingOrder =
+        sampleOrder(
+            OrderStatus.PAID,
+            PaymentProvider.TOSS_TEST,
+            PaymentStatus.CANCELLING,
+            OrderAllocationState.HELD,
+            27_000L,
+            PAYMENT_KEY,
+            EXPIRES_UTC,
+            EXPIRES_UTC,
+            "SYSTEM_LATE_APPROVAL");
+
+    stubPhase1Start(readyOrder, 1692L);
+    stubPhase2Locks(approvingOrder, 1692L);
+    when(orderMapper.markOrderLateApprovalCancelling(901L, PAYMENT_KEY, EXPIRES_UTC, NOW_UTC))
+        .thenReturn(1);
+    when(orderMapper.updatePaymentOperationOutcome(
+            1692L, "SUCCEEDED", null, null, NOW_UTC, NOW_UTC))
+        .thenReturn(1);
+    when(orderMapper.findByIdAndBuyerId(901L, 7L)).thenReturn(Optional.of(cancellingOrder));
+    when(orderMapper.findLatestPaymentOperation(901L)).thenReturn(Optional.empty());
+    when(tossPaymentClient.confirmPayment(any()))
+        .thenReturn(TossConfirmResult.approved(EXPIRES_UTC));
+
+    OrderPaymentResult result =
+        orderPaymentService.confirmPayment(
+            7L, "901", new ConfirmPaymentRequest(ORDER_NUMBER, PAYMENT_KEY, 27_000L));
+
+    assertThat(result.pending()).isTrue();
+    assertThat(result.response().result()).isEqualTo("CHECK_REQUIRED");
+    verify(orderMapper).markOrderLateApprovalCancelling(901L, PAYMENT_KEY, EXPIRES_UTC, NOW_UTC);
+    verify(orderMapper)
+        .insertPaymentOperation(
+            org.mockito.ArgumentMatchers.argThat((NewPaymentOperation op) ->
+                op.getOrderId() == 901L
+                    && "CANCEL".equals(op.getKind())
+                    && "SYSTEM_LATE_APPROVAL".equals(op.getOrigin())
+                    && "PENDING".equals(op.getStatus())));
+    verify(orderMapper, never()).completeOrderApproval(anyLong(), any(), any());
+    verify(orderMapper, never()).moveSaleHeldToSold(anyLong(), anyInt());
+    verify(orderMapper, never()).decrementSaleHeldQuantity(anyLong(), anyInt());
+  }
+
+  @Test
+  void marksApprovalUnknownWithUntrustedApprovalTimeWhenApprovedAtIsNull() {
+    for (LocalDateTime untrustedApprovedAt : new LocalDateTime[] {null}) {
+      org.mockito.Mockito.reset(orderMapper, tossPaymentClient);
+      OrderRecord readyOrder =
+          sampleOrder(
+              OrderStatus.PAYMENT_PENDING,
+              PaymentProvider.TOSS_TEST,
+              PaymentStatus.READY,
+              OrderAllocationState.HELD,
+              27_000L,
+              null,
+              EXPIRES_UTC,
+              null);
+      OrderRecord approvingOrder =
+          sampleOrder(
+              OrderStatus.PAYMENT_PENDING,
+              PaymentProvider.TOSS_TEST,
+              PaymentStatus.APPROVING,
+              OrderAllocationState.HELD,
+              27_000L,
+              PAYMENT_KEY,
+              EXPIRES_UTC,
+              null);
+      OrderRecord unknownOrder =
+          sampleOrder(
+              OrderStatus.PAYMENT_PENDING,
+              PaymentProvider.TOSS_TEST,
+              PaymentStatus.APPROVAL_UNKNOWN,
+              OrderAllocationState.HELD,
+              27_000L,
+              PAYMENT_KEY,
+              EXPIRES_UTC,
+              null);
+
+      stubPhase1Start(readyOrder, 1693L);
+      stubPhase2Locks(approvingOrder, 1693L);
+      when(orderMapper.markOrderApprovalUnknown(901L, NOW_UTC)).thenReturn(1);
+      when(orderMapper.updatePaymentOperationOutcome(
+              1693L, "UNKNOWN", "UNTRUSTED_APPROVAL_TIME", NOW_UTC.plusSeconds(5), null, NOW_UTC))
+          .thenReturn(1);
+      when(orderMapper.findByIdAndBuyerId(901L, 7L)).thenReturn(Optional.of(unknownOrder));
+      when(orderMapper.findLatestPaymentOperation(901L)).thenReturn(Optional.empty());
+      when(tossPaymentClient.confirmPayment(any()))
+          .thenReturn(TossConfirmResult.approved(untrustedApprovedAt));
+
+      OrderPaymentResult result =
+          orderPaymentService.confirmPayment(
+              7L, "901", new ConfirmPaymentRequest(ORDER_NUMBER, PAYMENT_KEY, 27_000L));
+
+      assertThat(result.pending()).isTrue();
+      assertThat(result.response().result()).isEqualTo("CHECK_REQUIRED");
+      verify(orderMapper).markOrderApprovalUnknown(901L, NOW_UTC);
+      verify(orderMapper)
+          .updatePaymentOperationOutcome(
+              1693L, "UNKNOWN", "UNTRUSTED_APPROVAL_TIME", NOW_UTC.plusSeconds(5), null, NOW_UTC);
+      verify(orderMapper, never()).completeOrderApproval(anyLong(), any(), any());
+      verify(orderMapper, never()).markOrderLateApprovalCancelling(anyLong(), any(), any(), any());
+    }
+  }
+
+  @Test
+  void rechecksExpiredReleasedOrderWithoutActiveOperationAcrossApprovedNotApprovedAndCancelled() {
+    OrderRecord expiredOrder =
+        sampleOrder(
+            OrderStatus.EXPIRED,
+            PaymentProvider.TOSS_TEST,
+            PaymentStatus.FAILED,
+            OrderAllocationState.RELEASED,
+            27_000L,
+            null,
+            EXPIRES_UTC,
+            null);
+
+    // 1) External APPROVED -> markOrderLateApprovalCancelling + CANCEL(SYSTEM_LATE_APPROVAL,
+    // PENDING)
+    OrderRecord cancellingOrder =
+        sampleOrder(
+            OrderStatus.PAID,
+            PaymentProvider.TOSS_TEST,
+            PaymentStatus.CANCELLING,
+            OrderAllocationState.RELEASED,
+            27_000L,
+            PAYMENT_KEY,
+            EXPIRES_UTC,
+            NOW_UTC,
+            "SYSTEM_LATE_APPROVAL");
+    when(orderMapper.findByIdAndBuyerId(901L, 7L))
+        .thenReturn(Optional.of(expiredOrder))
+        .thenReturn(Optional.of(cancellingOrder));
+    when(orderMapper.findActivePaymentOperationKinds(901L)).thenReturn(List.of());
+    when(orderMapper.lockSaleById(801L))
+        .thenReturn(
+            Optional.of(
+                new OrderSaleLockTarget(801L, 20L, 100L, 10L, 12_000L, 3_000L, "출고 안내", 0, 0)));
+    when(orderMapper.lockSaleMemberUsage(801L, 7L))
+        .thenReturn(Optional.of(new SaleMemberUsage(801L, 7L, 0, 0)));
+    when(orderMapper.lockOrderByIdAndBuyerId(901L, 7L)).thenReturn(Optional.of(expiredOrder));
+    when(orderMapper.markOrderLateApprovalCancelling(901L, PAYMENT_KEY, NOW_UTC, NOW_UTC))
+        .thenReturn(1);
+    when(orderMapper.findLatestPaymentOperation(901L)).thenReturn(Optional.empty());
+    when(tossPaymentClient.lookupPayment(any()))
+        .thenReturn(TossPaymentLookupResult.approved(PAYMENT_KEY, NOW_UTC));
+
+    OrderPaymentResult approvedResult = orderPaymentService.recheckPaymentResult(7L, "901");
+
+    assertThat(approvedResult.pending()).isTrue();
+    assertThat(approvedResult.response().result()).isEqualTo("CHECK_REQUIRED");
+    verify(orderMapper).markOrderLateApprovalCancelling(901L, PAYMENT_KEY, NOW_UTC, NOW_UTC);
+    verify(orderMapper)
+        .insertPaymentOperation(
+            org.mockito.ArgumentMatchers.argThat((NewPaymentOperation op) ->
+                op.getOrderId() == 901L
+                    && "CANCEL".equals(op.getKind())
+                    && "SYSTEM_LATE_APPROVAL".equals(op.getOrigin())
+                    && "PENDING".equals(op.getStatus())));
+
+    // 2) External NOT_APPROVED -> returns EXPIRED without DB mutation
+    org.mockito.Mockito.reset(orderMapper, tossPaymentClient);
+    when(orderMapper.findByIdAndBuyerId(901L, 7L)).thenReturn(Optional.of(expiredOrder));
+    when(orderMapper.findActivePaymentOperationKinds(901L)).thenReturn(List.of());
+    when(orderMapper.findLatestPaymentOperation(901L)).thenReturn(Optional.empty());
+    when(tossPaymentClient.lookupPayment(any()))
+        .thenReturn(TossPaymentLookupResult.notApproved("NOT_FOUND_PAYMENT"));
+
+    OrderPaymentResult notApprovedResult = orderPaymentService.recheckPaymentResult(7L, "901");
+
+    assertThat(notApprovedResult.pending()).isFalse();
+    assertThat(notApprovedResult.response().result()).isEqualTo("EXPIRED");
+    verify(orderMapper, never()).markOrderLateApprovalCancelling(anyLong(), any(), any(), any());
+    verify(orderMapper, never())
+        .completeOrderCancellation(anyLong(), any(), any(), any(), any(), any());
+    verify(orderMapper, never()).insertPaymentOperation(any());
+
+    // 3) External CANCELLED -> completeOrderCancellation(..., SYSTEM_LATE_APPROVAL, ...), no
+    // release
+    org.mockito.Mockito.reset(orderMapper, tossPaymentClient);
+    OrderRecord cancelledOrder =
+        sampleOrder(
+            OrderStatus.CANCELLED,
+            PaymentProvider.TOSS_TEST,
+            PaymentStatus.CANCELLED,
+            OrderAllocationState.RELEASED,
+            27_000L,
+            PAYMENT_KEY,
+            EXPIRES_UTC,
+            CREATED_UTC,
+            "SYSTEM_LATE_APPROVAL");
+    when(orderMapper.findByIdAndBuyerId(901L, 7L))
+        .thenReturn(Optional.of(expiredOrder))
+        .thenReturn(Optional.of(cancelledOrder));
+    when(orderMapper.findActivePaymentOperationKinds(901L)).thenReturn(List.of());
+    when(orderMapper.lockSaleById(801L))
+        .thenReturn(
+            Optional.of(
+                new OrderSaleLockTarget(801L, 20L, 100L, 10L, 12_000L, 3_000L, "출고 안내", 0, 0)));
+    when(orderMapper.lockSaleMemberUsage(801L, 7L))
+        .thenReturn(Optional.of(new SaleMemberUsage(801L, 7L, 0, 0)));
+    when(orderMapper.lockOrderByIdAndBuyerId(901L, 7L)).thenReturn(Optional.of(expiredOrder));
+    when(orderMapper.completeOrderCancellation(
+            901L, PAYMENT_KEY, CREATED_UTC, NOW_UTC, "SYSTEM_LATE_APPROVAL", NOW_UTC))
+        .thenReturn(1);
+    when(orderMapper.findLatestPaymentOperation(901L)).thenReturn(Optional.empty());
+    when(tossPaymentClient.lookupPayment(any()))
+        .thenReturn(TossPaymentLookupResult.cancelled(PAYMENT_KEY, CREATED_UTC, NOW_UTC));
+
+    OrderPaymentResult cancelledResult = orderPaymentService.recheckPaymentResult(7L, "901");
+
+    assertThat(cancelledResult.pending()).isFalse();
+    assertThat(cancelledResult.response().result()).isEqualTo("CANCELLED");
+    verify(orderMapper)
+        .completeOrderCancellation(
+            901L, PAYMENT_KEY, CREATED_UTC, NOW_UTC, "SYSTEM_LATE_APPROVAL", NOW_UTC);
+    verify(orderMapper, never()).decrementSaleHeldQuantity(anyLong(), anyInt());
+    verify(orderMapper, never()).decrementSaleSoldQuantity(anyLong(), anyInt());
+    verify(orderMapper, never()).decrementMemberHeldQuantity(anyLong(), anyLong(), anyInt());
+    verify(orderMapper, never()).decrementMemberPaidQuantity(anyLong(), anyLong(), anyInt());
+  }
+
+  @Test
+  void
+      allowsBuyerExplicitRetryCancelAfterLateApprovalRejectionAndPreservesLateOriginOnReRejection() {
+    for (OrderAllocationState state :
+        new OrderAllocationState[] {OrderAllocationState.HELD, OrderAllocationState.RELEASED}) {
+      org.mockito.Mockito.reset(orderMapper, tossPaymentClient);
+      OrderRecord paidLateOrder =
+          sampleOrder(
+              OrderStatus.PAID,
+              PaymentProvider.TOSS_TEST,
+              PaymentStatus.SUCCEEDED,
+              state,
+              27_000L,
+              PAYMENT_KEY,
+              EXPIRES_UTC,
+              CREATED_UTC,
+              "SYSTEM_LATE_APPROVAL");
+      OrderRecord cancellingLateOrder =
+          sampleOrder(
+              OrderStatus.PAID,
+              PaymentProvider.TOSS_TEST,
+              PaymentStatus.CANCELLING,
+              state,
+              27_000L,
+              PAYMENT_KEY,
+              EXPIRES_UTC,
+              CREATED_UTC,
+              "SYSTEM_LATE_APPROVAL");
+      OrderRecord cancelledOrder =
+          sampleOrder(
+              OrderStatus.CANCELLED,
+              PaymentProvider.TOSS_TEST,
+              PaymentStatus.CANCELLED,
+              OrderAllocationState.RELEASED,
+              27_000L,
+              PAYMENT_KEY,
+              EXPIRES_UTC,
+              CREATED_UTC,
+              "SYSTEM_LATE_APPROVAL");
+
+      when(orderMapper.findByIdAndBuyerId(901L, 7L))
+          .thenReturn(Optional.of(paidLateOrder))
+          .thenReturn(Optional.of(cancelledOrder));
+      when(orderMapper.lockOrderByIdAndBuyerId(901L, 7L))
+          .thenReturn(Optional.of(paidLateOrder))
+          .thenReturn(Optional.of(cancellingLateOrder));
+      when(orderMapper.findActivePaymentOperationKinds(901L)).thenReturn(List.of());
+      when(orderMapper.startOrderBuyerCancellation(901L, NOW_UTC)).thenReturn(1);
+      doAnswer(
+              inv -> {
+                NewPaymentOperation op = inv.getArgument(0);
+                op.setId(2691L);
+                return 1;
+              })
+          .when(orderMapper)
+          .insertPaymentOperation(any(NewPaymentOperation.class));
+      when(orderMapper.lockSaleById(801L))
+          .thenReturn(
+              Optional.of(
+                  new OrderSaleLockTarget(801L, 20L, 100L, 10L, 12_000L, 3_000L, "출고 안내", 2, 0)));
+      when(orderMapper.lockSaleMemberUsage(801L, 7L))
+          .thenReturn(Optional.of(new SaleMemberUsage(801L, 7L, 2, 0)));
+      when(orderMapper.lockPaymentOperationById(2691L))
+          .thenReturn(
+              Optional.of(
+                  new PaymentOperationRecord(
+                      2691L,
+                      901L,
+                      "CANCEL",
+                      "BUYER",
+                      "req-retry",
+                      "cancel-buyer-901-retry",
+                      "IN_FLIGHT",
+                      1,
+                      NOW_UTC.plusSeconds(5),
+                      null,
+                      null,
+                      null,
+                      NOW_UTC,
+                      NOW_UTC)));
+      when(orderMapper.completeOrderCancellation(
+              901L, PAYMENT_KEY, CREATED_UTC, NOW_UTC, "BUYER", NOW_UTC))
+          .thenReturn(1);
+      if (state == OrderAllocationState.HELD) {
+        when(orderMapper.decrementSaleHeldQuantity(801L, 2)).thenReturn(1);
+        when(orderMapper.decrementMemberHeldQuantity(801L, 7L, 2)).thenReturn(1);
+      }
+      when(orderMapper.updatePaymentOperationOutcome(
+              2691L, "SUCCEEDED", null, null, NOW_UTC, NOW_UTC))
+          .thenReturn(1);
+      when(orderMapper.findLatestPaymentOperation(901L)).thenReturn(Optional.empty());
+      when(tossPaymentClient.cancelPayment(any())).thenReturn(TossCancelResult.cancelled(NOW_UTC));
+
+      OrderPaymentResult result = orderPaymentService.cancelOrder(7L, "901");
+
+      assertThat(result.pending()).isFalse();
+      assertThat(result.response().result()).isEqualTo("CANCELLED");
+      verify(orderMapper).startOrderBuyerCancellation(901L, NOW_UTC);
+      verify(orderMapper)
+          .insertPaymentOperation(
+              org.mockito.ArgumentMatchers.argThat((NewPaymentOperation op) ->
+                  op.getOrderId() == 901L
+                      && "CANCEL".equals(op.getKind())
+                      && "BUYER".equals(op.getOrigin())));
+      if (state == OrderAllocationState.HELD) {
+        verify(orderMapper, times(1)).decrementSaleHeldQuantity(801L, 2);
+        verify(orderMapper, times(1)).decrementMemberHeldQuantity(801L, 7L, 2);
+        verify(orderMapper, never()).decrementSaleSoldQuantity(anyLong(), anyInt());
+      } else {
+        verify(orderMapper, never()).decrementSaleHeldQuantity(anyLong(), anyInt());
+        verify(orderMapper, never()).decrementMemberHeldQuantity(anyLong(), anyLong(), anyInt());
+        verify(orderMapper, never()).decrementSaleSoldQuantity(anyLong(), anyInt());
+      }
+    }
+
+    // Re-rejection preserves SYSTEM_LATE_APPROVAL (clearCancelOrigin = false)
+    org.mockito.Mockito.reset(orderMapper, tossPaymentClient);
+    OrderRecord paidLateOrder =
+        sampleOrder(
+            OrderStatus.PAID,
+            PaymentProvider.TOSS_TEST,
+            PaymentStatus.SUCCEEDED,
+            OrderAllocationState.HELD,
+            27_000L,
+            PAYMENT_KEY,
+            EXPIRES_UTC,
+            CREATED_UTC,
+            "SYSTEM_LATE_APPROVAL");
+    OrderRecord cancellingLateOrder =
+        sampleOrder(
+            OrderStatus.PAID,
+            PaymentProvider.TOSS_TEST,
+            PaymentStatus.CANCELLING,
+            OrderAllocationState.HELD,
+            27_000L,
+            PAYMENT_KEY,
+            EXPIRES_UTC,
+            CREATED_UTC,
+            "SYSTEM_LATE_APPROVAL");
+    when(orderMapper.findByIdAndBuyerId(901L, 7L)).thenReturn(Optional.of(paidLateOrder));
+    when(orderMapper.lockOrderByIdAndBuyerId(901L, 7L))
+        .thenReturn(Optional.of(paidLateOrder))
+        .thenReturn(Optional.of(cancellingLateOrder));
+    when(orderMapper.findActivePaymentOperationKinds(901L)).thenReturn(List.of());
+    when(orderMapper.startOrderBuyerCancellation(901L, NOW_UTC)).thenReturn(1);
+    doAnswer(
+            inv -> {
+              NewPaymentOperation op = inv.getArgument(0);
+              op.setId(2692L);
+              return 1;
+            })
+        .when(orderMapper)
+        .insertPaymentOperation(any(NewPaymentOperation.class));
+    when(orderMapper.lockSaleById(801L))
+        .thenReturn(
+            Optional.of(
+                new OrderSaleLockTarget(801L, 20L, 100L, 10L, 12_000L, 3_000L, "출고 안내", 2, 0)));
+    when(orderMapper.lockSaleMemberUsage(801L, 7L))
+        .thenReturn(Optional.of(new SaleMemberUsage(801L, 7L, 2, 0)));
+    when(orderMapper.lockPaymentOperationById(2692L))
+        .thenReturn(
+            Optional.of(
+                new PaymentOperationRecord(
+                    2692L,
+                    901L,
+                    "CANCEL",
+                    "BUYER",
+                    "req-retry-reject",
+                    "cancel-buyer-901-reject",
+                    "IN_FLIGHT",
+                    1,
+                    NOW_UTC.plusSeconds(5),
+                    null,
+                    null,
+                    null,
+                    NOW_UTC,
+                    NOW_UTC)));
+    when(orderMapper.restoreOrderAfterCancelRejected(901L, false, NOW_UTC)).thenReturn(1);
+    when(orderMapper.updatePaymentOperationOutcome(
+            2692L, "FAILED", "NOT_CANCELABLE_PAYMENT", null, NOW_UTC, NOW_UTC))
+        .thenReturn(1);
+    when(orderMapper.findLatestPaymentOperation(901L)).thenReturn(Optional.empty());
+    when(tossPaymentClient.cancelPayment(any()))
+        .thenReturn(TossCancelResult.rejected("NOT_CANCELABLE_PAYMENT"));
+
+    OrderPaymentResult rejectedResult = orderPaymentService.cancelOrder(7L, "901");
+
+    assertThat(rejectedResult.pending()).isFalse();
+    assertThat(rejectedResult.response().result()).isEqualTo("CONFIRMED");
+    verify(orderMapper).restoreOrderAfterCancelRejected(901L, false, NOW_UTC);
+    verify(orderMapper, never()).decrementSaleHeldQuantity(anyLong(), anyInt());
+    verify(orderMapper, never()).decrementSaleSoldQuantity(anyLong(), anyInt());
+  }
+
   private void stubPhase1Start(OrderRecord readyOrder, long generatedOpId) {
     when(orderMapper.lockOrderByIdAndBuyerId(901L, 7L)).thenReturn(Optional.of(readyOrder));
     when(orderMapper.findActivePaymentOperationKinds(901L)).thenReturn(List.of());

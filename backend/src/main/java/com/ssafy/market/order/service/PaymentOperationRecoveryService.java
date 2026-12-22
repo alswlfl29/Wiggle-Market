@@ -326,14 +326,34 @@ public class PaymentOperationRecoveryService {
           return new ReconcileOutcome(refreshOrder(order.id()), true, null);
         }
 
-        LocalDateTime paidAt =
-            resolvePaidAt(lookupResult.approvedAtUtc(), order.createdAt(), effectiveUpdatedAt);
+        LocalDateTime approvedAt = lookupResult.approvedAtUtc();
         String resolvedPaymentKey =
             lookupResult.paymentKey() != null && !lookupResult.paymentKey().isBlank()
                 ? lookupResult.paymentKey()
                 : order.paymentKey();
+        if (resolvedPaymentKey == null || resolvedPaymentKey.isBlank() || approvedAt == null) {
+          if (order.status() == OrderStatus.PAYMENT_PENDING
+              && (order.paymentStatus() == PaymentStatus.APPROVING
+                  || order.paymentStatus() == PaymentStatus.APPROVAL_UNKNOWN)) {
+            int orderUpdated = orderMapper.markOrderApprovalUnknown(order.id(), effectiveUpdatedAt);
+            if (orderUpdated != 1) {
+              throw new ApiException(CommonErrorCode.INTERNAL_ERROR);
+            }
+          }
+          int delaySeconds = properties.computeNextCheckDelaySeconds(operation.attemptCount());
+          updateOperationOrThrow(
+              operation.id(),
+              OPERATION_STATUS_UNKNOWN,
+              "UNTRUSTED_APPROVAL_METADATA",
+              effectiveUpdatedAt.plusSeconds(delaySeconds),
+              null,
+              effectiveUpdatedAt);
+          return new ReconcileOutcome(refreshOrder(order.id()), false, delaySeconds);
+        }
+        LocalDateTime paidAt =
+            approvedAt.isBefore(order.createdAt()) ? order.createdAt() : approvedAt;
         boolean lateApproval =
-            !paidAt.isBefore(order.expiresAt())
+            !approvedAt.isBefore(order.expiresAt())
                 || order.status() == OrderStatus.EXPIRED
                 || order.allocationState() != OrderAllocationState.HELD;
 
@@ -555,7 +575,8 @@ public class PaymentOperationRecoveryService {
               || order.paymentStatus() == PaymentStatus.CANCEL_UNKNOWN)) {
         boolean clearCancelOrigin =
             OPERATION_ORIGIN_BUYER.equals(operation.origin())
-                && order.allocationState() == OrderAllocationState.SOLD;
+                && order.allocationState() == OrderAllocationState.SOLD
+                && !OPERATION_ORIGIN_SYSTEM_LATE_APPROVAL.equals(order.cancelOrigin());
         int orderUpdated =
             orderMapper.restoreOrderAfterCancelRejected(
                 order.id(), clearCancelOrigin, effectiveUpdatedAt);
