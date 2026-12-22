@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper
+    PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+    "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ssafy.market.batch.mapper.TicketingLogBatchMapper">
+
+  <select
+      id="findOrderReservationLogs"
+      resultType="com.ssafy.market.batch.domain.OrderReservationLogRow">
+    SELECT
+      id,
+      sale_id,
+      quantity,
+      state,
+      expires_at,
+      consumed_at,
+      released_at,
+      created_at,
+      updated_at
+    FROM order_reservations
+    <where>
+      <if test="lastUpdatedAt != null and lastId != null">
+        (updated_at &gt; #{lastUpdatedAt}
+          OR (updated_at = #{lastUpdatedAt} AND id &gt; #{lastId}))
+      </if>
+    </where>
+    ORDER BY updated_at ASC, id ASC
+    LIMIT #{limit}
+  </select>
+
+  <select
+      id="findOrderLogs"
+      resultType="com.ssafy.market.batch.domain.OrderLogRow">
+    SELECT
+      id,
+      reservation_id,
+      order_number,
+      sale_id,
+      unit_price,
+      quantity,
+      delivery_fee,
+      total_amount,
+      status,
+      allocation_state,
+      payment_provider,
+      payment_status,
+      cancel_origin,
+      expires_at,
+      paid_at,
+      cancelled_at,
+      created_at,
+      updated_at
+    FROM orders
+    <where>
+      <if test="lastUpdatedAt != null and lastId != null">
+        (updated_at &gt; #{lastUpdatedAt}
+          OR (updated_at = #{lastUpdatedAt} AND id &gt; #{lastId}))
+      </if>
+    </where>
+    ORDER BY updated_at ASC, id ASC
+    LIMIT #{limit}
+  </select>
+
+  <select
+      id="findPaymentOperationLogs"
+      resultType="com.ssafy.market.batch.domain.PaymentOperationLogRow">
+    SELECT
+      id,
+      order_id,
+      kind,
+      origin,
+      status,
+      attempt_count,
+      provider_error_code,
+      next_check_at,
+      lease_until,
+      finished_at,
+      created_at,
+      updated_at
+    FROM payment_operations
+    <where>
+      <if test="lastUpdatedAt != null and lastId != null">
+        (updated_at &gt; #{lastUpdatedAt}
+          OR (updated_at = #{lastUpdatedAt} AND id &gt; #{lastId}))
+      </if>
+    </where>
+    ORDER BY updated_at ASC, id ASC
+    LIMIT #{limit}
+  </select>
+
+</mapper>

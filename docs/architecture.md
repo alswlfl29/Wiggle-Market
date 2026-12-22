@@ -6,7 +6,7 @@
 
 - **백엔드:** Eclipse Temurin JDK 21.0.13.1+2 · Spring Boot 4.1.3 · Maven 3.10.3 + Maven Wrapper · MyBatis Spring Boot Starter 4.1.0 · Lombok(Spring Boot 관리 버전) · SpringDoc OpenAPI 3.3.0(`/swagger-ui/index.html`, `/v3/api-docs`).
 - **DB:** 로컬 MySQL 8.4.13 (8.4 LTS), SQL 수동 관리. 현재 설치·연결 검증한 버전으로 사용자 확정(2026-12-16).
-- **배치:** Spring Batch 도입 확정, 티켓팅 DB 로그 주기 수집. 버전·상세 설계 미정.
+- **배치:** Spring Batch (`spring-boot-starter-batch`, Spring Boot 4.1.3 관리 버전 · `ResourcelessJobRepository`), 티켓팅 DB(`order_reservations`·`orders`·`payment_operations`) 비민감 상태/작업 로그 5분 주기 수집 → 로컬 JSONL(`backend/data/batch/ticketing-logs/`) 저장.
 - **선택 도입:** Pinia(공유 상태), TanStack Vue Query(복잡한 서버 캐싱), FCM(추후 검토). Vue DevTools·VueUse·nprogress는 필수가 아닙니다.
 
 | 프론트 도구 | 고정 버전 |

@@ -31,4 +31,8 @@
 
 - **AUTH-08 · 기능명세서 F-02 · #102** → 사칭·비속어 닉네임의 금지 목록과 판정은 이번 구현 범위에서 보류한다. 닉네임 2~20자·한글/영문/숫자/밑줄·숫자만인 명칭/전화번호 형태 거부·중복 방지·본인 현재값 유지 조건은 적용한다. → **2026-12-23 · 사용자 결정: “사칭·비속어 닉네임의 금지 목록과 판정은 일단 패스”**
 
+## 티켓팅 DB 로그 주기 수집 배치 · 2026-12-23
+
+- **architecture.md §1 · #156** → Spring Batch는 Spring Boot 4.1.3 관리 버전(`spring-boot-starter-batch`, `ResourcelessJobRepository`)을 사용한다. 수집 대상은 `order_reservations`·`orders`·`payment_operations` 3개 테이블의 비민감 상태/작업 로그(개인정보·토큰·`payment_key`·`request_id`·`idempotency_key` 제외, 읽기 전용 조회로 결제 상태 미변경)로 확정한다. 저장 위치는 DB 스키마 변경 없이 로컬 파일(`backend/data/batch/ticketing-logs/` 하위 JSONL·체크포인트·실행 이력), 기본 주기는 5분(`app.batch.ticketing-log.fixed-delay-ms: 300000`)으로 확정한다. → **2026-12-23 · 사용자 승인 (`#156`)**
+
 확정 시 **대상 명세·절/API ID → 변경 내용 → 확정일·사용자 결정 근거**만 짧게 남깁니다. 제안·보류·작업 경과는 변경 결정으로 기록하지 않습니다.
