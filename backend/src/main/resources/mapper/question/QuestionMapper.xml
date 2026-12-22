@@ -36,6 +36,11 @@
   FROM product_questions q JOIN members m ON m.id=q.author_id
   LEFT JOIN question_answers a ON a.id=q.answer_id AND a.question_id=q.id AND a.deleted_at IS NULL
  </sql>
+ <select id="findSellerDeletedQuestion" resultType="com.ssafy.market.question.domain.DeletedQuestionRecord">
+  SELECT q.id,q.author_id,q.created_at,q.deleted_at
+  FROM product_questions q JOIN sales s ON s.id=q.sale_id
+  WHERE q.id=#{questionId} AND q.sale_id=#{saleId} AND s.seller_id=#{sellerId} AND q.deleted_at IS NOT NULL
+ </select>
  <select id="saleExists" resultType="boolean">
   SELECT EXISTS(SELECT 1 FROM sales WHERE id=#{saleId})
  </select>

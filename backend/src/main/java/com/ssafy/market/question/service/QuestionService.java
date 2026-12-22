@@ -63,6 +63,25 @@ public class QuestionService {
         counts);
   }
 
+  public Object sellerDetail(long sellerId, String saleId, String questionId) {
+    long sale = parseId(saleId, "sale_id");
+    long id = parseId(questionId, "question_id");
+    var deleted = mapper.findSellerDeletedQuestion(id, sale, sellerId);
+    if (deleted.isPresent()) {
+      var q = deleted.get();
+      return new com.ssafy.market.question.dto.response.DeletedQuestionResponse(
+          Long.toString(q.id()),
+          Long.toString(q.authorId()),
+          time(q.createdAt()),
+          time(q.deletedAt()));
+    }
+    QuestionRecord q = load(id, sellerId, MemberRole.SELLER);
+    if (q.saleId() != sale) {
+      throw missing();
+    }
+    return response(q, false);
+  }
+
   public QuestionResponse detail(AuthenticatedMember viewer, String questionId) {
     if (viewer.role() != MemberRole.MEMBER && viewer.role() != MemberRole.SELLER) {
       throw new ApiException(CommonErrorCode.FORBIDDEN);

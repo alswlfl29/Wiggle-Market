@@ -19,10 +19,15 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional(readOnly = true)
 class QuestionMapperReadOnlyIT {
   @Autowired QuestionMapper mapper;
+  @Autowired AnswerMapper answers;
 
   @Test
   void executesPrivateReadQueriesOnMySql() {
     assertThat(mapper.saleExists(0)).isFalse();
+    assertThat(mapper.findSellerDeletedQuestion(0, 0, 0)).isEmpty();
+    assertThat(answers.ownsQuestion(0, 0)).isFalse();
+    assertThat(answers.findQuestionId(0)).isEmpty();
+    assertThat(answers.findAnswer(0)).isEmpty();
     assertThat(mapper.findVisibleQuestion(0, 0, "MEMBER")).isEmpty();
     assertThat(mapper.findVisibleQuestion(0, 0, "SELLER")).isEmpty();
     assertThat(mapper.findMyQuestions(0, 0, null, 21, 0)).isEmpty();

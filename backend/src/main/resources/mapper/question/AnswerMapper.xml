@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ssafy.market.question.mapper.AnswerMapper">
+ <sql id="columns">id, question_id, author_id, body, created_at, updated_at, deleted_at</sql>
+ <select id="ownsQuestion" resultType="boolean">
+  SELECT EXISTS(SELECT 1 FROM product_questions q JOIN sales s ON s.id=q.sale_id
+   WHERE q.id=#{questionId} AND s.seller_id=#{sellerId})
+ </select>
+ <select id="findQuestionId" resultType="long">
+  SELECT question_id FROM question_answers WHERE id=#{answerId}
+ </select>
+ <select id="lockAnswer" resultType="com.ssafy.market.question.domain.AnswerRecord">
+  SELECT <include refid="columns"/> FROM question_answers WHERE id=#{answerId} AND question_id=#{questionId} FOR UPDATE
+ </select>
+ <select id="findAnswer" resultType="com.ssafy.market.question.domain.AnswerRecord">
+  SELECT <include refid="columns"/> FROM question_answers WHERE id=#{answerId} AND deleted_at IS NULL
+ </select>
+ <insert id="insertAnswer" useGeneratedKeys="true" keyProperty="id">
+  INSERT INTO question_answers (question_id,author_id,body) VALUES (#{questionId},#{authorId},#{body})
+ </insert>
+ <update id="linkAnswer">
+  UPDATE product_questions SET answer_id=#{answerId}
+  WHERE id=#{questionId} AND deleted_at IS NULL AND answer_id IS NULL
+ </update>
+ <update id="unlinkAnswer">
+  UPDATE product_questions SET answer_id=NULL WHERE id=#{questionId} AND answer_id=#{answerId}
+ </update>
+ <update id="updateAnswer">
+  UPDATE question_answers SET body=#{body},updated_at=#{now} WHERE id=#{answerId} AND deleted_at IS NULL
+ </update>
+</mapper>
