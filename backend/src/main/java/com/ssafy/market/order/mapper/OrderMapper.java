@@ -108,6 +108,9 @@ public interface OrderMapper {
       @Param("paidAt") LocalDateTime paidAt,
       @Param("updatedAt") LocalDateTime updatedAt);
 
+  int startOrderBuyerCancellation(
+      @Param("orderId") long orderId, @Param("updatedAt") LocalDateTime updatedAt);
+
   int completeOrderCancellation(
       @Param("orderId") long orderId,
       @Param("paymentKey") String paymentKey,

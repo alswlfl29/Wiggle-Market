@@ -120,6 +120,18 @@ public class OrderController {
     return ResponseEntity.ok(result.response());
   }
 
+  @PostMapping("/{order_id}/cancellation")
+  @RequireRole(MemberRole.MEMBER)
+  public ResponseEntity<OrderResultResponse> cancelOrder(
+      @PathVariable("order_id") String orderId, HttpServletRequest httpRequest) {
+    AuthenticatedMember member = requireAuthenticatedMember(httpRequest);
+    OrderPaymentResult result = orderPaymentService.cancelOrder(member.id(), orderId);
+    if (result.pending()) {
+      return ResponseEntity.accepted().body(result.response());
+    }
+    return ResponseEntity.ok(result.response());
+  }
+
   private AuthenticatedMember requireAuthenticatedMember(HttpServletRequest httpRequest) {
     AuthenticatedMember member =
         (AuthenticatedMember) httpRequest.getAttribute(MemberAuthInterceptor.MEMBER_ATTRIBUTE);
