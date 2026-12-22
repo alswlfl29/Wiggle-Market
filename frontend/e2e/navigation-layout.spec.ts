@@ -91,6 +91,54 @@ test.describe('mobile navigation and layout (390x844)', () => {
       });
     });
 
+    await page.route('**/api/v1/categories', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          data: { items: [] },
+          meta: {
+            request_id: 'req-e2e-nav-cat',
+            server_time: '2026-12-14T01:00:00.000000Z',
+          },
+        }),
+      });
+    });
+
+    await page.route('**/api/v1/sales?*', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          data: {
+            items: [
+              {
+                id: 'sample-1',
+                product_id: '601',
+                title: '아기 블록 기본 세트',
+                category_id: '11',
+                seller: { id: '20', display_name: '봄봄키즈' },
+                representative_image: null,
+                unit_price: 24000,
+                delivery_fee: 3000,
+                starts_at: '2026-12-14T01:00:00.000000Z',
+                ends_at: '2026-12-14T09:00:00.000000Z',
+                display_status: 'ON_SALE',
+                remaining_quantity: 28,
+              },
+            ],
+            page: 1,
+            size: 20,
+            has_next: false,
+          },
+          meta: {
+            request_id: 'req-e2e-nav-sales',
+            server_time: '2026-12-14T01:00:00.000000Z',
+          },
+        }),
+      });
+    });
+
     await page.goto('/ticketing');
     await page.getByRole('link', { name: /아기 블록 기본 세트/ }).click();
     await expect(page).toHaveURL('/ticketing/sample-1');
