@@ -8,6 +8,7 @@ import com.ssafy.market.auth.security.MemberRole;
 import com.ssafy.market.common.error.ApiException;
 import com.ssafy.market.common.error.CommonErrorCode;
 import com.ssafy.market.trade.dto.request.TradeReservationConfirmRequest;
+import com.ssafy.market.trade.dto.response.TradeReservationActionResponse;
 import com.ssafy.market.trade.error.TradeErrorCode;
 import com.ssafy.market.trade.service.TradeReservationConfirmResult;
 import com.ssafy.market.trade.service.TradeReservationService;
@@ -332,6 +333,258 @@ class TradeReservationMySqlIT {
     assertThat(totalReservations).isEqualTo(0);
   }
 
+  @Test
+  void cancelReturnsPostToAvailableAllowsReconfirmAndPreservesSubsequentPostStatusOnStaleReplay() {
+    long postId = insertTradePost(authorId);
+    long convA = insertConversation(postId, requesterAId);
+    long convB = insertConversation(postId, requesterBId);
+    insertUserMessage(convA, requesterAId, 1L, "안녕하세요, 구매하고 싶어요.");
+    insertUserMessage(convB, requesterBId, 1L, "저도 관심 있어요.");
+    AuthenticatedMember author = new AuthenticatedMember(authorId, MemberRole.MEMBER);
+
+    TradeReservationConfirmResult confirmedA =
+        tradeReservationService.confirmReservation(
+            author, String.valueOf(postId), confirmRequest(String.valueOf(convA), null));
+    String reservationAId = confirmedA.response().reservation().id();
+
+    TradeReservationActionResponse cancelledA =
+        tradeReservationService.cancelReservation(author, reservationAId);
+    assertThat(cancelledA.reservation().status()).isEqualTo("CANCELLED");
+    assertThat(cancelledA.reservation().endedAt()).isNotNull();
+    assertThat(cancelledA.postStatus()).isEqualTo("AVAILABLE");
+    assertThat(cancelledA.systemMessage().systemEvent()).isEqualTo("CANCELLED");
+    assertThat(cancelledA.systemMessage().body()).isEqualTo("거래 예약이 취소되었습니다.");
+    assertThat(cancelledA.systemMessage().sequenceNo()).isEqualTo("3");
+
+    Long cancelledBy =
+        jdbcTemplate.queryForObject(
+            "SELECT cancelled_by FROM trade_reservations WHERE id = ?",
+            Long.class,
+            Long.parseLong(reservationAId));
+    assertThat(cancelledBy).isEqualTo(authorId);
+
+    // Other requester's conversation and existing USER messages remain intact
+    Integer convBMsgCount =
+        jdbcTemplate.queryForObject(
+            "SELECT COUNT(*) FROM messages WHERE conversation_id = ?", Integer.class, convB);
+    assertThat(convBMsgCount).isEqualTo(1);
+
+    // Reconfirm with requester B succeeds after cancellation
+    TradeReservationConfirmResult confirmedB =
+        tradeReservationService.confirmReservation(
+            author, String.valueOf(postId), confirmRequest(String.valueOf(convB), reservationAId));
+    assertThat(confirmedB.created()).isTrue();
+    assertThat(confirmedB.response().postStatus()).isEqualTo("RESERVED");
+
+    // Stale cancel replay on reservation A preserves current RESERVED post_status
+    TradeReservationActionResponse staleReplay =
+        tradeReservationService.cancelReservation(author, reservationAId);
+    assertThat(staleReplay.reservation().id()).isEqualTo(reservationAId);
+    assertThat(staleReplay.reservation().status()).isEqualTo("CANCELLED");
+    assertThat(staleReplay.postStatus()).isEqualTo("RESERVED");
+    assertThat(staleReplay.systemMessage().id()).isEqualTo(cancelledA.systemMessage().id());
+
+    String dbPostStatus =
+        jdbcTemplate.queryForObject(
+            "SELECT status FROM trade_posts WHERE id = ?", String.class, postId);
+    assertThat(dbPostStatus).isEqualTo("RESERVED");
+
+    // Trying to complete already-cancelled reservation A fails with RESERVATION_CANCELLED
+    assertThatThrownBy(() -> tradeReservationService.completeReservation(author, reservationAId))
+        .isInstanceOf(ApiException.class)
+        .extracting(ex -> ((ApiException) ex).errorCode())
+        .isEqualTo(TradeErrorCode.RESERVATION_CANCELLED);
+
+    Integer convAMsgCount =
+        jdbcTemplate.queryForObject(
+            "SELECT COUNT(*) FROM messages WHERE conversation_id = ?", Integer.class, convA);
+    assertThat(convAMsgCount).isEqualTo(3);
+  }
+
+  @Test
+  void completeIsIrreversibleIdempotentAndPreservesExistingConversations() {
+    long postId = insertTradePost(authorId);
+    long convA = insertConversation(postId, requesterAId);
+    long convB = insertConversation(postId, requesterBId);
+    insertUserMessage(convA, requesterAId, 1L, "직거래 가능할까요?");
+    insertUserMessage(convB, requesterBId, 1L, "줄 서봅니다.");
+    AuthenticatedMember author = new AuthenticatedMember(authorId, MemberRole.MEMBER);
+
+    TradeReservationConfirmResult confirmed =
+        tradeReservationService.confirmReservation(
+            author, String.valueOf(postId), confirmRequest(String.valueOf(convA), null));
+    String reservationId = confirmed.response().reservation().id();
+
+    TradeReservationActionResponse completed =
+        tradeReservationService.completeReservation(author, reservationId);
+    assertThat(completed.reservation().status()).isEqualTo("COMPLETED");
+    assertThat(completed.reservation().endedAt()).isNotNull();
+    assertThat(completed.postStatus()).isEqualTo("COMPLETED");
+    assertThat(completed.systemMessage().systemEvent()).isEqualTo("COMPLETED");
+    assertThat(completed.systemMessage().body()).isEqualTo("거래가 완료되었습니다.");
+    assertThat(completed.systemMessage().sequenceNo()).isEqualTo("3");
+
+    Long cancelledBy =
+        jdbcTemplate.queryForObject(
+            "SELECT cancelled_by FROM trade_reservations WHERE id = ?",
+            Long.class,
+            Long.parseLong(reservationId));
+    assertThat(cancelledBy).isNull();
+
+    // Idempotent replay returns exact same result without duplicating system message
+    TradeReservationActionResponse replay =
+        tradeReservationService.completeReservation(author, reservationId);
+    assertThat(replay.reservation().id()).isEqualTo(reservationId);
+    assertThat(replay.systemMessage().id()).isEqualTo(completed.systemMessage().id());
+    assertThat(replay.postStatus()).isEqualTo("COMPLETED");
+
+    // Cannot cancel completed reservation or confirm new reservation on completed post
+    assertThatThrownBy(() -> tradeReservationService.cancelReservation(author, reservationId))
+        .isInstanceOf(ApiException.class)
+        .extracting(ex -> ((ApiException) ex).errorCode())
+        .isEqualTo(TradeErrorCode.RESERVATION_ALREADY_COMPLETED);
+    assertThatThrownBy(() ->
+            tradeReservationService.confirmReservation(
+                author,
+                String.valueOf(postId),
+                confirmRequest(String.valueOf(convB), reservationId)))
+        .isInstanceOf(ApiException.class)
+        .extracting(ex -> ((ApiException) ex).errorCode())
+        .isEqualTo(CommonErrorCode.STATE_CONFLICT);
+
+    // Existing conversations and USER messages are preserved
+    Integer convAMsgCount =
+        jdbcTemplate.queryForObject(
+            "SELECT COUNT(*) FROM messages WHERE conversation_id = ?", Integer.class, convA);
+    Integer convBMsgCount =
+        jdbcTemplate.queryForObject(
+            "SELECT COUNT(*) FROM messages WHERE conversation_id = ?", Integer.class, convB);
+    assertThat(convAMsgCount).isEqualTo(3);
+    assertThat(convBMsgCount).isEqualTo(1);
+  }
+
+  @Test
+  void buyerAndOtherMemberCannotCancelOrCompleteReservation() {
+    long postId = insertTradePost(authorId);
+    long convA = insertConversation(postId, requesterAId);
+    AuthenticatedMember author = new AuthenticatedMember(authorId, MemberRole.MEMBER);
+    AuthenticatedMember buyer = new AuthenticatedMember(requesterAId, MemberRole.MEMBER);
+    AuthenticatedMember other = new AuthenticatedMember(requesterBId, MemberRole.MEMBER);
+
+    TradeReservationConfirmResult confirmed =
+        tradeReservationService.confirmReservation(
+            author, String.valueOf(postId), confirmRequest(String.valueOf(convA), null));
+    String reservationId = confirmed.response().reservation().id();
+
+    assertThatThrownBy(() -> tradeReservationService.cancelReservation(buyer, reservationId))
+        .isInstanceOf(ApiException.class)
+        .extracting(ex -> ((ApiException) ex).errorCode())
+        .isEqualTo(CommonErrorCode.RESOURCE_NOT_FOUND);
+    assertThatThrownBy(() -> tradeReservationService.completeReservation(buyer, reservationId))
+        .isInstanceOf(ApiException.class)
+        .extracting(ex -> ((ApiException) ex).errorCode())
+        .isEqualTo(CommonErrorCode.RESOURCE_NOT_FOUND);
+    assertThatThrownBy(() -> tradeReservationService.cancelReservation(other, reservationId))
+        .isInstanceOf(ApiException.class)
+        .extracting(ex -> ((ApiException) ex).errorCode())
+        .isEqualTo(CommonErrorCode.RESOURCE_NOT_FOUND);
+    assertThatThrownBy(() -> tradeReservationService.completeReservation(other, reservationId))
+        .isInstanceOf(ApiException.class)
+        .extracting(ex -> ((ApiException) ex).errorCode())
+        .isEqualTo(CommonErrorCode.RESOURCE_NOT_FOUND);
+
+    String dbPostStatus =
+        jdbcTemplate.queryForObject(
+            "SELECT status FROM trade_posts WHERE id = ?", String.class, postId);
+    assertThat(dbPostStatus).isEqualTo("RESERVED");
+  }
+
+  @Test
+  void concurrentCancelAndCompleteAllowsExactlyOneOutcomeAndSingleSystemMessage() throws Exception {
+    long postId = insertTradePost(authorId);
+    long convA = insertConversation(postId, requesterAId);
+    AuthenticatedMember author = new AuthenticatedMember(authorId, MemberRole.MEMBER);
+
+    TradeReservationConfirmResult confirmed =
+        tradeReservationService.confirmReservation(
+            author, String.valueOf(postId), confirmRequest(String.valueOf(convA), null));
+    String reservationId = confirmed.response().reservation().id();
+
+    ExecutorService pool = Executors.newFixedThreadPool(2);
+    CountDownLatch ready = new CountDownLatch(2);
+    CountDownLatch start = new CountDownLatch(1);
+    try {
+      Future<Object> cancelFuture =
+          pool.submit(() -> {
+            ready.countDown();
+            start.await();
+            try {
+              return tradeReservationService.cancelReservation(author, reservationId);
+            } catch (ApiException ex) {
+              return ex;
+            }
+          });
+      Future<Object> completeFuture =
+          pool.submit(() -> {
+            ready.countDown();
+            start.await();
+            try {
+              return tradeReservationService.completeReservation(author, reservationId);
+            } catch (ApiException ex) {
+              return ex;
+            }
+          });
+
+      ready.await();
+      start.countDown();
+
+      Object cancelResult = cancelFuture.get();
+      Object completeResult = completeFuture.get();
+
+      boolean cancelWon = cancelResult instanceof TradeReservationActionResponse;
+      boolean completeWon = completeResult instanceof TradeReservationActionResponse;
+      assertThat(cancelWon ^ completeWon).isTrue();
+
+      if (cancelWon) {
+        assertThat(completeResult).isInstanceOf(ApiException.class);
+        assertThat(((ApiException) completeResult).errorCode())
+            .isEqualTo(TradeErrorCode.RESERVATION_CANCELLED);
+        assertThat(
+                jdbcTemplate.queryForObject(
+                    "SELECT status FROM trade_posts WHERE id = ?", String.class, postId))
+            .isEqualTo("AVAILABLE");
+        assertThat(
+                jdbcTemplate.queryForObject(
+                    "SELECT status FROM trade_reservations WHERE id = ?",
+                    String.class,
+                    Long.parseLong(reservationId)))
+            .isEqualTo("CANCELLED");
+      } else {
+        assertThat(cancelResult).isInstanceOf(ApiException.class);
+        assertThat(((ApiException) cancelResult).errorCode())
+            .isEqualTo(TradeErrorCode.RESERVATION_ALREADY_COMPLETED);
+        assertThat(
+                jdbcTemplate.queryForObject(
+                    "SELECT status FROM trade_posts WHERE id = ?", String.class, postId))
+            .isEqualTo("COMPLETED");
+        assertThat(
+                jdbcTemplate.queryForObject(
+                    "SELECT status FROM trade_reservations WHERE id = ?",
+                    String.class,
+                    Long.parseLong(reservationId)))
+            .isEqualTo("COMPLETED");
+      }
+
+      // 1 RESERVED + 1 winner (CANCELLED or COMPLETED) = exactly 2 system messages
+      Integer totalMessages =
+          jdbcTemplate.queryForObject(
+              "SELECT COUNT(*) FROM messages WHERE conversation_id = ?", Integer.class, convA);
+      assertThat(totalMessages).isEqualTo(2);
+    } finally {
+      pool.shutdownNow();
+    }
+  }
+
   private TradeReservationConfirmRequest confirmRequest(
       String conversationId, String expectedLatestReservationId) {
     TradeReservationConfirmRequest req = new TradeReservationConfirmRequest();
@@ -460,5 +713,30 @@ class TradeReservationMySqlIT {
         },
         kh);
     return kh.getKey().longValue();
+  }
+
+  private void insertUserMessage(long conversationId, long senderId, long seqNo, String body) {
+    LocalDateTime now =
+        LocalDateTime.ofInstant(Instant.now().truncatedTo(ChronoUnit.MICROS), ZoneOffset.UTC);
+    jdbcTemplate.update(
+        """
+        INSERT INTO messages (
+          conversation_id, kind, sender_id, client_request_id, reservation_id, system_event,
+          sequence_no, body, created_at, updated_at
+        ) VALUES (?, 'USER', ?, ?, NULL, NULL, ?, ?, ?, ?)
+        """,
+        conversationId,
+        senderId,
+        UUID.randomUUID().toString(),
+        seqNo,
+        body,
+        now,
+        now);
+    jdbcTemplate.update(
+        "UPDATE conversations SET last_sequence = ?, last_message_at = ?, updated_at = ? WHERE id = ?",
+        seqNo,
+        now,
+        now,
+        conversationId);
   }
 }

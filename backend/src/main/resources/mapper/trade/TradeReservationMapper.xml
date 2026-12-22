@@ -37,6 +37,12 @@
     </constructor>
   </resultMap>
 
+  <select id="findPostIdByReservationId" resultType="java.lang.Long">
+    SELECT post_id
+    FROM trade_reservations
+    WHERE id = #{reservationId}
+  </select>
+
   <select id="lockReservationsByPostId" resultMap="TradeReservationRowResultMap">
     SELECT
       id,
@@ -60,6 +66,19 @@
       last_message_at
     FROM conversations
     WHERE id = #{conversationId}
+    FOR UPDATE
+  </select>
+
+  <select id="lockConversationByPostAndRequester" resultMap="ConversationLockRowResultMap">
+    SELECT
+      id,
+      post_id,
+      requester_id,
+      last_sequence,
+      last_message_at
+    FROM conversations
+    WHERE post_id = #{postId}
+      AND requester_id = #{requesterId}
     FOR UPDATE
   </select>
 
@@ -94,6 +113,26 @@
       AND status = 'AVAILABLE'
   </update>
 
+  <update id="markPostAvailable">
+    UPDATE trade_posts
+    SET
+      status = 'AVAILABLE',
+      updated_at = #{updatedAt}
+    WHERE id = #{postId}
+      AND deleted_at IS NULL
+      AND status = 'RESERVED'
+  </update>
+
+  <update id="markPostCompleted">
+    UPDATE trade_posts
+    SET
+      status = 'COMPLETED',
+      updated_at = #{updatedAt}
+    WHERE id = #{postId}
+      AND deleted_at IS NULL
+      AND status = 'RESERVED'
+  </update>
+
   <insert
       id="insertReservation"
       parameterType="com.ssafy.market.trade.domain.NewTradeReservationCommand"
@@ -118,6 +157,28 @@
       #{createdAt}
     )
   </insert>
+
+  <update id="markReservationCancelled">
+    UPDATE trade_reservations
+    SET
+      status = 'CANCELLED',
+      cancelled_by = #{cancelledBy},
+      ended_at = #{endedAt},
+      updated_at = #{endedAt}
+    WHERE id = #{reservationId}
+      AND status = 'RESERVED'
+  </update>
+
+  <update id="markReservationCompleted">
+    UPDATE trade_reservations
+    SET
+      status = 'COMPLETED',
+      cancelled_by = NULL,
+      ended_at = #{endedAt},
+      updated_at = #{endedAt}
+    WHERE id = #{reservationId}
+      AND status = 'RESERVED'
+  </update>
 
   <insert
       id="insertSystemMessage"
@@ -149,6 +210,28 @@
       #{createdAt}
     )
   </insert>
+
+  <update id="markReservationCancelled">
+    UPDATE trade_reservations
+    SET
+      status = 'CANCELLED',
+      cancelled_by = #{cancelledBy},
+      ended_at = #{endedAt},
+      updated_at = #{endedAt}
+    WHERE id = #{reservationId}
+      AND status = 'RESERVED'
+  </update>
+
+  <update id="markReservationCompleted">
+    UPDATE trade_reservations
+    SET
+      status = 'COMPLETED',
+      cancelled_by = NULL,
+      ended_at = #{endedAt},
+      updated_at = #{endedAt}
+    WHERE id = #{reservationId}
+      AND status = 'RESERVED'
+  </update>
 
   <update id="advanceConversationLastMessage">
     UPDATE conversations
