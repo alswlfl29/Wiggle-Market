@@ -183,6 +183,27 @@
     </constructor>
   </resultMap>
 
+  <resultMap
+      id="PaymentOperationRecordResultMap"
+      type="com.ssafy.market.order.domain.PaymentOperationRecord">
+    <constructor>
+      <idArg column="id" javaType="_long" />
+      <arg column="order_id" javaType="_long" />
+      <arg column="kind" javaType="java.lang.String" />
+      <arg column="origin" javaType="java.lang.String" />
+      <arg column="request_id" javaType="java.lang.String" />
+      <arg column="idempotency_key" javaType="java.lang.String" />
+      <arg column="status" javaType="java.lang.String" />
+      <arg column="attempt_count" javaType="_int" />
+      <arg column="next_check_at" javaType="java.time.LocalDateTime" />
+      <arg column="lease_until" javaType="java.time.LocalDateTime" />
+      <arg column="provider_error_code" javaType="java.lang.String" />
+      <arg column="finished_at" javaType="java.time.LocalDateTime" />
+      <arg column="created_at" javaType="java.time.LocalDateTime" />
+      <arg column="updated_at" javaType="java.time.LocalDateTime" />
+    </constructor>
+  </resultMap>
+
   <select id="findByBuyerIdAndClientRequestId" resultMap="OrderRecordResultMap">
     SELECT
       id,
@@ -512,5 +533,169 @@
     WHERE order_id = #{orderId}
       AND active_guard = 1
   </select>
+
+  <select id="lockOrderByIdAndBuyerId" resultMap="OrderRecordResultMap">
+    SELECT
+      id,
+      reservation_id,
+      order_number,
+      sale_id,
+      buyer_id,
+      client_request_id,
+      unit_price,
+      quantity,
+      delivery_fee,
+      total_amount,
+      CAST(product_snapshot AS CHAR) AS product_snapshot,
+      dispatch_notice,
+      status,
+      allocation_state,
+      expires_at,
+      paid_at,
+      cancelled_at,
+      payment_provider,
+      payment_key,
+      payment_status,
+      cancel_origin,
+      recipient_name_enc,
+      phone_enc,
+      postal_code,
+      road_address_enc,
+      detail_address_enc,
+      delivery_request_enc,
+      created_at,
+      updated_at
+    FROM orders
+    WHERE id = #{orderId}
+      AND buyer_id = #{buyerId}
+    FOR UPDATE
+  </select>
+
+  <update id="startOrderApproval">
+    UPDATE orders
+    SET payment_status = 'APPROVING',
+        payment_key = #{paymentKey},
+        updated_at = #{updatedAt}
+    WHERE id = #{orderId}
+      AND status = 'PAYMENT_PENDING'
+      AND payment_status = 'READY'
+      AND allocation_state = 'HELD'
+      AND payment_key IS NULL
+  </update>
+
+  <update id="completeOrderApproval">
+    UPDATE orders
+    SET status = 'PAID',
+        payment_status = 'SUCCEEDED',
+        allocation_state = 'SOLD',
+        paid_at = #{paidAt},
+        updated_at = #{updatedAt}
+    WHERE id = #{orderId}
+      AND status = 'PAYMENT_PENDING'
+      AND payment_status = 'APPROVING'
+      AND allocation_state = 'HELD'
+  </update>
+
+  <update id="failOrderApproval">
+    UPDATE orders
+    SET status = 'FAILED',
+        payment_status = 'FAILED',
+        allocation_state = 'RELEASED',
+        updated_at = #{updatedAt}
+    WHERE id = #{orderId}
+      AND status = 'PAYMENT_PENDING'
+      AND payment_status = 'APPROVING'
+      AND allocation_state = 'HELD'
+  </update>
+
+  <update id="markOrderApprovalUnknown">
+    UPDATE orders
+    SET payment_status = 'APPROVAL_UNKNOWN',
+        updated_at = #{updatedAt}
+    WHERE id = #{orderId}
+      AND status = 'PAYMENT_PENDING'
+      AND payment_status = 'APPROVING'
+      AND allocation_state = 'HELD'
+  </update>
+
+  <update id="decrementSaleHeldQuantity">
+    UPDATE sales
+    SET held_quantity = held_quantity - #{quantity}
+    WHERE id = #{saleId}
+      AND held_quantity &gt;= #{quantity}
+  </update>
+
+  <update id="decrementMemberHeldQuantity">
+    UPDATE sale_member_usage
+    SET held_quantity = held_quantity - #{quantity}
+    WHERE sale_id = #{saleId}
+      AND member_id = #{memberId}
+      AND held_quantity &gt;= #{quantity}
+  </update>
+
+  <insert id="insertPaymentOperation" useGeneratedKeys="true" keyProperty="id">
+    INSERT INTO payment_operations (
+      order_id,
+      kind,
+      origin,
+      request_id,
+      idempotency_key,
+      status,
+      attempt_count,
+      next_check_at,
+      lease_until,
+      provider_error_code,
+      finished_at,
+      created_at,
+      updated_at
+    ) VALUES (
+      #{orderId},
+      #{kind},
+      #{origin},
+      #{requestId},
+      #{idempotencyKey},
+      #{status},
+      #{attemptCount},
+      #{nextCheckAt},
+      NULL,
+      NULL,
+      NULL,
+      #{createdAt},
+      #{createdAt}
+    )
+  </insert>
+
+  <select id="lockPaymentOperationById" resultMap="PaymentOperationRecordResultMap">
+    SELECT
+      id,
+      order_id,
+      kind,
+      origin,
+      request_id,
+      idempotency_key,
+      status,
+      attempt_count,
+      next_check_at,
+      lease_until,
+      provider_error_code,
+      finished_at,
+      created_at,
+      updated_at
+    FROM payment_operations
+    WHERE id = #{operationId}
+    FOR UPDATE
+  </select>
+
+  <update id="updatePaymentOperationOutcome">
+    UPDATE payment_operations
+    SET status = #{status},
+        provider_error_code = #{providerErrorCode},
+        next_check_at = #{nextCheckAt},
+        lease_until = NULL,
+        finished_at = #{finishedAt},
+        updated_at = #{updatedAt}
+    WHERE id = #{operationId}
+      AND status IN ('PENDING', 'IN_FLIGHT', 'UNKNOWN')
+  </update>
 
 </mapper>

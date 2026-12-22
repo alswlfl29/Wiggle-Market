@@ -6,9 +6,13 @@ import com.ssafy.market.auth.security.MemberRole;
 import com.ssafy.market.auth.security.RequireRole;
 import com.ssafy.market.common.error.ApiException;
 import com.ssafy.market.common.error.CommonErrorCode;
+import com.ssafy.market.order.dto.request.ConfirmPaymentRequest;
 import com.ssafy.market.order.dto.request.CreateOrderRequest;
 import com.ssafy.market.order.dto.response.OrderDetailResponse;
 import com.ssafy.market.order.dto.response.OrderResultResponse;
+import com.ssafy.market.order.dto.response.PaymentSessionResponse;
+import com.ssafy.market.order.service.OrderPaymentResult;
+import com.ssafy.market.order.service.OrderPaymentService;
 import com.ssafy.market.order.service.OrderResult;
 import com.ssafy.market.order.service.OrderService;
 import jakarta.servlet.http.HttpServletRequest;
@@ -31,6 +35,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class OrderController {
 
   private final OrderService orderService;
+  private final OrderPaymentService orderPaymentService;
 
   @PostMapping
   @RequireRole(MemberRole.MEMBER)
@@ -62,6 +67,29 @@ public class OrderController {
     AuthenticatedMember member = requireAuthenticatedMember(httpRequest);
     OrderDetailResponse response = orderService.getMyOrderDetail(member.id(), orderId);
     return ResponseEntity.ok(response);
+  }
+
+  @GetMapping("/{order_id}/payment-session")
+  @RequireRole(MemberRole.MEMBER)
+  public ResponseEntity<PaymentSessionResponse> getPaymentSession(
+      @PathVariable("order_id") String orderId, HttpServletRequest httpRequest) {
+    AuthenticatedMember member = requireAuthenticatedMember(httpRequest);
+    PaymentSessionResponse response = orderPaymentService.getPaymentSession(member.id(), orderId);
+    return ResponseEntity.ok(response);
+  }
+
+  @PostMapping("/{order_id}/payment-confirmation")
+  @RequireRole(MemberRole.MEMBER)
+  public ResponseEntity<OrderResultResponse> confirmPayment(
+      @PathVariable("order_id") String orderId,
+      @Valid @RequestBody ConfirmPaymentRequest request,
+      HttpServletRequest httpRequest) {
+    AuthenticatedMember member = requireAuthenticatedMember(httpRequest);
+    OrderPaymentResult result = orderPaymentService.confirmPayment(member.id(), orderId, request);
+    if (result.pending()) {
+      return ResponseEntity.accepted().body(result.response());
+    }
+    return ResponseEntity.ok(result.response());
   }
 
   private AuthenticatedMember requireAuthenticatedMember(HttpServletRequest httpRequest) {

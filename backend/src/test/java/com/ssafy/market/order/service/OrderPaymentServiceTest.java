@@ -1,0 +1,649 @@
+package com.ssafy.market.order.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import com.ssafy.market.common.crypto.AesGcmPiiCipher;
+import com.ssafy.market.common.crypto.PiiCipher;
+import com.ssafy.market.common.error.ApiException;
+import com.ssafy.market.common.error.CommonErrorCode;
+import com.ssafy.market.common.masking.PiiViewMapper;
+import com.ssafy.market.meta.mapper.CategoryPolicyMapper;
+import com.ssafy.market.order.domain.NewPaymentOperation;
+import com.ssafy.market.order.domain.OrderAllocationState;
+import com.ssafy.market.order.domain.OrderPaymentOperationSummary;
+import com.ssafy.market.order.domain.OrderRecord;
+import com.ssafy.market.order.domain.OrderSaleLockTarget;
+import com.ssafy.market.order.domain.OrderStatus;
+import com.ssafy.market.order.domain.PaymentOperationRecord;
+import com.ssafy.market.order.domain.PaymentProvider;
+import com.ssafy.market.order.domain.PaymentStatus;
+import com.ssafy.market.order.domain.SaleMemberUsage;
+import com.ssafy.market.order.dto.request.ConfirmPaymentRequest;
+import com.ssafy.market.order.dto.response.PaymentSessionResponse;
+import com.ssafy.market.order.error.OrderErrorCode;
+import com.ssafy.market.order.external.TossConfirmCommand;
+import com.ssafy.market.order.external.TossConfirmResult;
+import com.ssafy.market.order.external.TossPaymentClient;
+import com.ssafy.market.order.mapper.OrderMapper;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.atomic.AtomicBoolean;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.transaction.TransactionException;
+import org.springframework.transaction.support.SimpleTransactionStatus;
+import org.springframework.transaction.support.TransactionCallback;
+import org.springframework.transaction.support.TransactionOperations;
+import tools.jackson.databind.json.JsonMapper;
+
+@ExtendWith(MockitoExtension.class)
+class OrderPaymentServiceTest {
+
+  private static final String TEST_PII_KEY =
+      Base64.getEncoder().encodeToString("0123456789abcdef0123456789abcdef".getBytes());
+  private static final Instant FIXED_NOW = Instant.parse("2026-12-14T01:05:00Z");
+  private static final LocalDateTime NOW_UTC = LocalDateTime.of(2026, 12, 14, 1, 5, 0);
+  private static final LocalDateTime CREATED_UTC = LocalDateTime.of(2026, 12, 14, 1, 0, 0);
+  private static final LocalDateTime EXPIRES_UTC = LocalDateTime.of(2026, 12, 14, 1, 30, 0);
+  private static final String ORDER_NUMBER = "TEST-20261214-000901";
+  private static final String PAYMENT_KEY = "test_payment_key_demo_901";
+
+  @Mock private OrderMapper orderMapper;
+  @Mock private CategoryPolicyMapper categoryPolicyMapper;
+  @Mock private TossPaymentClient tossPaymentClient;
+
+  private PiiCipher piiCipher;
+  private OrderPaymentService orderPaymentService;
+  private AtomicBoolean inTransaction;
+  private List<String> executionLog;
+
+  @BeforeEach
+  void setUp() {
+    piiCipher = new AesGcmPiiCipher(TEST_PII_KEY, true);
+    PiiViewMapper piiViewMapper = new PiiViewMapper(piiCipher);
+    JsonMapper jsonMapper = JsonMapper.builder().build();
+    OrderProductSnapshotBuilder snapshotBuilder =
+        new OrderProductSnapshotBuilder(jsonMapper, piiViewMapper);
+    Clock clock = Clock.fixed(FIXED_NOW, ZoneOffset.UTC);
+
+    inTransaction = new AtomicBoolean(false);
+    executionLog = new ArrayList<>();
+    TransactionOperations trackingTx =
+        new TransactionOperations() {
+          @Override
+          public <T> T execute(TransactionCallback<T> action) throws TransactionException {
+            executionLog.add("TX_BEGIN");
+            inTransaction.set(true);
+            try {
+              T result = action.doInTransaction(new SimpleTransactionStatus());
+              executionLog.add("TX_COMMIT");
+              return result;
+            } finally {
+              inTransaction.set(false);
+            }
+          }
+        };
+
+    OrderService orderService =
+        new OrderService(
+            orderMapper,
+            categoryPolicyMapper,
+            snapshotBuilder,
+            piiCipher,
+            piiViewMapper,
+            trackingTx,
+            clock);
+
+    orderPaymentService =
+        new OrderPaymentService(
+            orderMapper, orderService, snapshotBuilder, tossPaymentClient, trackingTx, clock);
+  }
+
+  @Test
+  void returnsPaymentSessionForValidReadyTossOrder() {
+    OrderRecord readyOrder =
+        sampleOrder(
+            OrderStatus.PAYMENT_PENDING,
+            PaymentProvider.TOSS_TEST,
+            PaymentStatus.READY,
+            OrderAllocationState.HELD,
+            27_000L,
+            null,
+            EXPIRES_UTC,
+            null);
+    when(orderMapper.findByIdAndBuyerId(901L, 7L)).thenReturn(Optional.of(readyOrder));
+    when(orderMapper.findActivePaymentOperationKinds(901L)).thenReturn(List.of());
+
+    PaymentSessionResponse session = orderPaymentService.getPaymentSession(7L, "901");
+
+    assertThat(session.orderId()).isEqualTo("901");
+    assertThat(session.orderNumber()).isEqualTo(ORDER_NUMBER);
+    assertThat(session.orderName()).isEqualTo("아기 블록 기본 세트");
+    assertThat(session.amount()).isEqualTo(27_000L);
+    assertThat(session.currency()).isEqualTo("KRW");
+    assertThat(session.provider()).isEqualTo("TOSS_TEST");
+    assertThat(session.successPath()).isEqualTo("/orders/901/payment/success");
+    assertThat(session.failPath()).isEqualTo("/orders/901/payment/fail");
+    assertThat(session.expiresAt()).isEqualTo("2026-12-14T01:30:00.000000Z");
+  }
+
+  @Test
+  void rejectsPaymentSessionForZeroChargeInProgressExpiredAndNonReadyOrders() {
+    // 0-won NO_CHARGE -> 409 STATE_CONFLICT
+    OrderRecord noChargeOrder =
+        sampleOrder(
+            OrderStatus.PAID,
+            PaymentProvider.NO_CHARGE,
+            PaymentStatus.SUCCEEDED,
+            OrderAllocationState.SOLD,
+            0L,
+            null,
+            EXPIRES_UTC,
+            CREATED_UTC);
+    when(orderMapper.findByIdAndBuyerId(901L, 7L)).thenReturn(Optional.of(noChargeOrder));
+    assertThatThrownBy(() -> orderPaymentService.getPaymentSession(7L, "901"))
+        .isInstanceOf(ApiException.class)
+        .extracting("errorCode")
+        .isEqualTo(CommonErrorCode.STATE_CONFLICT);
+
+    // APPROVING -> 409 PAYMENT_IN_PROGRESS
+    OrderRecord approvingOrder =
+        sampleOrder(
+            OrderStatus.PAYMENT_PENDING,
+            PaymentProvider.TOSS_TEST,
+            PaymentStatus.APPROVING,
+            OrderAllocationState.HELD,
+            27_000L,
+            PAYMENT_KEY,
+            EXPIRES_UTC,
+            null);
+    when(orderMapper.findByIdAndBuyerId(901L, 7L)).thenReturn(Optional.of(approvingOrder));
+    when(orderMapper.findActivePaymentOperationKinds(901L)).thenReturn(List.of("APPROVE"));
+    assertThatThrownBy(() -> orderPaymentService.getPaymentSession(7L, "901"))
+        .isInstanceOf(ApiException.class)
+        .extracting("errorCode")
+        .isEqualTo(OrderErrorCode.PAYMENT_IN_PROGRESS);
+
+    // Past expires_at -> 409 ORDER_EXPIRED
+    OrderRecord expiredReadyOrder =
+        sampleOrder(
+            OrderStatus.PAYMENT_PENDING,
+            PaymentProvider.TOSS_TEST,
+            PaymentStatus.READY,
+            OrderAllocationState.HELD,
+            27_000L,
+            null,
+            NOW_UTC,
+            null);
+    when(orderMapper.findByIdAndBuyerId(901L, 7L)).thenReturn(Optional.of(expiredReadyOrder));
+    when(orderMapper.findActivePaymentOperationKinds(901L)).thenReturn(List.of());
+    assertThatThrownBy(() -> orderPaymentService.getPaymentSession(7L, "901"))
+        .isInstanceOf(ApiException.class)
+        .extracting("errorCode")
+        .isEqualTo(OrderErrorCode.ORDER_EXPIRED);
+
+    // Foreign/missing order -> 404 RESOURCE_NOT_FOUND
+    when(orderMapper.findByIdAndBuyerId(901L, 8L)).thenReturn(Optional.empty());
+    assertThatThrownBy(() -> orderPaymentService.getPaymentSession(8L, "901"))
+        .isInstanceOf(ApiException.class)
+        .extracting("errorCode")
+        .isEqualTo(CommonErrorCode.RESOURCE_NOT_FOUND);
+  }
+
+  @Test
+  void commitsApprovingBeforeCallingTossOutsideLockAndFinalizesSoldOnApproval() {
+    OrderRecord readyOrder =
+        sampleOrder(
+            OrderStatus.PAYMENT_PENDING,
+            PaymentProvider.TOSS_TEST,
+            PaymentStatus.READY,
+            OrderAllocationState.HELD,
+            27_000L,
+            null,
+            EXPIRES_UTC,
+            null);
+    OrderRecord approvingOrder =
+        sampleOrder(
+            OrderStatus.PAYMENT_PENDING,
+            PaymentProvider.TOSS_TEST,
+            PaymentStatus.APPROVING,
+            OrderAllocationState.HELD,
+            27_000L,
+            PAYMENT_KEY,
+            EXPIRES_UTC,
+            null);
+    OrderRecord paidOrder =
+        sampleOrder(
+            OrderStatus.PAID,
+            PaymentProvider.TOSS_TEST,
+            PaymentStatus.SUCCEEDED,
+            OrderAllocationState.SOLD,
+            27_000L,
+            PAYMENT_KEY,
+            EXPIRES_UTC,
+            NOW_UTC);
+
+    stubPhase1Start(readyOrder, 1601L);
+    stubPhase2Locks(approvingOrder, 1601L);
+    when(orderMapper.completeOrderApproval(901L, NOW_UTC, NOW_UTC)).thenReturn(1);
+    when(orderMapper.moveSaleHeldToSold(801L, 2)).thenReturn(1);
+    when(orderMapper.moveMemberHeldToPaid(801L, 7L, 2)).thenReturn(1);
+    when(orderMapper.updatePaymentOperationOutcome(
+            eq(1601L), eq("SUCCEEDED"), isNull(), isNull(), eq(NOW_UTC), eq(NOW_UTC)))
+        .thenReturn(1);
+    when(orderMapper.findByIdAndBuyerId(901L, 7L)).thenReturn(Optional.of(paidOrder));
+    when(orderMapper.findLatestPaymentOperation(901L))
+        .thenReturn(
+            Optional.of(
+                new OrderPaymentOperationSummary(
+                    1601L, "APPROVE", "BUYER", "SUCCEEDED", null, NOW_UTC, NOW_UTC, NOW_UTC)));
+    when(orderMapper.findActivePaymentOperationKinds(901L)).thenReturn(List.of());
+
+    when(tossPaymentClient.confirmPayment(any(TossConfirmCommand.class)))
+        .thenAnswer(inv -> {
+          assertThat(inTransaction.get())
+              .as("Toss confirm must be called outside DB transaction/lock")
+              .isFalse();
+          executionLog.add("TOSS_CALL");
+          return TossConfirmResult.approved(NOW_UTC);
+        });
+
+    OrderPaymentResult result =
+        orderPaymentService.confirmPayment(
+            7L, "901", new ConfirmPaymentRequest(ORDER_NUMBER, PAYMENT_KEY, 27_000L));
+
+    assertThat(executionLog)
+        .containsExactly("TX_BEGIN", "TX_COMMIT", "TOSS_CALL", "TX_BEGIN", "TX_COMMIT");
+    assertThat(result.pending()).isFalse();
+    assertThat(result.response().result()).isEqualTo("CONFIRMED");
+    assertThat(result.response().nextCheckAfterSeconds()).isNull();
+    assertThat(result.response().order().status()).isEqualTo("PAID");
+    assertThat(result.response().order().paymentStatus()).isEqualTo("SUCCEEDED");
+    assertThat(result.response().order().allocationState()).isEqualTo("SOLD");
+    verify(orderMapper).moveSaleHeldToSold(801L, 2);
+    verify(orderMapper).moveMemberHeldToPaid(801L, 7L, 2);
+    verify(orderMapper, never()).decrementSaleHeldQuantity(anyLong(), anyInt());
+  }
+
+  @Test
+  void releasesHeldAllocationWhenTossExplicitlyRejectsApproval() {
+    OrderRecord readyOrder =
+        sampleOrder(
+            OrderStatus.PAYMENT_PENDING,
+            PaymentProvider.TOSS_TEST,
+            PaymentStatus.READY,
+            OrderAllocationState.HELD,
+            27_000L,
+            null,
+            EXPIRES_UTC,
+            null);
+    OrderRecord approvingOrder =
+        sampleOrder(
+            OrderStatus.PAYMENT_PENDING,
+            PaymentProvider.TOSS_TEST,
+            PaymentStatus.APPROVING,
+            OrderAllocationState.HELD,
+            27_000L,
+            PAYMENT_KEY,
+            EXPIRES_UTC,
+            null);
+    OrderRecord failedOrder =
+        sampleOrder(
+            OrderStatus.FAILED,
+            PaymentProvider.TOSS_TEST,
+            PaymentStatus.FAILED,
+            OrderAllocationState.RELEASED,
+            27_000L,
+            PAYMENT_KEY,
+            EXPIRES_UTC,
+            null);
+
+    stubPhase1Start(readyOrder, 1602L);
+    stubPhase2Locks(approvingOrder, 1602L);
+    when(orderMapper.failOrderApproval(901L, NOW_UTC)).thenReturn(1);
+    when(orderMapper.decrementSaleHeldQuantity(801L, 2)).thenReturn(1);
+    when(orderMapper.decrementMemberHeldQuantity(801L, 7L, 2)).thenReturn(1);
+    when(orderMapper.updatePaymentOperationOutcome(
+            eq(1602L), eq("FAILED"), eq("REJECT_CARD_COMPANY"), isNull(), eq(NOW_UTC), eq(NOW_UTC)))
+        .thenReturn(1);
+    when(orderMapper.findByIdAndBuyerId(901L, 7L)).thenReturn(Optional.of(failedOrder));
+    when(orderMapper.findLatestPaymentOperation(901L))
+        .thenReturn(
+            Optional.of(
+                new OrderPaymentOperationSummary(
+                    1602L,
+                    "APPROVE",
+                    "BUYER",
+                    "FAILED",
+                    "REJECT_CARD_COMPANY",
+                    NOW_UTC,
+                    NOW_UTC,
+                    NOW_UTC)));
+    when(orderMapper.findActivePaymentOperationKinds(901L)).thenReturn(List.of());
+    when(tossPaymentClient.confirmPayment(any()))
+        .thenReturn(TossConfirmResult.rejected("REJECT_CARD_COMPANY"));
+
+    OrderPaymentResult result =
+        orderPaymentService.confirmPayment(
+            7L, "901", new ConfirmPaymentRequest(ORDER_NUMBER, PAYMENT_KEY, 27_000L));
+
+    assertThat(result.pending()).isFalse();
+    assertThat(result.response().result()).isEqualTo("FAILED");
+    assertThat(result.response().order().status()).isEqualTo("FAILED");
+    assertThat(result.response().order().allocationState()).isEqualTo("RELEASED");
+    verify(orderMapper).decrementSaleHeldQuantity(801L, 2);
+    verify(orderMapper).decrementMemberHeldQuantity(801L, 7L, 2);
+    verify(orderMapper, never()).moveSaleHeldToSold(anyLong(), anyInt());
+  }
+
+  @Test
+  void preservesHeldAllocationAndReturns202PendingWhenTossOutcomeIsUnknown() {
+    OrderRecord readyOrder =
+        sampleOrder(
+            OrderStatus.PAYMENT_PENDING,
+            PaymentProvider.TOSS_TEST,
+            PaymentStatus.READY,
+            OrderAllocationState.HELD,
+            27_000L,
+            null,
+            EXPIRES_UTC,
+            null);
+    OrderRecord approvingOrder =
+        sampleOrder(
+            OrderStatus.PAYMENT_PENDING,
+            PaymentProvider.TOSS_TEST,
+            PaymentStatus.APPROVING,
+            OrderAllocationState.HELD,
+            27_000L,
+            PAYMENT_KEY,
+            EXPIRES_UTC,
+            null);
+    OrderRecord unknownOrder =
+        sampleOrder(
+            OrderStatus.PAYMENT_PENDING,
+            PaymentProvider.TOSS_TEST,
+            PaymentStatus.APPROVAL_UNKNOWN,
+            OrderAllocationState.HELD,
+            27_000L,
+            PAYMENT_KEY,
+            EXPIRES_UTC,
+            null);
+
+    stubPhase1Start(readyOrder, 1603L);
+    stubPhase2Locks(approvingOrder, 1603L);
+    when(orderMapper.markOrderApprovalUnknown(901L, NOW_UTC)).thenReturn(1);
+    when(orderMapper.updatePaymentOperationOutcome(
+            eq(1603L),
+            eq("UNKNOWN"),
+            eq("NETWORK_ERROR"),
+            eq(NOW_UTC.plusSeconds(5)),
+            isNull(),
+            eq(NOW_UTC)))
+        .thenReturn(1);
+    when(orderMapper.findByIdAndBuyerId(901L, 7L)).thenReturn(Optional.of(unknownOrder));
+    when(orderMapper.findLatestPaymentOperation(901L))
+        .thenReturn(
+            Optional.of(
+                new OrderPaymentOperationSummary(
+                    1603L,
+                    "APPROVE",
+                    "BUYER",
+                    "UNKNOWN",
+                    "NETWORK_ERROR",
+                    null,
+                    NOW_UTC,
+                    NOW_UTC)));
+    when(orderMapper.findActivePaymentOperationKinds(901L))
+        .thenReturn(List.of())
+        .thenReturn(List.of("APPROVE"));
+    when(tossPaymentClient.confirmPayment(any()))
+        .thenReturn(TossConfirmResult.unknown("NETWORK_ERROR"));
+
+    OrderPaymentResult result =
+        orderPaymentService.confirmPayment(
+            7L, "901", new ConfirmPaymentRequest(ORDER_NUMBER, PAYMENT_KEY, 27_000L));
+
+    assertThat(result.pending()).isTrue();
+    assertThat(result.response().result()).isEqualTo("CHECK_REQUIRED");
+    assertThat(result.response().nextCheckAfterSeconds()).isEqualTo(5);
+    assertThat(result.response().order().status()).isEqualTo("PAYMENT_PENDING");
+    assertThat(result.response().order().paymentStatus()).isEqualTo("APPROVAL_UNKNOWN");
+    assertThat(result.response().order().allocationState()).isEqualTo("HELD");
+    verify(orderMapper, never()).decrementSaleHeldQuantity(anyLong(), anyInt());
+    verify(orderMapper, never()).moveSaleHeldToSold(anyLong(), anyInt());
+  }
+
+  @Test
+  void returnsCurrentResultOnSamePaymentKeyReplayAndRejectsDifferentKey() {
+    OrderRecord paidOrder =
+        sampleOrder(
+            OrderStatus.PAID,
+            PaymentProvider.TOSS_TEST,
+            PaymentStatus.SUCCEEDED,
+            OrderAllocationState.SOLD,
+            27_000L,
+            PAYMENT_KEY,
+            EXPIRES_UTC,
+            NOW_UTC);
+    when(orderMapper.lockOrderByIdAndBuyerId(901L, 7L)).thenReturn(Optional.of(paidOrder));
+    when(orderMapper.findLatestPaymentOperation(901L)).thenReturn(Optional.empty());
+    when(orderMapper.findActivePaymentOperationKinds(901L)).thenReturn(List.of());
+
+    // Same key replay -> returns current CONFIRMED result without calling Toss
+    OrderPaymentResult replay =
+        orderPaymentService.confirmPayment(
+            7L, "901", new ConfirmPaymentRequest(ORDER_NUMBER, PAYMENT_KEY, 27_000L));
+    assertThat(replay.pending()).isFalse();
+    assertThat(replay.response().result()).isEqualTo("CONFIRMED");
+    verify(tossPaymentClient, never()).confirmPayment(any());
+
+    // Different key -> 422 PAYMENT_KEY_MISMATCH
+    assertThatThrownBy(() ->
+            orderPaymentService.confirmPayment(
+                7L, "901", new ConfirmPaymentRequest(ORDER_NUMBER, "different_key", 27_000L)))
+        .isInstanceOf(ApiException.class)
+        .extracting("errorCode")
+        .isEqualTo(OrderErrorCode.PAYMENT_KEY_MISMATCH);
+    verify(tossPaymentClient, never()).confirmPayment(any());
+  }
+
+  @Test
+  void rejectsNoChargeAmountTamperingOrderNumberMismatchExpiryAndForeignPaymentKey() {
+    // NO_CHARGE -> 409 STATE_CONFLICT
+    OrderRecord noChargeOrder =
+        sampleOrder(
+            OrderStatus.PAID,
+            PaymentProvider.NO_CHARGE,
+            PaymentStatus.SUCCEEDED,
+            OrderAllocationState.SOLD,
+            0L,
+            null,
+            EXPIRES_UTC,
+            CREATED_UTC);
+    when(orderMapper.lockOrderByIdAndBuyerId(901L, 7L)).thenReturn(Optional.of(noChargeOrder));
+    assertThatThrownBy(() ->
+            orderPaymentService.confirmPayment(
+                7L, "901", new ConfirmPaymentRequest(ORDER_NUMBER, PAYMENT_KEY, 1_000L)))
+        .isInstanceOf(ApiException.class)
+        .extracting("errorCode")
+        .isEqualTo(CommonErrorCode.STATE_CONFLICT);
+
+    // Amount mismatch -> 422 PAYMENT_AMOUNT_MISMATCH
+    OrderRecord readyOrder =
+        sampleOrder(
+            OrderStatus.PAYMENT_PENDING,
+            PaymentProvider.TOSS_TEST,
+            PaymentStatus.READY,
+            OrderAllocationState.HELD,
+            27_000L,
+            null,
+            EXPIRES_UTC,
+            null);
+    when(orderMapper.lockOrderByIdAndBuyerId(901L, 7L)).thenReturn(Optional.of(readyOrder));
+    assertThatThrownBy(() ->
+            orderPaymentService.confirmPayment(
+                7L, "901", new ConfirmPaymentRequest(ORDER_NUMBER, PAYMENT_KEY, 100L)))
+        .isInstanceOf(ApiException.class)
+        .extracting("errorCode")
+        .isEqualTo(OrderErrorCode.PAYMENT_AMOUNT_MISMATCH);
+
+    // Order number mismatch -> 409 STATE_CONFLICT
+    assertThatThrownBy(() ->
+            orderPaymentService.confirmPayment(
+                7L, "901", new ConfirmPaymentRequest("OTHER-ORDER", PAYMENT_KEY, 27_000L)))
+        .isInstanceOf(ApiException.class)
+        .extracting("errorCode")
+        .isEqualTo(CommonErrorCode.STATE_CONFLICT);
+
+    // Expired order -> 409 ORDER_EXPIRED
+    OrderRecord expiredReadyOrder =
+        sampleOrder(
+            OrderStatus.PAYMENT_PENDING,
+            PaymentProvider.TOSS_TEST,
+            PaymentStatus.READY,
+            OrderAllocationState.HELD,
+            27_000L,
+            null,
+            NOW_UTC,
+            null);
+    when(orderMapper.lockOrderByIdAndBuyerId(901L, 7L)).thenReturn(Optional.of(expiredReadyOrder));
+    assertThatThrownBy(() ->
+            orderPaymentService.confirmPayment(
+                7L, "901", new ConfirmPaymentRequest(ORDER_NUMBER, PAYMENT_KEY, 27_000L)))
+        .isInstanceOf(ApiException.class)
+        .extracting("errorCode")
+        .isEqualTo(OrderErrorCode.ORDER_EXPIRED);
+
+    // Payment key already bound to another order (uq_orders_3 DuplicateKeyException) -> 422
+    when(orderMapper.lockOrderByIdAndBuyerId(901L, 7L)).thenReturn(Optional.of(readyOrder));
+    when(orderMapper.findActivePaymentOperationKinds(901L)).thenReturn(List.of());
+    when(orderMapper.startOrderApproval(901L, PAYMENT_KEY, NOW_UTC))
+        .thenThrow(new DuplicateKeyException("uq_orders_3"));
+    when(orderMapper.findByIdAndBuyerId(901L, 7L)).thenReturn(Optional.of(readyOrder));
+    assertThatThrownBy(() ->
+            orderPaymentService.confirmPayment(
+                7L, "901", new ConfirmPaymentRequest(ORDER_NUMBER, PAYMENT_KEY, 27_000L)))
+        .isInstanceOf(ApiException.class)
+        .extracting("errorCode")
+        .isEqualTo(OrderErrorCode.PAYMENT_KEY_MISMATCH);
+
+    verify(tossPaymentClient, never()).confirmPayment(any());
+    assertThat(new ConfirmPaymentRequest(ORDER_NUMBER, PAYMENT_KEY, 27_000L).toString())
+        .doesNotContain(PAYMENT_KEY);
+  }
+
+  private void stubPhase1Start(OrderRecord readyOrder, long generatedOpId) {
+    when(orderMapper.lockOrderByIdAndBuyerId(901L, 7L)).thenReturn(Optional.of(readyOrder));
+    when(orderMapper.findActivePaymentOperationKinds(901L)).thenReturn(List.of());
+    when(orderMapper.startOrderApproval(901L, PAYMENT_KEY, NOW_UTC)).thenReturn(1);
+    doAnswer(
+            inv -> {
+              NewPaymentOperation op = inv.getArgument(0);
+              op.setId(generatedOpId);
+              return 1;
+            })
+        .when(orderMapper)
+        .insertPaymentOperation(any(NewPaymentOperation.class));
+  }
+
+  private void stubPhase2Locks(OrderRecord approvingOrder, long operationId) {
+    when(orderMapper.lockSaleById(801L))
+        .thenReturn(
+            Optional.of(
+                new OrderSaleLockTarget(801L, 20L, 100L, 10L, 12_000L, 3_000L, "출고 안내", 2, 0)));
+    when(orderMapper.lockSaleMemberUsage(801L, 7L))
+        .thenReturn(Optional.of(new SaleMemberUsage(801L, 7L, 2, 0)));
+    when(orderMapper.lockOrderByIdAndBuyerId(901L, 7L))
+        .thenReturn(
+            Optional.of(
+                sampleOrder(
+                    OrderStatus.PAYMENT_PENDING,
+                    PaymentProvider.TOSS_TEST,
+                    PaymentStatus.READY,
+                    OrderAllocationState.HELD,
+                    27_000L,
+                    null,
+                    EXPIRES_UTC,
+                    null)))
+        .thenReturn(Optional.of(approvingOrder));
+    when(orderMapper.lockPaymentOperationById(operationId))
+        .thenReturn(
+            Optional.of(
+                new PaymentOperationRecord(
+                    operationId,
+                    901L,
+                    "APPROVE",
+                    "BUYER",
+                    "11111111-2222-3333-4444-555555555555",
+                    "approve-901-key",
+                    "IN_FLIGHT",
+                    1,
+                    NOW_UTC.plusSeconds(5),
+                    null,
+                    null,
+                    null,
+                    NOW_UTC,
+                    NOW_UTC)));
+  }
+
+  private OrderRecord sampleOrder(
+      OrderStatus status,
+      PaymentProvider provider,
+      PaymentStatus paymentStatus,
+      OrderAllocationState allocationState,
+      long totalAmount,
+      String paymentKey,
+      LocalDateTime expiresAt,
+      LocalDateTime paidAt) {
+    return new OrderRecord(
+        901L,
+        501L,
+        ORDER_NUMBER,
+        801L,
+        7L,
+        "9a6800ca-a971-4a47-9b8d-d79d62c012c0",
+        totalAmount == 0L ? 0L : 12_000L,
+        2,
+        totalAmount == 0L ? 0L : 3_000L,
+        totalAmount,
+        "{\"name\":\"아기 블록 기본 세트\"}",
+        "결제 완료 후 2영업일 이내 출고합니다.",
+        status,
+        allocationState,
+        expiresAt,
+        paidAt,
+        null,
+        provider,
+        paymentKey,
+        paymentStatus,
+        null,
+        piiCipher.encrypt("김예시"),
+        piiCipher.encrypt("01012345678"),
+        "06236",
+        piiCipher.encrypt("서울특별시 강남구 테헤란로 100"),
+        piiCipher.encrypt("101동 1001호"),
+        piiCipher.encrypt("문 앞에 놓아 주세요."),
+        CREATED_UTC,
+        NOW_UTC);
+  }
+}
