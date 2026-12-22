@@ -242,3 +242,12 @@ export function isSafeImageUrl(url: string | null | undefined): boolean {
   }
   return /^https?:\/\//i.test(trimmed);
 }
+
+const INTERNAL_FILE_CONTENT_URL_PATTERN = /^\/api\/v1\/files\/[1-9][0-9]*\/content$/;
+
+export function isInternalFileImageUrl(url: string | null | undefined): boolean {
+  if (!url) {
+    return false;
+  }
+  return INTERNAL_FILE_CONTENT_URL_PATTERN.test(url.trim());
+}

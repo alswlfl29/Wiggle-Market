@@ -6,7 +6,10 @@ import BasicSaleStep from '../features/sellerProducts/components/BasicSaleStep.v
 import CategorySelectStep from '../features/sellerProducts/components/CategorySelectStep.vue';
 import CertificationInputStep from '../features/sellerProducts/components/CertificationInputStep.vue';
 import CertificationResultView from '../features/sellerProducts/components/CertificationResultView.vue';
+import ProductDescriptionStep from '../features/sellerProducts/components/ProductDescriptionStep.vue';
 import ProductDetailsStep from '../features/sellerProducts/components/ProductDetailsStep.vue';
+import ProductImagesStep from '../features/sellerProducts/components/ProductImagesStep.vue';
+import ProductMobilePreview from '../features/sellerProducts/components/ProductMobilePreview.vue';
 import ProductNoticeStep from '../features/sellerProducts/components/ProductNoticeStep.vue';
 import RegistrationStepHeader from '../features/sellerProducts/components/RegistrationStepHeader.vue';
 import UpcomingStepPlaceholder from '../features/sellerProducts/components/UpcomingStepPlaceholder.vue';
@@ -31,6 +34,11 @@ const {
   canProceedCategoryStep,
   draft,
   basicErrors,
+  imagesError,
+  imagesUploading,
+  descriptionError,
+  bodyImageUploading,
+  descriptionPreviewOpen,
   productErrors,
   certificationErrors,
   noticeErrors,
@@ -44,6 +52,14 @@ const {
   loadCategories,
   selectCategory,
   updateBasicField,
+  uploadGalleryFiles,
+  setRepresentativeGalleryImage,
+  moveGalleryImage,
+  removeGalleryImage,
+  updateDescriptionDoc,
+  uploadBodyImage,
+  openDescriptionPreview,
+  closeDescriptionPreview,
   getDynamicFieldValue,
   updateDynamicField,
   updateCertificationField,
@@ -58,6 +74,9 @@ const {
 
 const isFirstStep = computed(() => currentStepIndex.value === 0);
 const isLastStep = computed(() => currentStep.value.id === 'review');
+const isDescriptionPreview = computed(
+  () => currentStep.value.id === 'description' && descriptionPreviewOpen.value,
+);
 const isCertificationStep = computed(() => currentStep.value.id === 'certification');
 const isCertificationResultView = computed(
   () => isCertificationStep.value && certificationSubView.value === 'result',
@@ -70,6 +89,9 @@ const certOutcome = computed(() =>
 );
 
 const topNavTitle = computed(() => {
+  if (isDescriptionPreview.value) {
+    return '상품 상세정보';
+  }
   if (isCertificationResultView.value) {
     return certOutcome.value?.topTitle ?? '인증 조회 결과';
   }
@@ -77,6 +99,9 @@ const topNavTitle = computed(() => {
 });
 
 const primaryButtonLabel = computed(() => {
+  if (isDescriptionPreview.value) {
+    return '편집 화면으로 돌아가기';
+  }
   if (isLastStep.value) {
     return '최종 등록 (#153 연동 예정)';
   }
@@ -93,6 +118,12 @@ const isPrimaryLoading = computed(() => {
   if (currentStep.value.id === 'category') {
     return policyLoading.value;
   }
+  if (currentStep.value.id === 'images') {
+    return imagesUploading.value;
+  }
+  if (currentStep.value.id === 'description' && !isDescriptionPreview.value) {
+    return bodyImageUploading.value;
+  }
   if (isCertificationStep.value) {
     return checkLoading.value;
   }
@@ -100,11 +131,20 @@ const isPrimaryLoading = computed(() => {
 });
 
 const isPrimaryDisabled = computed(() => {
+  if (isDescriptionPreview.value) {
+    return false;
+  }
   if (isLastStep.value) {
     return true;
   }
   if (currentStep.value.id === 'category') {
     return !canProceedCategoryStep.value;
+  }
+  if (currentStep.value.id === 'images') {
+    return !policyReadiness.value.ready || imagesUploading.value;
+  }
+  if (currentStep.value.id === 'description') {
+    return !policyReadiness.value.ready || bodyImageUploading.value;
   }
   if (isCertificationStep.value) {
     if (isCertificationResultView.value) {
@@ -128,6 +168,10 @@ function handleRetryPolicy() {
 }
 
 function handlePrimaryAction() {
+  if (isDescriptionPreview.value) {
+    closeDescriptionPreview();
+    return;
+  }
   if (isCertificationStep.value && !isCertificationResultView.value) {
     void runProductCheck();
     return;
@@ -153,7 +197,7 @@ onMounted(() => {
 
     <div class="wm-seller-product-create__body">
       <RegistrationStepHeader
-        v-if="!isCertificationResultView"
+        v-if="!isCertificationResultView && !isDescriptionPreview"
         :step-number="currentStep.stepNumber"
         :total-steps="totalSteps"
         :progress-label="currentStep.progressLabel"
@@ -192,6 +236,36 @@ onMounted(() => {
         :selected-category-label="selectedCategoryPath?.fullLabel ?? null"
         @update-field="updateBasicField"
       />
+
+      <ProductImagesStep
+        v-else-if="currentStep.id === 'images'"
+        :images="draft.galleryImages"
+        :uploading="imagesUploading"
+        :error="imagesError"
+        @upload-files="uploadGalleryFiles"
+        @set-representative="setRepresentativeGalleryImage"
+        @move-image="moveGalleryImage"
+        @remove-image="removeGalleryImage"
+      />
+
+      <template v-else-if="currentStep.id === 'description'">
+        <ProductMobilePreview
+          v-if="isDescriptionPreview"
+          :draft="draft"
+          :selected-category-label="selectedCategoryPath?.fullLabel ?? null"
+        />
+
+        <ProductDescriptionStep
+          v-else
+          :doc="draft.descriptionDoc"
+          :gallery-count="draft.galleryImages.length"
+          :uploading-body-image="bodyImageUploading"
+          :error="descriptionError"
+          :upload-body-image="uploadBodyImage"
+          @update-doc="updateDescriptionDoc"
+          @open-preview="openDescriptionPreview"
+        />
+      </template>
 
       <ProductDetailsStep
         v-else-if="currentStep.id === 'details'"
@@ -243,7 +317,7 @@ onMounted(() => {
 
       <UpcomingStepPlaceholder
         v-else
-        :step-id="currentStep.id"
+        step-id="review"
         :policy="policy"
         :policy-ready="policyReadiness.ready"
         :policy-block-reason="policyReadiness.reason"
@@ -255,7 +329,7 @@ onMounted(() => {
     <UiStickyActionBar :with-bottom-nav="false">
       <div class="wm-seller-product-create__actions">
         <UiButton
-          v-if="!isFirstStep && !isCertificationResultView"
+          v-if="!isFirstStep && !isCertificationResultView && !isDescriptionPreview"
           type="button"
           variant="outlined"
           tone="neutral"

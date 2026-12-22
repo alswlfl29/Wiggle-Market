@@ -36,6 +36,10 @@ describe('SafeDescriptionDoc', () => {
         },
         {
           type: 'image',
+          attrs: { src: 'https://evil.example/external.png', alt: '외부 차단 이미지' },
+        },
+        {
+          type: 'image',
           attrs: { src: '/api/v1/files/502/content', alt: '상세 이미지' },
         },
       ],
@@ -54,12 +58,14 @@ describe('SafeDescriptionDoc', () => {
     expect(links[0]!.attributes('rel')).toBe('noopener noreferrer');
     expect(wrapper.text()).toContain('차단 링크');
 
-    // javascript: 이미지는 즉시 폴백 처리됨
-    expect(wrapper.findAll('[data-testid="doc-image-fallback"]')).toHaveLength(1);
+    // javascript: 및 외부 https:// 이미지는 즉시 폴백 처리됨
+    expect(wrapper.findAll('[data-testid="doc-image-fallback"]')).toHaveLength(2);
+    expect(wrapper.findAll('img')).toHaveLength(1);
+    expect(wrapper.get('img').attributes('src')).toBe('/api/v1/files/502/content');
 
     // 정상 경로 이미지도 로드 실패 시 폴백으로 전환됨
     await wrapper.get('img').trigger('error');
-    expect(wrapper.findAll('[data-testid="doc-image-fallback"]')).toHaveLength(2);
+    expect(wrapper.findAll('[data-testid="doc-image-fallback"]')).toHaveLength(3);
 
     wrapper.unmount();
   });

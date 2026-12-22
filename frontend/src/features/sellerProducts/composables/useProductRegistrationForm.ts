@@ -1,5 +1,7 @@
 import { computed, onBeforeUnmount, reactive, ref } from 'vue';
 import { isApiError } from '../../../types/apiError';
+import type { DescriptionDocNode } from '../../ticketing/types';
+import { uploadSellerImage } from '../api/sellerFileApi';
 import { runProductSafetyCheck } from '../api/sellerProductCheckApi';
 import { fetchCategories, fetchCategoryRegistrationPolicy } from '../api/sellerProductMetaApi';
 import {
@@ -15,12 +17,23 @@ import {
   type ProductCheckAssessment,
   type RegistrationPolicy,
   type RegistrationStepId,
+  type UploadedSellerFile,
 } from '../types';
 import {
   buildCheckInputFingerprint,
   buildProductCheckRequest,
   validateCertificationInputs,
 } from '../utils/certificationCheck';
+import {
+  inspectDescriptionDoc,
+  isInternalFileContentUrl,
+  MAX_DESCRIPTION_BYTES,
+  MAX_DESCRIPTION_IMAGE_NODES,
+  MAX_GALLERY_IMAGES,
+  sanitizeDescriptionDoc,
+  validateDescriptionDoc,
+  validateGalleryImages,
+} from '../utils/descriptionDoc';
 import {
   getPolicyFieldValue,
   getPolicyReadiness,
@@ -29,6 +42,10 @@ import {
   validateBasicSale,
   validatePolicySection,
 } from '../utils/fieldValidation';
+import {
+  formatFileUploadErrorMessage,
+  validateImageFileBeforeUpload,
+} from '../utils/productImageUpload';
 
 function formatReconcileMessage(summary: PolicyReconcileSummary): string | null {
   const parts: string[] = [];
@@ -64,6 +81,11 @@ export function useProductRegistrationForm() {
   const draft = reactive(createEmptyProductRegistrationDraft());
 
   const basicErrors = ref<FieldErrorsMap>({});
+  const imagesError = ref<string | null>(null);
+  const imagesUploading = ref(false);
+  const descriptionError = ref<string | null>(null);
+  const bodyImageUploading = ref(false);
+  const descriptionPreviewOpen = ref(false);
   const productErrors = ref<FieldErrorsMap>({});
   const certificationErrors = ref<FieldErrorsMap>({});
   const noticeErrors = ref<FieldErrorsMap>({});
@@ -81,6 +103,7 @@ export function useProductRegistrationForm() {
   let policyRequestSeq = 0;
   let checkAbort: AbortController | null = null;
   let checkRequestSeq = 0;
+  let fileUploadAbort: AbortController | null = null;
 
   const currentStep = computed(
     () => REGISTRATION_STEPS[currentStepIndex.value] ?? REGISTRATION_STEPS[0],
@@ -299,6 +322,205 @@ export function useProductRegistrationForm() {
       invalidateCheckResult();
     }
     stepBannerError.value = null;
+  }
+
+  async function uploadGalleryFiles(files: File[]): Promise<void> {
+    if (files.length === 0 || imagesUploading.value) {
+      return;
+    }
+
+    imagesError.value = null;
+    stepBannerError.value = null;
+
+    const remainingSlots = MAX_GALLERY_IMAGES - draft.galleryImages.length;
+    if (remainingSlots <= 0) {
+      imagesError.value = `상품 갤러리 이미지는 최대 ${MAX_GALLERY_IMAGES}장까지 등록할 수 있어요. 기존 이미지를 삭제한 뒤 추가해 주세요.`;
+      return;
+    }
+
+    let overflowNotice: string | null = null;
+    const filesToProcess = files.slice(0, remainingSlots);
+    if (files.length > remainingSlots) {
+      overflowNotice = `상품 갤러리 이미지는 최대 ${MAX_GALLERY_IMAGES}장까지 등록할 수 있어요. 초과된 ${files.length - remainingSlots}장은 제외되었어요.`;
+    }
+
+    const validFiles: File[] = [];
+    let validationError: string | null = null;
+    for (const file of filesToProcess) {
+      const check = validateImageFileBeforeUpload(file);
+      if (!check.valid) {
+        validationError = check.error;
+        continue;
+      }
+      validFiles.push(file);
+    }
+
+    if (validFiles.length === 0) {
+      imagesError.value = validationError ?? overflowNotice;
+      return;
+    }
+
+    fileUploadAbort?.abort();
+    fileUploadAbort = new AbortController();
+    imagesUploading.value = true;
+
+    let uploadError: string | null = null;
+    try {
+      for (const file of validFiles) {
+        if (draft.galleryImages.length >= MAX_GALLERY_IMAGES) {
+          overflowNotice = `상품 갤러리 이미지는 최대 ${MAX_GALLERY_IMAGES}장까지 등록할 수 있어요.`;
+          break;
+        }
+        try {
+          const uploaded = await uploadSellerImage(file, 'PRODUCT_GALLERY', fileUploadAbort.signal);
+          if (
+            uploaded.purpose !== 'PRODUCT_GALLERY' ||
+            !isInternalFileContentUrl(uploaded.content_url)
+          ) {
+            uploadError = '상품 갤러리 용도로 업로드한 본인 소유 파일만 연결할 수 있어요.';
+            continue;
+          }
+          draft.galleryImages.push({
+            id: uploaded.id,
+            purpose: 'PRODUCT_GALLERY',
+            mime_type: uploaded.mime_type,
+            byte_size: uploaded.byte_size,
+            content_url: uploaded.content_url,
+            created_at: uploaded.created_at,
+            file_name: file.name,
+          });
+        } catch (error) {
+          if (isApiError(error) && error.isCanceled) {
+            return;
+          }
+          uploadError = formatFileUploadErrorMessage(error);
+        }
+      }
+    } finally {
+      imagesUploading.value = false;
+    }
+
+    imagesError.value = uploadError ?? validationError ?? overflowNotice;
+  }
+
+  function setRepresentativeGalleryImage(index: number): void {
+    if (index <= 0 || index >= draft.galleryImages.length) {
+      return;
+    }
+    const [target] = draft.galleryImages.splice(index, 1);
+    if (target) {
+      draft.galleryImages.unshift(target);
+    }
+    imagesError.value = null;
+    stepBannerError.value = null;
+  }
+
+  function moveGalleryImage(fromIndex: number, toIndex: number): void {
+    if (
+      fromIndex === toIndex ||
+      fromIndex < 0 ||
+      toIndex < 0 ||
+      fromIndex >= draft.galleryImages.length ||
+      toIndex >= draft.galleryImages.length
+    ) {
+      return;
+    }
+    const [target] = draft.galleryImages.splice(fromIndex, 1);
+    if (target) {
+      draft.galleryImages.splice(toIndex, 0, target);
+    }
+    imagesError.value = null;
+    stepBannerError.value = null;
+  }
+
+  function removeGalleryImage(index: number): void {
+    if (index < 0 || index >= draft.galleryImages.length) {
+      return;
+    }
+    draft.galleryImages.splice(index, 1);
+    imagesError.value = null;
+    stepBannerError.value = null;
+  }
+
+  function updateDescriptionDoc(nextDoc: DescriptionDocNode): void {
+    const report = sanitizeDescriptionDoc(nextDoc);
+    draft.descriptionDoc = report.doc;
+    stepBannerError.value = null;
+
+    const stats = inspectDescriptionDoc(report.doc);
+    if (report.removedExternalImages > 0) {
+      descriptionError.value =
+        '외부 이미지 URL은 표시·저장할 수 없어 제외했어요. 본문 이미지 첨부로 업로드한 파일만 사용해 주세요.';
+      return;
+    }
+    if (report.removedUnsafeNodes > 0 || report.removedUnsafeMarks > 0) {
+      descriptionError.value =
+        '허용되지 않은 HTML·스크립트 또는 서식이 제외되었어요. 텍스트·굵게·목록·본문 이미지만 사용할 수 있어요.';
+      return;
+    }
+    if (stats.byteSize > MAX_DESCRIPTION_BYTES) {
+      descriptionError.value = '상세설명 본문 용량은 1MiB 이하로 작성해 주세요.';
+      return;
+    }
+    if (stats.imageNodeCount > MAX_DESCRIPTION_IMAGE_NODES) {
+      descriptionError.value = `본문 이미지는 최대 ${MAX_DESCRIPTION_IMAGE_NODES}개까지 첨부할 수 있어요.`;
+      return;
+    }
+    descriptionError.value = null;
+  }
+
+  async function uploadBodyImage(file: File): Promise<UploadedSellerFile | null> {
+    if (bodyImageUploading.value) {
+      return null;
+    }
+
+    descriptionError.value = null;
+    stepBannerError.value = null;
+
+    const stats = inspectDescriptionDoc(draft.descriptionDoc);
+    if (stats.imageNodeCount >= MAX_DESCRIPTION_IMAGE_NODES) {
+      descriptionError.value = `본문 이미지는 최대 ${MAX_DESCRIPTION_IMAGE_NODES}개까지 첨부할 수 있어요. (갤러리 10장과 별도 제한)`;
+      return null;
+    }
+
+    const check = validateImageFileBeforeUpload(file);
+    if (!check.valid) {
+      descriptionError.value = check.error;
+      return null;
+    }
+
+    fileUploadAbort?.abort();
+    fileUploadAbort = new AbortController();
+    bodyImageUploading.value = true;
+
+    try {
+      const uploaded = await uploadSellerImage(file, 'PRODUCT_BODY', fileUploadAbort.signal);
+      if (uploaded.purpose !== 'PRODUCT_BODY' || !isInternalFileContentUrl(uploaded.content_url)) {
+        descriptionError.value = '본문 이미지 용도로 업로드한 본인 소유 파일만 삽입할 수 있어요.';
+        return null;
+      }
+      if (!draft.bodyImageIds.includes(uploaded.id)) {
+        draft.bodyImageIds.push(uploaded.id);
+      }
+      return uploaded;
+    } catch (error) {
+      if (isApiError(error) && error.isCanceled) {
+        return null;
+      }
+      descriptionError.value = formatFileUploadErrorMessage(error);
+      return null;
+    } finally {
+      bodyImageUploading.value = false;
+    }
+  }
+
+  function openDescriptionPreview(): void {
+    descriptionPreviewOpen.value = true;
+    stepBannerError.value = null;
+  }
+
+  function closeDescriptionPreview(): void {
+    descriptionPreviewOpen.value = false;
   }
 
   function getDynamicFieldValue(field: FieldDefinition, section: 'product' | 'notice'): string {
@@ -552,6 +774,34 @@ export function useProductRegistrationForm() {
       return true;
     }
 
+    if (stepId === 'images') {
+      if (imagesUploading.value) {
+        stepBannerError.value = '상품 이미지를 업로드하는 중이에요. 잠시만 기다려 주세요.';
+        return false;
+      }
+      const error = validateGalleryImages(draft.galleryImages);
+      imagesError.value = error;
+      if (error) {
+        stepBannerError.value = error;
+        return false;
+      }
+      return true;
+    }
+
+    if (stepId === 'description') {
+      if (bodyImageUploading.value) {
+        stepBannerError.value = '본문 이미지를 업로드하는 중이에요. 잠시만 기다려 주세요.';
+        return false;
+      }
+      const validation = validateDescriptionDoc(draft.descriptionDoc);
+      descriptionError.value = validation.error;
+      if (!validation.valid) {
+        stepBannerError.value = validation.error;
+        return false;
+      }
+      return true;
+    }
+
     if (stepId === 'details') {
       const errors = validatePolicySection(draft, policy.value, 'product');
       productErrors.value = errors;
@@ -603,6 +853,10 @@ export function useProductRegistrationForm() {
   }
 
   function goPrevious(): boolean {
+    if (currentStep.value.id === 'description' && descriptionPreviewOpen.value) {
+      closeDescriptionPreview();
+      return true;
+    }
     if (currentStep.value.id === 'certification' && certificationSubView.value === 'result') {
       openCertificationInput();
       return true;
@@ -628,6 +882,9 @@ export function useProductRegistrationForm() {
     if (stepId !== 'certification') {
       certificationSubView.value = 'input';
     }
+    if (stepId !== 'description') {
+      descriptionPreviewOpen.value = false;
+    }
     currentStepIndex.value = targetIndex;
     return true;
   }
@@ -636,6 +893,7 @@ export function useProductRegistrationForm() {
     categoriesAbort?.abort();
     policyAbort?.abort();
     checkAbort?.abort();
+    fileUploadAbort?.abort();
   });
 
   return {
@@ -654,6 +912,11 @@ export function useProductRegistrationForm() {
     canProceedCategoryStep,
     draft,
     basicErrors,
+    imagesError,
+    imagesUploading,
+    descriptionError,
+    bodyImageUploading,
+    descriptionPreviewOpen,
     productErrors,
     certificationErrors,
     noticeErrors,
@@ -668,6 +931,14 @@ export function useProductRegistrationForm() {
     loadCategories,
     selectCategory,
     updateBasicField,
+    uploadGalleryFiles,
+    setRepresentativeGalleryImage,
+    moveGalleryImage,
+    removeGalleryImage,
+    updateDescriptionDoc,
+    uploadBodyImage,
+    openDescriptionPreview,
+    closeDescriptionPreview,
     getDynamicFieldValue,
     updateDynamicField,
     updateCertificationField,
