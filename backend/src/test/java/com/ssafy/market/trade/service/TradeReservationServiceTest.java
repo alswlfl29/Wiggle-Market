@@ -25,6 +25,7 @@ import com.ssafy.market.trade.domain.TradeReservationStatus;
 import com.ssafy.market.trade.domain.TradeStatus;
 import com.ssafy.market.trade.domain.TradeType;
 import com.ssafy.market.trade.dto.request.TradeReservationConfirmRequest;
+import com.ssafy.market.trade.dto.response.TradeReservationActionResponse;
 import com.ssafy.market.trade.error.TradeErrorCode;
 import com.ssafy.market.trade.mapper.TradePostMapper;
 import com.ssafy.market.trade.mapper.TradeReservationMapper;
@@ -298,6 +299,244 @@ class TradeReservationServiceTest {
           assertThat(apiEx.fields())
               .extracting(f -> f.field())
               .containsExactly("conversation_id", "expected_latest_reservation_id");
+        });
+  }
+
+  @Test
+  void cancelsActiveReservationAtomicallyInCanonicalLockOrder() {
+    LocalDateTime createdAt = FIXED_UTC.minusMinutes(10);
+    TradeReservationRow active =
+        new TradeReservationRow(211L, 101L, 8L, TradeReservationStatus.RESERVED, createdAt, null);
+
+    when(tradeReservationMapper.findPostIdByReservationId(211L)).thenReturn(Optional.of(101L));
+    when(tradePostMapper.lockTradePostById(101L))
+        .thenReturn(Optional.of(postLock(101L, 7L, TradeStatus.RESERVED, null)));
+    when(tradeReservationMapper.lockReservationsByPostId(101L)).thenReturn(List.of(active));
+    when(tradeReservationMapper.lockConversationByPostAndRequester(101L, 8L))
+        .thenReturn(Optional.of(new ConversationLockRow(401L, 101L, 8L, 12L, createdAt)));
+    when(tradeReservationMapper.findMemberNicknameById(8L)).thenReturn(Optional.of("블록사랑"));
+    when(tradeReservationMapper.markReservationCancelled(211L, 7L, FIXED_UTC)).thenReturn(1);
+    when(tradeReservationMapper.markPostAvailable(101L, FIXED_UTC)).thenReturn(1);
+    doAnswer(
+            inv -> {
+              NewSystemMessageCommand cmd = inv.getArgument(0);
+              cmd.setId(513L);
+              return 1;
+            })
+        .when(tradeReservationMapper)
+        .insertSystemMessage(any(NewSystemMessageCommand.class));
+    when(tradeReservationMapper.advanceConversationLastMessage(401L, 13L, FIXED_UTC)).thenReturn(1);
+
+    TradeReservationActionResponse response = service.cancelReservation(AUTHOR, "211");
+
+    assertThat(response.postStatus()).isEqualTo("AVAILABLE");
+    assertThat(response.reservation().id()).isEqualTo("211");
+    assertThat(response.reservation().postId()).isEqualTo("101");
+    assertThat(response.reservation().reservedMember().id()).isEqualTo("8");
+    assertThat(response.reservation().reservedMember().nickname()).isEqualTo("블록사랑");
+    assertThat(response.reservation().status()).isEqualTo("CANCELLED");
+    assertThat(response.reservation().createdAt()).isEqualTo("2026-12-22T07:50:00.123456Z");
+    assertThat(response.reservation().endedAt()).isEqualTo("2026-12-22T08:00:00.123456Z");
+    assertThat(response.systemMessage().id()).isEqualTo("513");
+    assertThat(response.systemMessage().conversationId()).isEqualTo("401");
+    assertThat(response.systemMessage().kind()).isEqualTo("SYSTEM");
+    assertThat(response.systemMessage().sender()).isNull();
+    assertThat(response.systemMessage().sequenceNo()).isEqualTo("13");
+    assertThat(response.systemMessage().body()).isEqualTo("거래 예약이 취소되었습니다.");
+    assertThat(response.systemMessage().systemEvent()).isEqualTo("CANCELLED");
+
+    InOrder order = inOrder(tradePostMapper, tradeReservationMapper);
+    order.verify(tradeReservationMapper).findPostIdByReservationId(211L);
+    order.verify(tradePostMapper).lockTradePostById(101L);
+    order.verify(tradeReservationMapper).lockReservationsByPostId(101L);
+    order.verify(tradeReservationMapper).lockConversationByPostAndRequester(101L, 8L);
+  }
+
+  @Test
+  void replaysCancelIdempotentlyAndPreservesSubsequentPostStatus() {
+    LocalDateTime t1 = FIXED_UTC.minusMinutes(20);
+    LocalDateTime t2 = FIXED_UTC.minusMinutes(10);
+    LocalDateTime t3 = FIXED_UTC.minusMinutes(5);
+    TradeReservationRow cancelled =
+        new TradeReservationRow(211L, 101L, 8L, TradeReservationStatus.CANCELLED, t1, t2);
+    TradeReservationRow subsequent =
+        new TradeReservationRow(212L, 101L, 9L, TradeReservationStatus.RESERVED, t3, null);
+    SystemMessageRow existingCancelMsg =
+        new SystemMessageRow(513L, 401L, "SYSTEM", 13L, "거래 예약이 취소되었습니다.", "CANCELLED", t2);
+
+    when(tradeReservationMapper.findPostIdByReservationId(211L)).thenReturn(Optional.of(101L));
+    when(tradePostMapper.lockTradePostById(101L))
+        .thenReturn(Optional.of(postLock(101L, 7L, TradeStatus.RESERVED, null)));
+    when(tradeReservationMapper.lockReservationsByPostId(101L))
+        .thenReturn(List.of(cancelled, subsequent));
+    when(tradeReservationMapper.lockConversationByPostAndRequester(101L, 8L))
+        .thenReturn(Optional.of(new ConversationLockRow(401L, 101L, 8L, 13L, t2)));
+    when(tradeReservationMapper.findSystemMessage(401L, 211L, "CANCELLED"))
+        .thenReturn(Optional.of(existingCancelMsg));
+    when(tradeReservationMapper.findMemberNicknameById(8L)).thenReturn(Optional.of("블록사랑"));
+
+    TradeReservationActionResponse response = service.cancelReservation(AUTHOR, "211");
+
+    assertThat(response.postStatus()).isEqualTo("RESERVED");
+    assertThat(response.reservation().id()).isEqualTo("211");
+    assertThat(response.reservation().status()).isEqualTo("CANCELLED");
+    assertThat(response.systemMessage().id()).isEqualTo("513");
+    verify(tradeReservationMapper, never()).markReservationCancelled(eq(211L), eq(7L), any());
+    verify(tradeReservationMapper, never()).markPostAvailable(eq(101L), any());
+    verify(tradeReservationMapper, never()).insertSystemMessage(any());
+  }
+
+  @Test
+  void rejectsCancelOnCompletedReservationWithConflict() {
+    LocalDateTime t1 = FIXED_UTC.minusMinutes(10);
+    TradeReservationRow completed =
+        new TradeReservationRow(211L, 101L, 8L, TradeReservationStatus.COMPLETED, t1, FIXED_UTC);
+
+    when(tradeReservationMapper.findPostIdByReservationId(211L)).thenReturn(Optional.of(101L));
+    when(tradePostMapper.lockTradePostById(101L))
+        .thenReturn(Optional.of(postLock(101L, 7L, TradeStatus.COMPLETED, null)));
+    when(tradeReservationMapper.lockReservationsByPostId(101L)).thenReturn(List.of(completed));
+    when(tradeReservationMapper.lockConversationByPostAndRequester(101L, 8L))
+        .thenReturn(Optional.of(new ConversationLockRow(401L, 101L, 8L, 13L, FIXED_UTC)));
+
+    assertThatThrownBy(() -> service.cancelReservation(AUTHOR, "211"))
+        .isInstanceOf(ApiException.class)
+        .extracting(ex -> ((ApiException) ex).errorCode())
+        .isEqualTo(TradeErrorCode.RESERVATION_ALREADY_COMPLETED);
+  }
+
+  @Test
+  void completesActiveReservationAtomicallyInCanonicalLockOrder() {
+    LocalDateTime createdAt = FIXED_UTC.minusMinutes(10);
+    TradeReservationRow active =
+        new TradeReservationRow(211L, 101L, 8L, TradeReservationStatus.RESERVED, createdAt, null);
+
+    when(tradeReservationMapper.findPostIdByReservationId(211L)).thenReturn(Optional.of(101L));
+    when(tradePostMapper.lockTradePostById(101L))
+        .thenReturn(Optional.of(postLock(101L, 7L, TradeStatus.RESERVED, null)));
+    when(tradeReservationMapper.lockReservationsByPostId(101L)).thenReturn(List.of(active));
+    when(tradeReservationMapper.lockConversationByPostAndRequester(101L, 8L))
+        .thenReturn(Optional.of(new ConversationLockRow(401L, 101L, 8L, 12L, createdAt)));
+    when(tradeReservationMapper.findMemberNicknameById(8L)).thenReturn(Optional.of("블록사랑"));
+    when(tradeReservationMapper.markReservationCompleted(211L, FIXED_UTC)).thenReturn(1);
+    when(tradeReservationMapper.markPostCompleted(101L, FIXED_UTC)).thenReturn(1);
+    doAnswer(
+            inv -> {
+              NewSystemMessageCommand cmd = inv.getArgument(0);
+              cmd.setId(514L);
+              return 1;
+            })
+        .when(tradeReservationMapper)
+        .insertSystemMessage(any(NewSystemMessageCommand.class));
+    when(tradeReservationMapper.advanceConversationLastMessage(401L, 13L, FIXED_UTC)).thenReturn(1);
+
+    TradeReservationActionResponse response = service.completeReservation(AUTHOR, "211");
+
+    assertThat(response.postStatus()).isEqualTo("COMPLETED");
+    assertThat(response.reservation().id()).isEqualTo("211");
+    assertThat(response.reservation().status()).isEqualTo("COMPLETED");
+    assertThat(response.reservation().endedAt()).isEqualTo("2026-12-22T08:00:00.123456Z");
+    assertThat(response.systemMessage().id()).isEqualTo("514");
+    assertThat(response.systemMessage().sequenceNo()).isEqualTo("13");
+    assertThat(response.systemMessage().body()).isEqualTo("거래가 완료되었습니다.");
+    assertThat(response.systemMessage().systemEvent()).isEqualTo("COMPLETED");
+
+    InOrder order = inOrder(tradePostMapper, tradeReservationMapper);
+    order.verify(tradeReservationMapper).findPostIdByReservationId(211L);
+    order.verify(tradePostMapper).lockTradePostById(101L);
+    order.verify(tradeReservationMapper).lockReservationsByPostId(101L);
+    order.verify(tradeReservationMapper).lockConversationByPostAndRequester(101L, 8L);
+  }
+
+  @Test
+  void replaysCompleteIdempotentlyWithoutDuplicateMessage() {
+    LocalDateTime t1 = FIXED_UTC.minusMinutes(10);
+    LocalDateTime t2 = FIXED_UTC.minusMinutes(2);
+    TradeReservationRow completed =
+        new TradeReservationRow(211L, 101L, 8L, TradeReservationStatus.COMPLETED, t1, t2);
+    SystemMessageRow existingCompleteMsg =
+        new SystemMessageRow(514L, 401L, "SYSTEM", 13L, "거래가 완료되었습니다.", "COMPLETED", t2);
+
+    when(tradeReservationMapper.findPostIdByReservationId(211L)).thenReturn(Optional.of(101L));
+    when(tradePostMapper.lockTradePostById(101L))
+        .thenReturn(Optional.of(postLock(101L, 7L, TradeStatus.COMPLETED, null)));
+    when(tradeReservationMapper.lockReservationsByPostId(101L)).thenReturn(List.of(completed));
+    when(tradeReservationMapper.lockConversationByPostAndRequester(101L, 8L))
+        .thenReturn(Optional.of(new ConversationLockRow(401L, 101L, 8L, 13L, t2)));
+    when(tradeReservationMapper.findSystemMessage(401L, 211L, "COMPLETED"))
+        .thenReturn(Optional.of(existingCompleteMsg));
+    when(tradeReservationMapper.findMemberNicknameById(8L)).thenReturn(Optional.of("블록사랑"));
+
+    TradeReservationActionResponse response = service.completeReservation(AUTHOR, "211");
+
+    assertThat(response.postStatus()).isEqualTo("COMPLETED");
+    assertThat(response.reservation().id()).isEqualTo("211");
+    assertThat(response.reservation().status()).isEqualTo("COMPLETED");
+    assertThat(response.systemMessage().id()).isEqualTo("514");
+    verify(tradeReservationMapper, never()).markReservationCompleted(eq(211L), any());
+    verify(tradeReservationMapper, never()).markPostCompleted(eq(101L), any());
+    verify(tradeReservationMapper, never()).insertSystemMessage(any());
+  }
+
+  @Test
+  void rejectsCompleteOnCancelledReservationWithConflict() {
+    LocalDateTime t1 = FIXED_UTC.minusMinutes(10);
+    TradeReservationRow cancelled =
+        new TradeReservationRow(211L, 101L, 8L, TradeReservationStatus.CANCELLED, t1, FIXED_UTC);
+
+    when(tradeReservationMapper.findPostIdByReservationId(211L)).thenReturn(Optional.of(101L));
+    when(tradePostMapper.lockTradePostById(101L))
+        .thenReturn(Optional.of(postLock(101L, 7L, TradeStatus.AVAILABLE, null)));
+    when(tradeReservationMapper.lockReservationsByPostId(101L)).thenReturn(List.of(cancelled));
+    when(tradeReservationMapper.lockConversationByPostAndRequester(101L, 8L))
+        .thenReturn(Optional.of(new ConversationLockRow(401L, 101L, 8L, 13L, FIXED_UTC)));
+
+    assertThatThrownBy(() -> service.completeReservation(AUTHOR, "211"))
+        .isInstanceOf(ApiException.class)
+        .extracting(ex -> ((ApiException) ex).errorCode())
+        .isEqualTo(TradeErrorCode.RESERVATION_CANCELLED);
+  }
+
+  @Test
+  void rejectsBuyerOtherMemberDeletedPostAndMalformedReservationIdOnCancelAndComplete() {
+    AuthenticatedMember buyer = new AuthenticatedMember(8L, MemberRole.MEMBER);
+    AuthenticatedMember stranger = new AuthenticatedMember(99L, MemberRole.MEMBER);
+
+    when(tradeReservationMapper.findPostIdByReservationId(211L)).thenReturn(Optional.of(101L));
+    when(tradePostMapper.lockTradePostById(101L))
+        .thenReturn(Optional.of(postLock(101L, 7L, TradeStatus.RESERVED, null)));
+
+    assertThatThrownBy(() -> service.cancelReservation(buyer, "211"))
+        .isInstanceOf(ApiException.class)
+        .extracting(ex -> ((ApiException) ex).errorCode())
+        .isEqualTo(CommonErrorCode.RESOURCE_NOT_FOUND);
+    assertThatThrownBy(() -> service.completeReservation(stranger, "211"))
+        .isInstanceOf(ApiException.class)
+        .extracting(ex -> ((ApiException) ex).errorCode())
+        .isEqualTo(CommonErrorCode.RESOURCE_NOT_FOUND);
+
+    when(tradeReservationMapper.findPostIdByReservationId(212L)).thenReturn(Optional.of(102L));
+    when(tradePostMapper.lockTradePostById(102L))
+        .thenReturn(Optional.of(postLock(102L, 7L, TradeStatus.AVAILABLE, FIXED_UTC)));
+
+    assertThatThrownBy(() -> service.cancelReservation(AUTHOR, "212"))
+        .isInstanceOf(ApiException.class)
+        .extracting(ex -> ((ApiException) ex).errorCode())
+        .isEqualTo(CommonErrorCode.RESOURCE_NOT_FOUND);
+
+    assertThatThrownBy(() -> service.cancelReservation(AUTHOR, "0"))
+        .isInstanceOf(ApiException.class)
+        .satisfies(ex -> {
+          ApiException apiEx = (ApiException) ex;
+          assertThat(apiEx.errorCode()).isEqualTo(CommonErrorCode.INVALID_INPUT);
+          assertThat(apiEx.fields()).extracting(f -> f.field()).containsExactly("reservation_id");
+        });
+    assertThatThrownBy(() -> service.completeReservation(AUTHOR, "abc"))
+        .isInstanceOf(ApiException.class)
+        .satisfies(ex -> {
+          ApiException apiEx = (ApiException) ex;
+          assertThat(apiEx.errorCode()).isEqualTo(CommonErrorCode.INVALID_INPUT);
+          assertThat(apiEx.fields()).extracting(f -> f.field()).containsExactly("reservation_id");
         });
   }
 

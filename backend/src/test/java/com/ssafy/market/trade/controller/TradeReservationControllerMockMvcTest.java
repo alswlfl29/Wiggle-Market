@@ -257,6 +257,177 @@ class TradeReservationControllerMockMvcTest {
         .andExpect(jsonPath("$.error.code").value("FORBIDDEN"));
   }
 
+  @Test
+  void cancelsReservationAndReturns200WithWrappedContract() throws Exception {
+    stubMemberAuth(7L, "MEMBER", "member-tok", "csrf-tok");
+    when(tradeReservationMapper.findPostIdByReservationId(211L)).thenReturn(Optional.of(101L));
+    when(tradePostMapper.lockTradePostById(101L))
+        .thenReturn(Optional.of(postLock(101L, 7L, TradeStatus.RESERVED)));
+    when(tradeReservationMapper.lockReservationsByPostId(101L))
+        .thenReturn(
+            List.of(
+                new TradeReservationRow(
+                    211L, 101L, 8L, TradeReservationStatus.RESERVED, T1, null)));
+    when(tradeReservationMapper.lockConversationByPostAndRequester(101L, 8L))
+        .thenReturn(Optional.of(new ConversationLockRow(401L, 101L, 8L, 12L, T1)));
+    when(tradeReservationMapper.findMemberNicknameById(8L)).thenReturn(Optional.of("블록사랑"));
+    when(tradeReservationMapper.markReservationCancelled(eq(211L), eq(7L), any())).thenReturn(1);
+    when(tradeReservationMapper.markPostAvailable(eq(101L), any())).thenReturn(1);
+    doAnswer(
+            inv -> {
+              NewSystemMessageCommand cmd = inv.getArgument(0);
+              cmd.setId(512L);
+              return 1;
+            })
+        .when(tradeReservationMapper)
+        .insertSystemMessage(any(NewSystemMessageCommand.class));
+    when(tradeReservationMapper.advanceConversationLastMessage(eq(401L), eq(13L), any()))
+        .thenReturn(1);
+
+    mockMvc
+        .perform(
+            post("/api/v1/trade-reservations/211/cancel")
+                .header("Origin", ORIGIN)
+                .header("X-CSRF-Token", "csrf-tok")
+                .cookie(new Cookie("wm_auth", "member-tok"), new Cookie("wm_csrf", "csrf-tok")))
+        .andExpect(status().isOk())
+        .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+        .andExpect(jsonPath("$.data.reservation.id").value("211"))
+        .andExpect(jsonPath("$.data.reservation.post_id").value("101"))
+        .andExpect(jsonPath("$.data.reservation.reserved_member.id").value("8"))
+        .andExpect(jsonPath("$.data.reservation.reserved_member.nickname").value("블록사랑"))
+        .andExpect(jsonPath("$.data.reservation.status").value("CANCELLED"))
+        .andExpect(jsonPath("$.data.reservation.created_at", matchesPattern(UTC_MICROS_REGEX)))
+        .andExpect(jsonPath("$.data.reservation.ended_at", matchesPattern(UTC_MICROS_REGEX)))
+        .andExpect(jsonPath("$.data.post_status").value("AVAILABLE"))
+        .andExpect(jsonPath("$.data.system_message.id").value("512"))
+        .andExpect(jsonPath("$.data.system_message.conversation_id").value("401"))
+        .andExpect(jsonPath("$.data.system_message.kind").value("SYSTEM"))
+        .andExpect(jsonPath("$.data.system_message.sender").value(nullValue()))
+        .andExpect(jsonPath("$.data.system_message.sequence_no").value("13"))
+        .andExpect(jsonPath("$.data.system_message.body").value("거래 예약이 취소되었습니다."))
+        .andExpect(jsonPath("$.data.system_message.system_event").value("CANCELLED"))
+        .andExpect(jsonPath("$.meta.request_id").isNotEmpty())
+        .andExpect(jsonPath("$.meta.server_time", matchesPattern(UTC_MICROS_REGEX)));
+  }
+
+  @Test
+  void completesReservationAndReturns200WithWrappedContract() throws Exception {
+    stubMemberAuth(7L, "MEMBER", "member-tok", "csrf-tok");
+    when(tradeReservationMapper.findPostIdByReservationId(211L)).thenReturn(Optional.of(101L));
+    when(tradePostMapper.lockTradePostById(101L))
+        .thenReturn(Optional.of(postLock(101L, 7L, TradeStatus.RESERVED)));
+    when(tradeReservationMapper.lockReservationsByPostId(101L))
+        .thenReturn(
+            List.of(
+                new TradeReservationRow(
+                    211L, 101L, 8L, TradeReservationStatus.RESERVED, T1, null)));
+    when(tradeReservationMapper.lockConversationByPostAndRequester(101L, 8L))
+        .thenReturn(Optional.of(new ConversationLockRow(401L, 101L, 8L, 12L, T1)));
+    when(tradeReservationMapper.findMemberNicknameById(8L)).thenReturn(Optional.of("블록사랑"));
+    when(tradeReservationMapper.markReservationCompleted(eq(211L), any())).thenReturn(1);
+    when(tradeReservationMapper.markPostCompleted(eq(101L), any())).thenReturn(1);
+    doAnswer(
+            inv -> {
+              NewSystemMessageCommand cmd = inv.getArgument(0);
+              cmd.setId(512L);
+              return 1;
+            })
+        .when(tradeReservationMapper)
+        .insertSystemMessage(any(NewSystemMessageCommand.class));
+    when(tradeReservationMapper.advanceConversationLastMessage(eq(401L), eq(13L), any()))
+        .thenReturn(1);
+
+    mockMvc
+        .perform(
+            post("/api/v1/trade-reservations/211/complete")
+                .header("Origin", ORIGIN)
+                .header("X-CSRF-Token", "csrf-tok")
+                .cookie(new Cookie("wm_auth", "member-tok"), new Cookie("wm_csrf", "csrf-tok")))
+        .andExpect(status().isOk())
+        .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+        .andExpect(jsonPath("$.data.reservation.id").value("211"))
+        .andExpect(jsonPath("$.data.reservation.status").value("COMPLETED"))
+        .andExpect(jsonPath("$.data.reservation.ended_at", matchesPattern(UTC_MICROS_REGEX)))
+        .andExpect(jsonPath("$.data.post_status").value("COMPLETED"))
+        .andExpect(jsonPath("$.data.system_message.id").value("512"))
+        .andExpect(jsonPath("$.data.system_message.body").value("거래가 완료되었습니다."))
+        .andExpect(jsonPath("$.data.system_message.system_event").value("COMPLETED"));
+  }
+
+  @Test
+  void returns409OnCancelCompletedAndCompleteCancelled() throws Exception {
+    stubMemberAuth(7L, "MEMBER", "member-tok", "csrf-tok");
+    when(tradeReservationMapper.findPostIdByReservationId(211L)).thenReturn(Optional.of(101L));
+    when(tradePostMapper.lockTradePostById(101L))
+        .thenReturn(Optional.of(postLock(101L, 7L, TradeStatus.COMPLETED)));
+    when(tradeReservationMapper.lockReservationsByPostId(101L))
+        .thenReturn(
+            List.of(
+                new TradeReservationRow(211L, 101L, 8L, TradeReservationStatus.COMPLETED, T1, T1)));
+    when(tradeReservationMapper.lockConversationByPostAndRequester(101L, 8L))
+        .thenReturn(Optional.of(new ConversationLockRow(401L, 101L, 8L, 13L, T1)));
+
+    mockMvc
+        .perform(
+            post("/api/v1/trade-reservations/211/cancel")
+                .header("Origin", ORIGIN)
+                .header("X-CSRF-Token", "csrf-tok")
+                .cookie(new Cookie("wm_auth", "member-tok"), new Cookie("wm_csrf", "csrf-tok")))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.error.code").value("RESERVATION_ALREADY_COMPLETED"))
+        .andExpect(jsonPath("$.error.action").value("RELOAD"));
+
+    when(tradeReservationMapper.findPostIdByReservationId(212L)).thenReturn(Optional.of(102L));
+    when(tradePostMapper.lockTradePostById(102L))
+        .thenReturn(Optional.of(postLock(102L, 7L, TradeStatus.AVAILABLE)));
+    when(tradeReservationMapper.lockReservationsByPostId(102L))
+        .thenReturn(
+            List.of(
+                new TradeReservationRow(212L, 102L, 8L, TradeReservationStatus.CANCELLED, T1, T1)));
+    when(tradeReservationMapper.lockConversationByPostAndRequester(102L, 8L))
+        .thenReturn(Optional.of(new ConversationLockRow(402L, 102L, 8L, 13L, T1)));
+
+    mockMvc
+        .perform(
+            post("/api/v1/trade-reservations/212/complete")
+                .header("Origin", ORIGIN)
+                .header("X-CSRF-Token", "csrf-tok")
+                .cookie(new Cookie("wm_auth", "member-tok"), new Cookie("wm_csrf", "csrf-tok")))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.error.code").value("RESERVATION_CANCELLED"))
+        .andExpect(jsonPath("$.error.action").value("RELOAD"));
+  }
+
+  @Test
+  void rejectsMalformedReservationIdAndAuthFailuresOnCancelAndComplete() throws Exception {
+    mockMvc
+        .perform(post("/api/v1/trade-reservations/211/complete").header("Origin", ORIGIN))
+        .andExpect(status().isUnauthorized())
+        .andExpect(jsonPath("$.error.code").value("UNAUTHENTICATED"));
+
+    stubMemberAuth(20L, "SELLER", "seller-tok", "csrf-seller");
+    mockMvc
+        .perform(
+            post("/api/v1/trade-reservations/211/cancel")
+                .header("Origin", ORIGIN)
+                .header("X-CSRF-Token", "csrf-seller")
+                .cookie(new Cookie("wm_auth", "seller-tok"), new Cookie("wm_csrf", "csrf-seller")))
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.error.code").value("FORBIDDEN"));
+
+    stubMemberAuth(7L, "MEMBER", "member-tok", "csrf-tok");
+    mockMvc
+        .perform(
+            post("/api/v1/trade-reservations/abc/cancel")
+                .header("Origin", ORIGIN)
+                .header("X-CSRF-Token", "csrf-tok")
+                .cookie(new Cookie("wm_auth", "member-tok"), new Cookie("wm_csrf", "csrf-tok")))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.error.code").value("INVALID_INPUT"))
+        .andExpect(jsonPath("$.error.fields[0].field").value("reservation_id"));
+  }
+
   private void stubMemberAuth(long memberId, String role, String authToken, String csrfToken) {
     when(memberJwtService.verify(authToken)).thenReturn(memberId);
     when(memberRoleMapper.findCurrentRole(memberId)).thenReturn(Optional.of(role));

@@ -17,6 +17,7 @@ import com.ssafy.market.trade.domain.TradeReservationStatus;
 import com.ssafy.market.trade.domain.TradeStatus;
 import com.ssafy.market.trade.dto.request.TradeReservationConfirmRequest;
 import com.ssafy.market.trade.dto.response.TradeMemberResponse;
+import com.ssafy.market.trade.dto.response.TradeReservationActionResponse;
 import com.ssafy.market.trade.dto.response.TradeReservationConfirmResponse;
 import com.ssafy.market.trade.dto.response.TradeReservationResponse;
 import com.ssafy.market.trade.dto.response.TradeSystemMessageResponse;
@@ -47,6 +48,10 @@ public class TradeReservationService {
   private static final String SYSTEM_KIND = "SYSTEM";
   private static final String SYSTEM_EVENT_RESERVED = "RESERVED";
   private static final String SYSTEM_BODY_RESERVED = "거래가 예약되었습니다.";
+  private static final String SYSTEM_EVENT_CANCELLED = "CANCELLED";
+  private static final String SYSTEM_BODY_CANCELLED = "거래 예약이 취소되었습니다.";
+  private static final String SYSTEM_EVENT_COMPLETED = "COMPLETED";
+  private static final String SYSTEM_BODY_COMPLETED = "거래가 완료되었습니다.";
 
   private final TradePostMapper tradePostMapper;
   private final TradeReservationMapper tradeReservationMapper;
@@ -186,6 +191,227 @@ public class TradeReservationService {
     return new TradeReservationConfirmResult(response, true);
   }
 
+  /**
+   * TRADE-09: 거래 예약 취소.
+   *
+   * <p>글 → 예약 → 대화 순서로 행 잠금을 획득하고, 작성자 소유의 활성 예약만 취소하여 {@code cancelled_by}·{@code ended_at}·글
+   * {@code AVAILABLE}·{@code CANCELLED} 시스템 안내를 단일 트랜잭션으로 저장한다. 이미 취소된 예약의 재요청은 기존 예약·시스템 안내와 현재 글
+   * 상태(후속 예약이 생겼으면 {@code RESERVED}/{@code COMPLETED})를 그대로 반환한다.
+   */
+  @Transactional(isolation = Isolation.READ_COMMITTED)
+  public TradeReservationActionResponse cancelReservation(
+      AuthenticatedMember member, String rawReservationId) {
+    long reservationId = parsePositiveReservationId(rawReservationId);
+    LockedReservationContext context = lockAuthorReservationContext(member, reservationId);
+    TradePostLockRow lockedPost = context.lockedPost();
+    TradeReservationRow targetReservation = context.targetReservation();
+    ConversationLockRow lockedConversation = context.lockedConversation();
+
+    if (targetReservation.status() == TradeReservationStatus.CANCELLED) {
+      return buildIdempotentActionResponse(
+          lockedPost, lockedConversation.id(), targetReservation, SYSTEM_EVENT_CANCELLED);
+    }
+    if (targetReservation.status() == TradeReservationStatus.COMPLETED) {
+      throw new ApiException(TradeErrorCode.RESERVATION_ALREADY_COMPLETED);
+    }
+    if (lockedPost.status() != TradeStatus.RESERVED) {
+      throw new ApiException(CommonErrorCode.STATE_CONFLICT);
+    }
+
+    String reservedMemberNickname =
+        tradeReservationMapper
+            .findMemberNicknameById(targetReservation.reservedMemberId())
+            .orElseThrow(() -> new ApiException(CommonErrorCode.INTERNAL_ERROR));
+
+    LocalDateTime now = utcNow();
+    int reservationUpdated =
+        tradeReservationMapper.markReservationCancelled(reservationId, member.id(), now);
+    if (reservationUpdated != 1) {
+      throw new ApiException(CommonErrorCode.STATE_CONFLICT);
+    }
+
+    int postUpdated = tradeReservationMapper.markPostAvailable(lockedPost.id(), now);
+    if (postUpdated != 1) {
+      throw new ApiException(CommonErrorCode.STATE_CONFLICT);
+    }
+
+    TradeSystemMessageResponse systemMessageResponse =
+        appendSystemMessage(
+            lockedConversation, reservationId, SYSTEM_EVENT_CANCELLED, SYSTEM_BODY_CANCELLED, now);
+
+    TradeReservationResponse reservationResponse =
+        new TradeReservationResponse(
+            Long.toString(targetReservation.id()),
+            Long.toString(targetReservation.postId()),
+            new TradeMemberResponse(
+                Long.toString(targetReservation.reservedMemberId()), reservedMemberNickname),
+            TradeReservationStatus.CANCELLED.name(),
+            formatUtc(targetReservation.createdAt()),
+            formatUtc(now));
+    return new TradeReservationActionResponse(
+        reservationResponse, TradeStatus.AVAILABLE.name(), systemMessageResponse);
+  }
+
+  /**
+   * TRADE-10: 직거래 완료.
+   *
+   * <p>글 → 예약 → 대화 순서로 행 잠금을 획득하고, 작성자 소유의 활성 예약과 글을 되돌릴 수 없는 {@code COMPLETED} 상태로 전환하며 {@code
+   * COMPLETED} 시스템 안내를 단일 트랜잭션으로 저장한다. 이미 완료된 예약의 재요청은 기존 예약·시스템 안내를 반환하고, 취소된 예약에 대한 완료 요청은 거부한다.
+   */
+  @Transactional(isolation = Isolation.READ_COMMITTED)
+  public TradeReservationActionResponse completeReservation(
+      AuthenticatedMember member, String rawReservationId) {
+    long reservationId = parsePositiveReservationId(rawReservationId);
+    LockedReservationContext context = lockAuthorReservationContext(member, reservationId);
+    TradePostLockRow lockedPost = context.lockedPost();
+    TradeReservationRow targetReservation = context.targetReservation();
+    ConversationLockRow lockedConversation = context.lockedConversation();
+
+    if (targetReservation.status() == TradeReservationStatus.COMPLETED) {
+      return buildIdempotentActionResponse(
+          lockedPost, lockedConversation.id(), targetReservation, SYSTEM_EVENT_COMPLETED);
+    }
+    if (targetReservation.status() == TradeReservationStatus.CANCELLED) {
+      throw new ApiException(TradeErrorCode.RESERVATION_CANCELLED);
+    }
+    if (lockedPost.status() != TradeStatus.RESERVED) {
+      throw new ApiException(CommonErrorCode.STATE_CONFLICT);
+    }
+
+    String reservedMemberNickname =
+        tradeReservationMapper
+            .findMemberNicknameById(targetReservation.reservedMemberId())
+            .orElseThrow(() -> new ApiException(CommonErrorCode.INTERNAL_ERROR));
+
+    LocalDateTime now = utcNow();
+    int reservationUpdated = tradeReservationMapper.markReservationCompleted(reservationId, now);
+    if (reservationUpdated != 1) {
+      throw new ApiException(CommonErrorCode.STATE_CONFLICT);
+    }
+
+    int postUpdated = tradeReservationMapper.markPostCompleted(lockedPost.id(), now);
+    if (postUpdated != 1) {
+      throw new ApiException(CommonErrorCode.STATE_CONFLICT);
+    }
+
+    TradeSystemMessageResponse systemMessageResponse =
+        appendSystemMessage(
+            lockedConversation, reservationId, SYSTEM_EVENT_COMPLETED, SYSTEM_BODY_COMPLETED, now);
+
+    TradeReservationResponse reservationResponse =
+        new TradeReservationResponse(
+            Long.toString(targetReservation.id()),
+            Long.toString(targetReservation.postId()),
+            new TradeMemberResponse(
+                Long.toString(targetReservation.reservedMemberId()), reservedMemberNickname),
+            TradeReservationStatus.COMPLETED.name(),
+            formatUtc(targetReservation.createdAt()),
+            formatUtc(now));
+    return new TradeReservationActionResponse(
+        reservationResponse, TradeStatus.COMPLETED.name(), systemMessageResponse);
+  }
+
+  private LockedReservationContext lockAuthorReservationContext(
+      AuthenticatedMember member, long reservationId) {
+    long postId =
+        tradeReservationMapper
+            .findPostIdByReservationId(reservationId)
+            .orElseThrow(() -> new ApiException(CommonErrorCode.RESOURCE_NOT_FOUND));
+
+    TradePostLockRow lockedPost =
+        tradePostMapper
+            .lockTradePostById(postId)
+            .orElseThrow(() -> new ApiException(CommonErrorCode.RESOURCE_NOT_FOUND));
+    if (lockedPost.authorId() != member.id() || lockedPost.deletedAt() != null) {
+      throw new ApiException(CommonErrorCode.RESOURCE_NOT_FOUND);
+    }
+
+    List<TradeReservationRow> reservations =
+        tradeReservationMapper.lockReservationsByPostId(postId);
+    TradeReservationRow targetReservation =
+        reservations.stream()
+            .filter(row -> row.id() == reservationId)
+            .findFirst()
+            .orElseThrow(() -> new ApiException(CommonErrorCode.RESOURCE_NOT_FOUND));
+
+    ConversationLockRow lockedConversation =
+        tradeReservationMapper
+            .lockConversationByPostAndRequester(postId, targetReservation.reservedMemberId())
+            .orElseThrow(() -> new ApiException(CommonErrorCode.INTERNAL_ERROR));
+
+    return new LockedReservationContext(lockedPost, targetReservation, lockedConversation);
+  }
+
+  private TradeSystemMessageResponse appendSystemMessage(
+      ConversationLockRow lockedConversation,
+      long reservationId,
+      String systemEvent,
+      String body,
+      LocalDateTime now) {
+    long nextSequence = lockedConversation.lastSequence() + 1L;
+    NewSystemMessageCommand messageCommand =
+        new NewSystemMessageCommand(
+            lockedConversation.id(), reservationId, systemEvent, nextSequence, body, now);
+    int messageInserted = tradeReservationMapper.insertSystemMessage(messageCommand);
+    if (messageInserted != 1 || messageCommand.getId() == null) {
+      throw new ApiException(CommonErrorCode.INTERNAL_ERROR);
+    }
+
+    int conversationUpdated =
+        tradeReservationMapper.advanceConversationLastMessage(
+            lockedConversation.id(), nextSequence, now);
+    if (conversationUpdated != 1) {
+      throw new ApiException(CommonErrorCode.INTERNAL_ERROR);
+    }
+
+    return new TradeSystemMessageResponse(
+        Long.toString(messageCommand.getId()),
+        Long.toString(lockedConversation.id()),
+        SYSTEM_KIND,
+        null,
+        Long.toString(nextSequence),
+        body,
+        formatUtc(now),
+        systemEvent);
+  }
+
+  private TradeReservationActionResponse buildIdempotentActionResponse(
+      TradePostLockRow lockedPost,
+      long conversationId,
+      TradeReservationRow existingReservation,
+      String systemEvent) {
+    SystemMessageRow existingMessage =
+        tradeReservationMapper
+            .findSystemMessage(conversationId, existingReservation.id(), systemEvent)
+            .orElseThrow(() -> new ApiException(CommonErrorCode.INTERNAL_ERROR));
+    String reservedMemberNickname =
+        tradeReservationMapper
+            .findMemberNicknameById(existingReservation.reservedMemberId())
+            .orElseThrow(() -> new ApiException(CommonErrorCode.INTERNAL_ERROR));
+
+    TradeReservationResponse reservationResponse =
+        new TradeReservationResponse(
+            Long.toString(existingReservation.id()),
+            Long.toString(existingReservation.postId()),
+            new TradeMemberResponse(
+                Long.toString(existingReservation.reservedMemberId()), reservedMemberNickname),
+            existingReservation.status().name(),
+            formatUtc(existingReservation.createdAt()),
+            formatUtc(existingReservation.endedAt()));
+    TradeSystemMessageResponse systemMessageResponse =
+        new TradeSystemMessageResponse(
+            Long.toString(existingMessage.id()),
+            Long.toString(existingMessage.conversationId()),
+            existingMessage.kind(),
+            null,
+            Long.toString(existingMessage.sequenceNo()),
+            existingMessage.body(),
+            formatUtc(existingMessage.createdAt()),
+            existingMessage.systemEvent());
+    return new TradeReservationActionResponse(
+        reservationResponse, lockedPost.status().name(), systemMessageResponse);
+  }
+
   private TradeReservationRow findNextReservationAfter(
       List<TradeReservationRow> reservations, Long expectedId) {
     if (expectedId == null) {
@@ -302,25 +528,33 @@ public class TradeReservationService {
   }
 
   private long parsePositivePostId(String rawPostId) {
-    if (rawPostId == null || rawPostId.isBlank()) {
-      throw invalidPostId("post_id를 입력해 주세요.");
+    return parsePositivePathId(rawPostId, "post_id");
+  }
+
+  private long parsePositiveReservationId(String rawReservationId) {
+    return parsePositivePathId(rawReservationId, "reservation_id");
+  }
+
+  private long parsePositivePathId(String rawId, String fieldName) {
+    if (rawId == null || rawId.isBlank()) {
+      throw invalidPathId(fieldName, fieldName + "를 입력해 주세요.");
     }
-    String trimmed = rawPostId.trim();
+    String trimmed = rawId.trim();
     if (!POSITIVE_ID_PATTERN.matcher(trimmed).matches()) {
-      throw invalidPostId("양의 정수 ID를 입력해 주세요.");
+      throw invalidPathId(fieldName, "양의 정수 ID를 입력해 주세요.");
     }
     try {
       return Long.parseLong(trimmed);
     } catch (NumberFormatException ex) {
-      throw invalidPostId("허용 범위를 벗어난 ID입니다.");
+      throw invalidPathId(fieldName, "허용 범위를 벗어난 ID입니다.");
     }
   }
 
-  private ApiException invalidPostId(String message) {
+  private ApiException invalidPathId(String fieldName, String message) {
     return new ApiException(
         CommonErrorCode.INVALID_INPUT,
         CommonErrorCode.INVALID_INPUT.defaultMessage(),
-        List.of(new FieldErrorItem("post_id", "INVALID_FORMAT", message)));
+        List.of(new FieldErrorItem(fieldName, "INVALID_FORMAT", message)));
   }
 
   private LocalDateTime utcNow() {
@@ -335,4 +569,9 @@ public class TradeReservationService {
   }
 
   private record ValidatedConfirmInput(long conversationId, Long expectedLatestReservationId) {}
+
+  private record LockedReservationContext(
+      TradePostLockRow lockedPost,
+      TradeReservationRow targetReservation,
+      ConversationLockRow lockedConversation) {}
 }

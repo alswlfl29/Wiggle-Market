@@ -7,6 +7,7 @@ import com.ssafy.market.auth.security.RequireRole;
 import com.ssafy.market.common.error.ApiException;
 import com.ssafy.market.common.error.CommonErrorCode;
 import com.ssafy.market.trade.dto.request.TradeReservationConfirmRequest;
+import com.ssafy.market.trade.dto.response.TradeReservationActionResponse;
 import com.ssafy.market.trade.dto.response.TradeReservationConfirmResponse;
 import com.ssafy.market.trade.service.TradeReservationConfirmResult;
 import com.ssafy.market.trade.service.TradeReservationService;
@@ -18,11 +19,9 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
-@RequestMapping("/trade-posts/{postId}/reservations")
 @Profile("!bootstrap")
 @RequireRole(MemberRole.MEMBER)
 @RequiredArgsConstructor
@@ -30,7 +29,7 @@ public class TradeReservationController {
 
   private final TradeReservationService tradeReservationService;
 
-  @PostMapping
+  @PostMapping("/trade-posts/{postId}/reservations")
   public ResponseEntity<TradeReservationConfirmResponse> confirmReservation(
       @PathVariable("postId") String postId,
       @RequestBody(required = false) TradeReservationConfirmRequest body,
@@ -49,6 +48,20 @@ public class TradeReservationController {
       return ResponseEntity.created(location).body(response);
     }
     return ResponseEntity.ok(response);
+  }
+
+  @PostMapping("/trade-reservations/{reservationId}/cancel")
+  public ResponseEntity<TradeReservationActionResponse> cancelReservation(
+      @PathVariable("reservationId") String reservationId, HttpServletRequest request) {
+    AuthenticatedMember member = requireAuthenticatedMember(request);
+    return ResponseEntity.ok(tradeReservationService.cancelReservation(member, reservationId));
+  }
+
+  @PostMapping("/trade-reservations/{reservationId}/complete")
+  public ResponseEntity<TradeReservationActionResponse> completeReservation(
+      @PathVariable("reservationId") String reservationId, HttpServletRequest request) {
+    AuthenticatedMember member = requireAuthenticatedMember(request);
+    return ResponseEntity.ok(tradeReservationService.completeReservation(member, reservationId));
   }
 
   private AuthenticatedMember requireAuthenticatedMember(HttpServletRequest request) {
