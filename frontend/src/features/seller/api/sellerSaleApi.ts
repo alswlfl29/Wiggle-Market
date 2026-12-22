@@ -4,12 +4,12 @@ import type { ExploreSaleSummary } from '../../explore/types';
 import type { SellerSaleFilters, SellerSalePage } from '../types';
 import { dateRange, SALE_STATUS_FILTERS } from '../utils/sellerListQuery';
 
-function validCounts(value: unknown, keys: string[]): boolean {
+export function validCounts(value: unknown, keys: string[]): boolean {
   if (!value || typeof value !== 'object') return false;
   const counts = value as Record<string, unknown>;
   return keys.every((key) => Number.isSafeInteger(counts[key]) && Number(counts[key]) >= 0);
 }
-function validSale(sale: ExploreSaleSummary | null | undefined): boolean {
+export function validSale(sale: ExploreSaleSummary | null | undefined): boolean {
   return Boolean(
     sale &&
     typeof sale.id === 'string' &&
