@@ -17,32 +17,31 @@ vi.mock('../features/auth/api/authApi', () => ({
 
 const mockedSignupMember = vi.mocked(signupMember);
 
+let shouldCompletePopup = true;
+
 function stubYeoksamPostcode() {
+  shouldCompletePopup = true;
   class MockPostcode {
     private readonly options: KakaoPostcodeOptions;
     constructor(options: KakaoPostcodeOptions) {
       this.options = options;
     }
-    open = vi.fn();
-    embed = (host: HTMLElement) => {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.dataset.testid = 'mock-kakao-yeoksam';
-      button.textContent = '서울특별시 강남구 테헤란로 212';
-      button.addEventListener('click', () => {
-        this.options.oncomplete({
-          roadAddress: '서울특별시 강남구 테헤란로 212',
-          jibunAddress: '서울특별시 강남구 역삼동 718-5',
-          zonecode: '06220',
-          sido: '서울특별시',
-          sigungu: '강남구',
-          bname: '역삼동',
-          bcode: '1168010100',
-          sigunguCode: '11680',
-        });
+    open = vi.fn(() => {
+      if (!shouldCompletePopup) {
+        return;
+      }
+      this.options.oncomplete({
+        roadAddress: '서울특별시 강남구 테헤란로 212',
+        jibunAddress: '서울특별시 강남구 역삼동 718-5',
+        zonecode: '06220',
+        sido: '서울특별시',
+        sigungu: '강남구',
+        bname: '역삼동',
+        bcode: '1168010100',
+        sigunguCode: '11680',
       });
-      host.append(button);
-    };
+    });
+    embed = vi.fn();
   }
   window.kakao = { Postcode: MockPostcode };
 }
@@ -130,19 +129,17 @@ describe('MemberSignupView (A02)', () => {
     await emailInput.setValue('filled@example.com');
     await wrapper.get('input[name="nickname"]').setValue('육아친구');
 
-    // 활동지역 검색 -> 카카오 우편번호에서 선택
+    // 활동지역 검색 -> 카카오 우편번호 팝업에서 바로 선택
     await wrapper.get('[data-testid="signup-region-search-button"]').trigger('click');
-    await flushPromises();
-    await wrapper.get('[data-testid="mock-kakao-yeoksam"]').trigger('click');
     await flushPromises();
 
     expect((wrapper.get('input[name="region"]').element as HTMLInputElement).value).toBe(
       '서울특별시 강남구 역삼동',
     );
 
-    // 다시 열었다가 취소해도 기존 활동지역 유지
+    // 다시 열었다가 선택 없이 닫아도 기존 활동지역 유지
+    shouldCompletePopup = false;
     await wrapper.get('[data-testid="signup-region-search-button"]').trigger('click');
-    await wrapper.get('button[aria-label="활동지역 검색 닫기"]').trigger('click');
     await flushPromises();
     expect((wrapper.get('input[name="region"]').element as HTMLInputElement).value).toBe(
       '서울특별시 강남구 역삼동',
@@ -189,8 +186,6 @@ describe('MemberSignupView (A02)', () => {
 
     await wrapper.get('input[name="nickname"]').setValue('중복닉네임');
     await wrapper.get('[data-testid="signup-region-search-button"]').trigger('click');
-    await flushPromises();
-    await wrapper.get('[data-testid="mock-kakao-yeoksam"]').trigger('click');
     await flushPromises();
     await wrapper.get('input[name="terms_agreed"]').setValue(true);
     await wrapper.get('input[name="privacy_agreed"]').setValue(true);

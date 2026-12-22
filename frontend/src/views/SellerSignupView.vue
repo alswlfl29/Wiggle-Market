@@ -1,15 +1,18 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue';
+import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { UiButton, UiCheckbox, UiStateView, UiTextField } from '../components/ui';
 import { signupSeller } from '../features/auth/api/authApi';
-import RegionSearchSheet from '../features/auth/components/RegionSearchSheet.vue';
 import {
   clearSignupContext,
   setAuthenticatedMember,
   useAuthSession,
 } from '../features/auth/composables/useAuthSession';
 import type { SelectedAddress, SellerSelfProfile } from '../features/auth/types';
+import {
+  loadKakaoPostcodeScript,
+  openKakaoPostcodePopup,
+} from '../features/auth/utils/addressSearch';
 import {
   isValidEmail,
   isValidKoreanPhone,
@@ -86,8 +89,12 @@ const form = reactive({
 });
 
 const selectedAddress = ref<SelectedAddress | null>(null);
-const addressSheetOpen = ref(false);
+const openingAddressSearch = ref(false);
 const submitting = ref(false);
+
+onMounted(() => {
+  void loadKakaoPostcodeScript().catch(() => {});
+});
 
 const bannerError = ref<{
   code: string;
@@ -413,8 +420,23 @@ function handleGoToStep(step: 1 | 2 | 3) {
   currentStep.value = step;
 }
 
-function handleOpenAddressSearch() {
-  addressSheetOpen.value = true;
+async function handleOpenAddressSearch() {
+  if (openingAddressSearch.value) {
+    return;
+  }
+  openingAddressSearch.value = true;
+  try {
+    await openKakaoPostcodePopup({
+      popupTitle: '판매자 주소 검색',
+      requirePostalCode: true,
+      onSelect: handleSelectAddress,
+      onError(message) {
+        fieldErrors.address = message;
+      },
+    });
+  } finally {
+    openingAddressSearch.value = false;
+  }
 }
 
 function handleSelectAddress(address: SelectedAddress) {
@@ -711,6 +733,7 @@ function handleGoFirstProductCreate() {
               variant="solid"
               size="large"
               block
+              :loading="openingAddressSearch"
               data-testid="seller-address-search-button"
               @click="handleOpenAddressSearch"
             >
@@ -1052,15 +1075,6 @@ function handleGoFirstProductCreate() {
         </div>
       </div>
     </div>
-
-    <RegionSearchSheet
-      v-model:open="addressSheetOpen"
-      sheet-title="판매자 주소 검색"
-      heading="판매자 주소를 찾아주세요"
-      guide-description="도로명 주소를 선택하면 우편번호와 지역 정보가 함께 입력돼요."
-      require-postal-code
-      @select-address="handleSelectAddress"
-    />
   </section>
 </template>
 

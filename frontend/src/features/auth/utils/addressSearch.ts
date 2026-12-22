@@ -1,4 +1,5 @@
-import type { AddressSearchResultItem } from '../types';
+import type { AddressSearchResultItem, SelectedAddress } from '../types';
+import { extractSelectedRegionFromAddress } from './returnTo';
 
 export const KAKAO_POSTCODE_SCRIPT_URL =
   'https://t1.kakaocdn.net/mapjsapi/bundle/postcode/prod/postcode.v2.js';
@@ -38,6 +39,13 @@ export type KakaoPostcodeConstructor = new (options: KakaoPostcodeOptions) => Ka
 
 export interface KakaoPostcodeNamespace {
   Postcode: KakaoPostcodeConstructor;
+}
+
+export interface OpenKakaoPostcodeOptions {
+  popupTitle?: string;
+  requirePostalCode?: boolean;
+  onSelect: (address: SelectedAddress) => void;
+  onError?: (message: string) => void;
 }
 
 declare global {
@@ -138,4 +146,48 @@ export function mapKakaoPostcodeToAddressItem(data: KakaoPostcodeData): AddressS
     bcode,
     sigunguCode,
   };
+}
+
+function launchKakaoPostcodePopup(
+  Postcode: KakaoPostcodeConstructor,
+  options: OpenKakaoPostcodeOptions,
+): void {
+  new Postcode({
+    oncomplete(data: KakaoPostcodeData) {
+      const mapped = mapKakaoPostcodeToAddressItem(data);
+      const region = extractSelectedRegionFromAddress(mapped);
+      if (!region) {
+        options.onError?.(
+          '선택한 주소에서 활동지역 정보를 확인할 수 없어요. 다른 주소를 선택해 주세요.',
+        );
+        return;
+      }
+      if (options.requirePostalCode && (!mapped.roadAddress || !/^\d{5}$/.test(mapped.zonecode))) {
+        options.onError?.('도로명 주소와 우편번호가 있는 검색 결과를 선택해 주세요.');
+        return;
+      }
+      options.onSelect({
+        ...region,
+        postalCode: mapped.zonecode,
+        roadAddress: mapped.roadAddress,
+      });
+    },
+  }).open(options.popupTitle ? { popupTitle: options.popupTitle } : undefined);
+}
+
+export async function openKakaoPostcodePopup(options: OpenKakaoPostcodeOptions): Promise<void> {
+  const existing = getKakaoPostcodeConstructor();
+  if (existing) {
+    launchKakaoPostcodePopup(existing, options);
+    return;
+  }
+
+  try {
+    const Postcode = await loadKakaoPostcodeScript();
+    launchKakaoPostcodePopup(Postcode, options);
+  } catch {
+    options.onError?.(
+      '카카오 주소 검색을 불러오지 못했어요. 네트워크를 확인하고 다시 시도해 주세요.',
+    );
+  }
 }

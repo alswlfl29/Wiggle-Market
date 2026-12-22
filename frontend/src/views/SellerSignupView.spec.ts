@@ -23,26 +23,19 @@ function stubYeoksamPostcode() {
     constructor(options: KakaoPostcodeOptions) {
       this.options = options;
     }
-    open = vi.fn();
-    embed = (host: HTMLElement) => {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.dataset.testid = 'mock-kakao-yeoksam';
-      button.textContent = '서울특별시 강남구 테헤란로 212';
-      button.addEventListener('click', () => {
-        this.options.oncomplete({
-          roadAddress: '서울특별시 강남구 테헤란로 212',
-          jibunAddress: '서울특별시 강남구 역삼동 718-5',
-          zonecode: '06220',
-          sido: '서울특별시',
-          sigungu: '강남구',
-          bname: '역삼동',
-          bcode: '1168010100',
-          sigunguCode: '11680',
-        });
+    open = vi.fn(() => {
+      this.options.oncomplete({
+        roadAddress: '서울특별시 강남구 테헤란로 212',
+        jibunAddress: '서울특별시 강남구 역삼동 718-5',
+        zonecode: '06220',
+        sido: '서울특별시',
+        sigungu: '강남구',
+        bname: '역삼동',
+        bcode: '1168010100',
+        sigunguCode: '11680',
       });
-      host.append(button);
-    };
+    });
+    embed = vi.fn();
   }
   window.kakao = { Postcode: MockPostcode };
 }
@@ -89,8 +82,6 @@ function seedSellerContext(overrides?: { email?: string | null; missingFields?: 
 
 async function selectYeoksamAddress(wrapper: ReturnType<typeof mount>) {
   await wrapper.get('[data-testid="seller-address-search-button"]').trigger('click');
-  await flushPromises();
-  await wrapper.get('[data-testid="mock-kakao-yeoksam"]').trigger('click');
   await flushPromises();
 }
 
