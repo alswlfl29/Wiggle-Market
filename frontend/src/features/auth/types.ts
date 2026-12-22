@@ -70,6 +70,49 @@ export interface MemberSignupResponse {
   return_to: string;
 }
 
+export interface SellerSelfProfile {
+  id: string;
+  display_name: string;
+  introduction: string;
+  customer_phone: string;
+  store_url: string | null;
+  legal_name: string;
+  birth_date_masked: string | null;
+  postal_code: string;
+  road_address: string;
+  detail_address: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SellerSignupProfilePayload {
+  legal_name: string;
+  birth_date: string | null;
+  display_name: string;
+  store_url: string | null;
+  introduction: string;
+  customer_phone: string;
+  postal_code: string;
+  road_address: string;
+  detail_address: string | null;
+  region_code: string;
+  region_level: RegionLevel;
+}
+
+export interface SellerSignupRequest {
+  basic: MemberSignupBasicPayload;
+  seller: SellerSignupProfilePayload;
+  terms_agreed: boolean;
+  privacy_agreed: boolean;
+}
+
+export interface SellerSignupResponse {
+  expires_at: string;
+  member: MemberProfile;
+  seller: SellerSelfProfile;
+  return_to: string;
+}
+
 export interface SelectedRegion {
   regionCode: string;
   regionLevel: RegionLevel;
@@ -77,6 +120,11 @@ export interface SelectedRegion {
   sido?: string;
   sigungu?: string;
   dong?: string;
+}
+
+export interface SelectedAddress extends SelectedRegion {
+  postalCode: string;
+  roadAddress: string;
 }
 
 export interface AddressSearchResultItem {
