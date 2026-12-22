@@ -92,7 +92,7 @@
       <if test="keywordLike != null">
         AND (
           s.title LIKE #{keywordLike} ESCAPE '\\'
-          OR COALESCE(CAST(JSON_EXTRACT(p.description_doc, '$..text') AS CHAR), '')
+          OR COALESCE(CAST(JSON_EXTRACT(p.description_doc, '$**.text') AS CHAR), '')
             LIKE #{keywordLike} ESCAPE '\\'
         )
       </if>

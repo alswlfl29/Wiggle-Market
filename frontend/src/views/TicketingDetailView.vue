@@ -390,14 +390,14 @@ onBeforeUnmount(() => {
             size="medium"
             data-testid="sale-status-badge"
           />
-          <button
+          <!-- <button
             type="button"
             class="wm-sale-summary__guide-btn"
             data-testid="open-status-guide"
             @click="statusGuideOpen = true"
           >
             판매 상태별 안내
-          </button>
+          </button> -->
         </div>
 
         <p class="wm-sale-summary__seller" data-testid="sale-seller-name">
