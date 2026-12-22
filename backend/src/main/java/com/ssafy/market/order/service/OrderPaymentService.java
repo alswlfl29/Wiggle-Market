@@ -12,12 +12,16 @@ import com.ssafy.market.order.domain.PaymentOperationRecord;
 import com.ssafy.market.order.domain.PaymentProvider;
 import com.ssafy.market.order.domain.PaymentStatus;
 import com.ssafy.market.order.dto.request.ConfirmPaymentRequest;
+import com.ssafy.market.order.dto.request.PaymentInterruptionRequest;
 import com.ssafy.market.order.dto.response.OrderResultResponse;
 import com.ssafy.market.order.dto.response.PaymentSessionResponse;
 import com.ssafy.market.order.error.OrderErrorCode;
 import com.ssafy.market.order.external.TossConfirmCommand;
 import com.ssafy.market.order.external.TossConfirmResult;
 import com.ssafy.market.order.external.TossPaymentClient;
+import com.ssafy.market.order.external.TossPaymentLookupCommand;
+import com.ssafy.market.order.external.TossPaymentLookupOutcome;
+import com.ssafy.market.order.external.TossPaymentLookupResult;
 import com.ssafy.market.order.mapper.OrderMapper;
 import java.time.Clock;
 import java.time.Instant;
@@ -26,11 +30,12 @@ import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.regex.Pattern;
-import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Profile;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.dao.PessimisticLockingFailureException;
@@ -41,7 +46,6 @@ import tools.jackson.databind.JsonNode;
 
 @Service
 @Profile("!bootstrap")
-@RequiredArgsConstructor
 public class OrderPaymentService {
 
   private static final Logger log = LoggerFactory.getLogger(OrderPaymentService.class);
@@ -52,6 +56,7 @@ public class OrderPaymentService {
   private static final String CURRENCY_KRW = "KRW";
   private static final String OPERATION_KIND_APPROVE = "APPROVE";
   private static final String OPERATION_ORIGIN_BUYER = "BUYER";
+  private static final String OPERATION_ORIGIN_SYSTEM_LATE_APPROVAL = "SYSTEM_LATE_APPROVAL";
   private static final String OPERATION_STATUS_IN_FLIGHT = "IN_FLIGHT";
   private static final String OPERATION_STATUS_SUCCEEDED = "SUCCEEDED";
   private static final String OPERATION_STATUS_FAILED = "FAILED";
@@ -66,6 +71,51 @@ public class OrderPaymentService {
   private final TossPaymentClient tossPaymentClient;
   private final TransactionOperations transactionOperations;
   private final Clock clock;
+  private final PaymentOperationRecoveryService recoveryService;
+  private final PaymentOperationRecoveryProperties recoveryProperties;
+
+  @Autowired
+  public OrderPaymentService(
+      OrderMapper orderMapper,
+      OrderService orderService,
+      OrderProductSnapshotBuilder snapshotBuilder,
+      TossPaymentClient tossPaymentClient,
+      TransactionOperations transactionOperations,
+      Clock clock,
+      PaymentOperationRecoveryService recoveryService,
+      PaymentOperationRecoveryProperties recoveryProperties) {
+    this.orderMapper = orderMapper;
+    this.orderService = orderService;
+    this.snapshotBuilder = snapshotBuilder;
+    this.tossPaymentClient = tossPaymentClient;
+    this.transactionOperations = transactionOperations;
+    this.clock = clock;
+    this.recoveryService = recoveryService;
+    this.recoveryProperties = recoveryProperties;
+  }
+
+  OrderPaymentService(
+      OrderMapper orderMapper,
+      OrderService orderService,
+      OrderProductSnapshotBuilder snapshotBuilder,
+      TossPaymentClient tossPaymentClient,
+      TransactionOperations transactionOperations,
+      Clock clock) {
+    this(
+        orderMapper,
+        orderService,
+        snapshotBuilder,
+        tossPaymentClient,
+        transactionOperations,
+        clock,
+        new PaymentOperationRecoveryService(
+            orderMapper,
+            tossPaymentClient,
+            transactionOperations,
+            PaymentOperationRecoveryProperties.defaults(),
+            clock),
+        PaymentOperationRecoveryProperties.defaults());
+  }
 
   @Transactional(readOnly = true)
   public PaymentSessionResponse getPaymentSession(long buyerId, String rawOrderId) {
@@ -149,6 +199,82 @@ public class OrderPaymentService {
     }
 
     return finalizeApprovalWithRetry(pending, confirmResult);
+  }
+
+  public OrderPaymentResult handlePaymentInterruption(
+      long buyerId, String rawOrderId, PaymentInterruptionRequest request) {
+    long orderId = parsePositiveId(rawOrderId, "order_id");
+    String providerCode = normalizeOptionalProviderCode(request);
+
+    OrderRecord order =
+        orderMapper
+            .findByIdAndBuyerId(orderId, buyerId)
+            .orElseThrow(() -> new ApiException(CommonErrorCode.RESOURCE_NOT_FOUND));
+
+    if (order.paymentProvider() != PaymentProvider.TOSS_TEST
+        || order.status() != OrderStatus.PAYMENT_PENDING) {
+      return toPaymentResult(order);
+    }
+
+    Optional<Long> existingOpId = orderMapper.findAnyPaymentOperationId(order.id());
+    if (order.paymentStatus() != PaymentStatus.READY
+        || order.allocationState() != OrderAllocationState.HELD
+        || order.paymentKey() != null
+        || existingOpId.isPresent()) {
+      // Approval already started or status is uncertain: never fail or release inventory.
+      PaymentOperationRecord activeOp =
+          orderMapper.findLatestActivePaymentOperation(order.id()).orElse(null);
+      int nextCheckSeconds =
+          recoveryService.computeNextCheckAfterSeconds(activeOp, currentUtcNow());
+      log.info(
+          "Payment interruption deferred because approval already started: orderId={}, providerCode={}",
+          order.id(),
+          providerCode);
+      return toPaymentResult(order, nextCheckSeconds);
+    }
+
+    TossPaymentLookupResult lookupResult = callLookupSafely(order);
+    if (lookupResult.outcome() == TossPaymentLookupOutcome.UNKNOWN) {
+      log.info(
+          "Payment interruption kept HELD because external lookup was uncertain: orderId={}, providerCode={}, lookupError={}",
+          order.id(),
+          providerCode,
+          lookupResult.providerErrorCode());
+      return new OrderPaymentResult(
+          orderService.buildCheckRequiredResultResponse(
+              order, recoveryProperties.baseCheckDelaySeconds()),
+          true);
+    }
+
+    return finalizeInterruptionWithRetry(buyerId, order, lookupResult);
+  }
+
+  public OrderPaymentResult recheckPaymentResult(long buyerId, String rawOrderId) {
+    long orderId = parsePositiveId(rawOrderId, "order_id");
+    OrderRecord order =
+        orderMapper
+            .findByIdAndBuyerId(orderId, buyerId)
+            .orElseThrow(() -> new ApiException(CommonErrorCode.RESOURCE_NOT_FOUND));
+
+    if (order.paymentProvider() != PaymentProvider.TOSS_TEST) {
+      return toPaymentResult(order);
+    }
+
+    List<String> activeKinds = orderMapper.findActivePaymentOperationKinds(order.id());
+    boolean requiresCheck =
+        order.paymentStatus() == PaymentStatus.APPROVING
+            || order.paymentStatus() == PaymentStatus.APPROVAL_UNKNOWN
+            || order.paymentStatus() == PaymentStatus.CANCELLING
+            || order.paymentStatus() == PaymentStatus.CANCEL_UNKNOWN
+            || !activeKinds.isEmpty();
+
+    if (!requiresCheck) {
+      return toPaymentResult(order);
+    }
+
+    PaymentOperationRecoveryService.OrderReconcileResult reconciled =
+        recoveryService.reconcileActiveOperationForOrder(order.id());
+    return toPaymentResult(reconciled.order(), reconciled.nextCheckAfterSeconds());
   }
 
   private ApprovalStartDecision startApprovalWithRetry(
@@ -241,6 +367,7 @@ public class OrderPaymentService {
             OPERATION_STATUS_IN_FLIGHT,
             1,
             nowUtc.plusSeconds(DEFAULT_NEXT_CHECK_AFTER_SECONDS),
+            nowUtc.plusSeconds(recoveryProperties.leaseSeconds()),
             nowUtc);
     orderMapper.insertPaymentOperation(operation);
 
@@ -306,21 +433,39 @@ public class OrderPaymentService {
       case APPROVED -> {
         LocalDateTime paidAt =
             resolvePaidAt(confirmResult.approvedAtUtc(), order.createdAt(), effectiveUpdatedAt);
-        int orderUpdated =
-            orderMapper.completeOrderApproval(order.id(), paidAt, effectiveUpdatedAt);
-        int saleUpdated = orderMapper.moveSaleHeldToSold(order.saleId(), order.quantity());
-        int memberUpdated =
-            orderMapper.moveMemberHeldToPaid(order.saleId(), order.buyerId(), order.quantity());
-        int opUpdated =
-            orderMapper.updatePaymentOperationOutcome(
-                operation.id(),
-                OPERATION_STATUS_SUCCEEDED,
-                null,
-                null,
-                effectiveUpdatedAt,
-                effectiveUpdatedAt);
-        if (orderUpdated != 1 || saleUpdated != 1 || memberUpdated != 1 || opUpdated != 1) {
-          throw new ApiException(CommonErrorCode.INTERNAL_ERROR);
+        if (!paidAt.isBefore(order.expiresAt())) {
+          int orderUpdated =
+              orderMapper.markOrderLateApprovalCancelling(
+                  order.id(), order.paymentKey(), paidAt, effectiveUpdatedAt);
+          int opUpdated =
+              orderMapper.updatePaymentOperationOutcome(
+                  operation.id(),
+                  OPERATION_STATUS_SUCCEEDED,
+                  null,
+                  null,
+                  effectiveUpdatedAt,
+                  effectiveUpdatedAt);
+          if (orderUpdated != 1 || opUpdated != 1) {
+            throw new ApiException(CommonErrorCode.INTERNAL_ERROR);
+          }
+          recoveryService.ensureSystemLateApprovalCancelOperation(order.id(), effectiveUpdatedAt);
+        } else {
+          int orderUpdated =
+              orderMapper.completeOrderApproval(order.id(), paidAt, effectiveUpdatedAt);
+          int saleUpdated = orderMapper.moveSaleHeldToSold(order.saleId(), order.quantity());
+          int memberUpdated =
+              orderMapper.moveMemberHeldToPaid(order.saleId(), order.buyerId(), order.quantity());
+          int opUpdated =
+              orderMapper.updatePaymentOperationOutcome(
+                  operation.id(),
+                  OPERATION_STATUS_SUCCEEDED,
+                  null,
+                  null,
+                  effectiveUpdatedAt,
+                  effectiveUpdatedAt);
+          if (orderUpdated != 1 || saleUpdated != 1 || memberUpdated != 1 || opUpdated != 1) {
+            throw new ApiException(CommonErrorCode.INTERNAL_ERROR);
+          }
         }
       }
       case REJECTED -> {
@@ -364,10 +509,172 @@ public class OrderPaymentService {
     return toPaymentResult(refreshed);
   }
 
+  private TossPaymentLookupResult callLookupSafely(OrderRecord order) {
+    try {
+      return tossPaymentClient.lookupPayment(
+          new TossPaymentLookupCommand(
+              order.paymentKey(), order.orderNumber(), order.totalAmount()));
+    } catch (RuntimeException ex) {
+      log.warn(
+          "Unexpected runtime error during Toss lookup for interruption: orderId={}, exception={}",
+          order.id(),
+          ex.getClass().getSimpleName());
+      return TossPaymentLookupResult.unknown("CLIENT_RUNTIME_ERROR");
+    }
+  }
+
+  private OrderPaymentResult finalizeInterruptionWithRetry(
+      long buyerId, OrderRecord initialOrder, TossPaymentLookupResult lookupResult) {
+    for (int attempt = 1; attempt <= MAX_LOCK_RETRY_ATTEMPTS; attempt++) {
+      try {
+        return Objects.requireNonNull(
+            transactionOperations.execute(
+                status -> finalizeInterruptionAtomically(buyerId, initialOrder, lookupResult)));
+      } catch (PessimisticLockingFailureException ex) {
+        if (attempt == MAX_LOCK_RETRY_ATTEMPTS) {
+          throw new ApiException(CommonErrorCode.SERVICE_UNAVAILABLE);
+        }
+      }
+    }
+    throw new ApiException(CommonErrorCode.SERVICE_UNAVAILABLE);
+  }
+
+  private OrderPaymentResult finalizeInterruptionAtomically(
+      long buyerId, OrderRecord initialOrder, TossPaymentLookupResult lookupResult) {
+    // Lock order: sales -> sale_member_usage -> orders
+    orderMapper
+        .lockSaleById(initialOrder.saleId())
+        .orElseThrow(() -> new ApiException(CommonErrorCode.INTERNAL_ERROR));
+    orderMapper
+        .lockSaleMemberUsage(initialOrder.saleId(), buyerId)
+        .orElseThrow(() -> new ApiException(CommonErrorCode.INTERNAL_ERROR));
+    OrderRecord order =
+        orderMapper
+            .lockOrderByIdAndBuyerId(initialOrder.id(), buyerId)
+            .orElseThrow(() -> new ApiException(CommonErrorCode.RESOURCE_NOT_FOUND));
+
+    if (order.status() != OrderStatus.PAYMENT_PENDING
+        || order.paymentStatus() != PaymentStatus.READY
+        || order.allocationState() != OrderAllocationState.HELD
+        || order.paymentKey() != null
+        || orderMapper.findAnyPaymentOperationId(order.id()).isPresent()) {
+      return toPaymentResult(order);
+    }
+
+    LocalDateTime nowUtc = currentUtcNow();
+    LocalDateTime effectiveUpdatedAt =
+        nowUtc.isBefore(order.createdAt()) ? order.createdAt() : nowUtc;
+
+    switch (lookupResult.outcome()) {
+      case NOT_APPROVED -> {
+        int orderUpdated =
+            !effectiveUpdatedAt.isBefore(order.expiresAt())
+                ? orderMapper.expireReadyOrderOnInterruption(order.id(), effectiveUpdatedAt)
+                : orderMapper.failReadyOrderOnInterruption(order.id(), effectiveUpdatedAt);
+        int saleUpdated = orderMapper.decrementSaleHeldQuantity(order.saleId(), order.quantity());
+        int memberUpdated =
+            orderMapper.decrementMemberHeldQuantity(
+                order.saleId(), order.buyerId(), order.quantity());
+        if (orderUpdated != 1 || saleUpdated != 1 || memberUpdated != 1) {
+          throw new ApiException(CommonErrorCode.INTERNAL_ERROR);
+        }
+      }
+      case APPROVED -> {
+        LocalDateTime paidAt =
+            resolvePaidAt(lookupResult.approvedAtUtc(), order.createdAt(), effectiveUpdatedAt);
+        String resolvedPaymentKey = lookupResult.paymentKey();
+        if (resolvedPaymentKey == null || resolvedPaymentKey.isBlank()) {
+          return new OrderPaymentResult(
+              orderService.buildCheckRequiredResultResponse(
+                  order, recoveryProperties.baseCheckDelaySeconds()),
+              true);
+        }
+        if (!paidAt.isBefore(order.expiresAt())) {
+          int orderUpdated =
+              orderMapper.markOrderLateApprovalCancelling(
+                  order.id(), resolvedPaymentKey, paidAt, effectiveUpdatedAt);
+          if (orderUpdated != 1) {
+            throw new ApiException(CommonErrorCode.INTERNAL_ERROR);
+          }
+          recoveryService.ensureSystemLateApprovalCancelOperation(order.id(), effectiveUpdatedAt);
+        } else {
+          int orderUpdated =
+              orderMapper.completeOrderApprovalFromReady(
+                  order.id(), resolvedPaymentKey, paidAt, effectiveUpdatedAt);
+          int saleUpdated = orderMapper.moveSaleHeldToSold(order.saleId(), order.quantity());
+          int memberUpdated =
+              orderMapper.moveMemberHeldToPaid(order.saleId(), order.buyerId(), order.quantity());
+          if (orderUpdated != 1 || saleUpdated != 1 || memberUpdated != 1) {
+            throw new ApiException(CommonErrorCode.INTERNAL_ERROR);
+          }
+        }
+      }
+      case CANCELLED -> {
+        LocalDateTime paidAt =
+            resolvePaidAt(lookupResult.approvedAtUtc(), order.createdAt(), effectiveUpdatedAt);
+        LocalDateTime cancelledAt =
+            resolveCancelledAt(lookupResult.cancelledAtUtc(), paidAt, effectiveUpdatedAt);
+        int orderUpdated =
+            orderMapper.completeOrderCancellation(
+                order.id(),
+                lookupResult.paymentKey(),
+                paidAt,
+                cancelledAt,
+                OPERATION_ORIGIN_SYSTEM_LATE_APPROVAL,
+                effectiveUpdatedAt);
+        if (orderUpdated != 1) {
+          throw new ApiException(CommonErrorCode.INTERNAL_ERROR);
+        }
+        recoveryService.releaseOrderAllocationOnce(order);
+      }
+      case UNKNOWN -> {
+        return new OrderPaymentResult(
+            orderService.buildCheckRequiredResultResponse(
+                order, recoveryProperties.baseCheckDelaySeconds()),
+            true);
+      }
+    }
+
+    OrderRecord refreshed =
+        orderMapper
+            .findByIdAndBuyerId(order.id(), order.buyerId())
+            .orElseThrow(() -> new ApiException(CommonErrorCode.INTERNAL_ERROR));
+    return toPaymentResult(refreshed);
+  }
+
   private OrderPaymentResult toPaymentResult(OrderRecord order) {
-    OrderResultResponse response = orderService.buildOrderResultResponse(order);
+    return toPaymentResult(order, null);
+  }
+
+  private OrderPaymentResult toPaymentResult(
+      OrderRecord order, Integer nextCheckAfterSecondsOverride) {
+    OrderResultResponse response =
+        orderService.buildOrderResultResponse(order, nextCheckAfterSecondsOverride);
     boolean pending = "CHECK_REQUIRED".equals(response.result());
     return new OrderPaymentResult(response, pending);
+  }
+
+  private static LocalDateTime resolveCancelledAt(
+      LocalDateTime providerCancelledAt, LocalDateTime paidAt, LocalDateTime fallbackNow) {
+    LocalDateTime candidate = providerCancelledAt != null ? providerCancelledAt : fallbackNow;
+    if (candidate.isBefore(paidAt)) {
+      return fallbackNow.isBefore(paidAt) ? paidAt : fallbackNow;
+    }
+    return candidate;
+  }
+
+  private static String normalizeOptionalProviderCode(PaymentInterruptionRequest request) {
+    if (request == null || request.providerCode() == null) {
+      return null;
+    }
+    String trimmed = request.providerCode().trim();
+    if (trimmed.isEmpty()) {
+      return null;
+    }
+    if (trimmed.length() > MAX_PROVIDER_ERROR_CODE_LENGTH) {
+      throw invalidField("provider_code", "INVALID_LENGTH", "결제사 오류 코드는 100자 이하로 입력해 주세요.");
+    }
+    return trimmed;
   }
 
   private LocalDateTime currentUtcNow() {

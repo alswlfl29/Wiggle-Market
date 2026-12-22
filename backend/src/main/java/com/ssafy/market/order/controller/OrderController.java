@@ -8,6 +8,7 @@ import com.ssafy.market.common.error.ApiException;
 import com.ssafy.market.common.error.CommonErrorCode;
 import com.ssafy.market.order.dto.request.ConfirmPaymentRequest;
 import com.ssafy.market.order.dto.request.CreateOrderRequest;
+import com.ssafy.market.order.dto.request.PaymentInterruptionRequest;
 import com.ssafy.market.order.dto.response.OrderDetailResponse;
 import com.ssafy.market.order.dto.response.OrderResultResponse;
 import com.ssafy.market.order.dto.response.PaymentSessionResponse;
@@ -86,6 +87,33 @@ public class OrderController {
       HttpServletRequest httpRequest) {
     AuthenticatedMember member = requireAuthenticatedMember(httpRequest);
     OrderPaymentResult result = orderPaymentService.confirmPayment(member.id(), orderId, request);
+    if (result.pending()) {
+      return ResponseEntity.accepted().body(result.response());
+    }
+    return ResponseEntity.ok(result.response());
+  }
+
+  @PostMapping("/{order_id}/payment-interruption")
+  @RequireRole(MemberRole.MEMBER)
+  public ResponseEntity<OrderResultResponse> handlePaymentInterruption(
+      @PathVariable("order_id") String orderId,
+      @Valid @RequestBody(required = false) PaymentInterruptionRequest request,
+      HttpServletRequest httpRequest) {
+    AuthenticatedMember member = requireAuthenticatedMember(httpRequest);
+    OrderPaymentResult result =
+        orderPaymentService.handlePaymentInterruption(member.id(), orderId, request);
+    if (result.pending()) {
+      return ResponseEntity.accepted().body(result.response());
+    }
+    return ResponseEntity.ok(result.response());
+  }
+
+  @PostMapping("/{order_id}/payment-result")
+  @RequireRole(MemberRole.MEMBER)
+  public ResponseEntity<OrderResultResponse> recheckPaymentResult(
+      @PathVariable("order_id") String orderId, HttpServletRequest httpRequest) {
+    AuthenticatedMember member = requireAuthenticatedMember(httpRequest);
+    OrderPaymentResult result = orderPaymentService.recheckPaymentResult(member.id(), orderId);
     if (result.pending()) {
       return ResponseEntity.accepted().body(result.response());
     }

@@ -276,6 +276,41 @@
       AND buyer_id = #{buyerId}
   </select>
 
+  <select id="findById" resultMap="OrderRecordResultMap">
+    SELECT
+      id,
+      reservation_id,
+      order_number,
+      sale_id,
+      buyer_id,
+      client_request_id,
+      unit_price,
+      quantity,
+      delivery_fee,
+      total_amount,
+      CAST(product_snapshot AS CHAR) AS product_snapshot,
+      dispatch_notice,
+      status,
+      allocation_state,
+      expires_at,
+      paid_at,
+      cancelled_at,
+      payment_provider,
+      payment_key,
+      payment_status,
+      cancel_origin,
+      recipient_name_enc,
+      phone_enc,
+      postal_code,
+      road_address_enc,
+      detail_address_enc,
+      delivery_request_enc,
+      created_at,
+      updated_at
+    FROM orders
+    WHERE id = #{orderId}
+  </select>
+
   <select id="findMyOrderSummaries" resultMap="OrderSummaryRowResultMap">
     SELECT
       id,
@@ -571,6 +606,42 @@
     FOR UPDATE
   </select>
 
+  <select id="lockOrderById" resultMap="OrderRecordResultMap">
+    SELECT
+      id,
+      reservation_id,
+      order_number,
+      sale_id,
+      buyer_id,
+      client_request_id,
+      unit_price,
+      quantity,
+      delivery_fee,
+      total_amount,
+      CAST(product_snapshot AS CHAR) AS product_snapshot,
+      dispatch_notice,
+      status,
+      allocation_state,
+      expires_at,
+      paid_at,
+      cancelled_at,
+      payment_provider,
+      payment_key,
+      payment_status,
+      cancel_origin,
+      recipient_name_enc,
+      phone_enc,
+      postal_code,
+      road_address_enc,
+      detail_address_enc,
+      delivery_request_enc,
+      created_at,
+      updated_at
+    FROM orders
+    WHERE id = #{orderId}
+    FOR UPDATE
+  </select>
+
   <update id="startOrderApproval">
     UPDATE orders
     SET payment_status = 'APPROVING',
@@ -592,8 +663,23 @@
         updated_at = #{updatedAt}
     WHERE id = #{orderId}
       AND status = 'PAYMENT_PENDING'
-      AND payment_status = 'APPROVING'
+      AND payment_status IN ('APPROVING', 'APPROVAL_UNKNOWN')
       AND allocation_state = 'HELD'
+  </update>
+
+  <update id="completeOrderApprovalFromReady">
+    UPDATE orders
+    SET status = 'PAID',
+        payment_status = 'SUCCEEDED',
+        allocation_state = 'SOLD',
+        payment_key = #{paymentKey},
+        paid_at = #{paidAt},
+        updated_at = #{updatedAt}
+    WHERE id = #{orderId}
+      AND status = 'PAYMENT_PENDING'
+      AND payment_status = 'READY'
+      AND allocation_state = 'HELD'
+      AND payment_key IS NULL
   </update>
 
   <update id="failOrderApproval">
@@ -604,8 +690,34 @@
         updated_at = #{updatedAt}
     WHERE id = #{orderId}
       AND status = 'PAYMENT_PENDING'
-      AND payment_status = 'APPROVING'
+      AND payment_status IN ('APPROVING', 'APPROVAL_UNKNOWN')
       AND allocation_state = 'HELD'
+  </update>
+
+  <update id="failReadyOrderOnInterruption">
+    UPDATE orders
+    SET status = 'FAILED',
+        payment_status = 'FAILED',
+        allocation_state = 'RELEASED',
+        updated_at = #{updatedAt}
+    WHERE id = #{orderId}
+      AND status = 'PAYMENT_PENDING'
+      AND payment_status = 'READY'
+      AND allocation_state = 'HELD'
+      AND payment_key IS NULL
+  </update>
+
+  <update id="expireReadyOrderOnInterruption">
+    UPDATE orders
+    SET status = 'EXPIRED',
+        payment_status = 'FAILED',
+        allocation_state = 'RELEASED',
+        updated_at = #{updatedAt}
+    WHERE id = #{orderId}
+      AND status = 'PAYMENT_PENDING'
+      AND payment_status = 'READY'
+      AND allocation_state = 'HELD'
+      AND payment_key IS NULL
   </update>
 
   <update id="markOrderApprovalUnknown">
@@ -614,8 +726,55 @@
         updated_at = #{updatedAt}
     WHERE id = #{orderId}
       AND status = 'PAYMENT_PENDING'
-      AND payment_status = 'APPROVING'
+      AND payment_status IN ('APPROVING', 'APPROVAL_UNKNOWN')
       AND allocation_state = 'HELD'
+  </update>
+
+  <update id="markOrderLateApprovalCancelling">
+    UPDATE orders
+    SET status = 'PAID',
+        payment_status = 'CANCELLING',
+        cancel_origin = 'SYSTEM_LATE_APPROVAL',
+        payment_key = COALESCE(payment_key, #{paymentKey}),
+        paid_at = COALESCE(paid_at, #{paidAt}),
+        updated_at = #{updatedAt}
+    WHERE id = #{orderId}
+      AND status IN ('PAYMENT_PENDING', 'EXPIRED', 'FAILED')
+  </update>
+
+  <update id="completeOrderCancellation">
+    UPDATE orders
+    SET status = 'CANCELLED',
+        payment_status = 'CANCELLED',
+        allocation_state = 'RELEASED',
+        payment_key = COALESCE(payment_key, #{paymentKey}),
+        paid_at = COALESCE(paid_at, #{paidAt}),
+        cancelled_at = #{cancelledAt},
+        cancel_origin = COALESCE(cancel_origin, #{cancelOrigin}),
+        updated_at = #{updatedAt}
+    WHERE id = #{orderId}
+      AND status &lt;&gt; 'CANCELLED'
+  </update>
+
+  <update id="markOrderCancelUnknown">
+    UPDATE orders
+    SET payment_status = 'CANCEL_UNKNOWN',
+        updated_at = #{updatedAt}
+    WHERE id = #{orderId}
+      AND status = 'PAID'
+      AND payment_status IN ('CANCELLING', 'CANCEL_UNKNOWN')
+  </update>
+
+  <update id="restoreOrderAfterCancelRejected">
+    UPDATE orders
+    SET payment_status = 'SUCCEEDED',
+        <if test="clearCancelOrigin">
+        cancel_origin = NULL,
+        </if>
+        updated_at = #{updatedAt}
+    WHERE id = #{orderId}
+      AND status = 'PAID'
+      AND payment_status IN ('CANCELLING', 'CANCEL_UNKNOWN')
   </update>
 
   <update id="decrementSaleHeldQuantity">
@@ -632,6 +791,65 @@
       AND member_id = #{memberId}
       AND held_quantity &gt;= #{quantity}
   </update>
+
+  <update id="decrementSaleSoldQuantity">
+    UPDATE sales
+    SET sold_quantity = sold_quantity - #{quantity}
+    WHERE id = #{saleId}
+      AND sold_quantity &gt;= #{quantity}
+  </update>
+
+  <update id="decrementMemberPaidQuantity">
+    UPDATE sale_member_usage
+    SET paid_quantity = paid_quantity - #{quantity}
+    WHERE sale_id = #{saleId}
+      AND member_id = #{memberId}
+      AND paid_quantity &gt;= #{quantity}
+  </update>
+
+  <select id="findAnyPaymentOperationId" resultType="java.lang.Long">
+    SELECT id
+    FROM payment_operations
+    WHERE order_id = #{orderId}
+    LIMIT 1
+  </select>
+
+  <select id="findLatestActivePaymentOperation" resultMap="PaymentOperationRecordResultMap">
+    SELECT
+      id,
+      order_id,
+      kind,
+      origin,
+      request_id,
+      idempotency_key,
+      status,
+      attempt_count,
+      next_check_at,
+      lease_until,
+      provider_error_code,
+      finished_at,
+      created_at,
+      updated_at
+    FROM payment_operations
+    WHERE order_id = #{orderId}
+      AND active_guard = 1
+    ORDER BY created_at DESC, id DESC
+    LIMIT 1
+  </select>
+
+  <select id="findRecoverablePaymentOperationIds" resultType="java.lang.Long">
+    SELECT id
+    FROM payment_operations
+    WHERE status IN ('PENDING', 'IN_FLIGHT', 'UNKNOWN')
+      AND (lease_until IS NULL OR lease_until &lt;= #{nowUtc})
+      AND (
+        (status = 'IN_FLIGHT' AND lease_until IS NOT NULL AND lease_until &lt;= #{nowUtc})
+        OR next_check_at IS NULL
+        OR next_check_at &lt;= #{nowUtc}
+      )
+    ORDER BY COALESCE(next_check_at, created_at) ASC, id ASC
+    LIMIT #{limit}
+  </select>
 
   <insert id="insertPaymentOperation" useGeneratedKeys="true" keyProperty="id">
     INSERT INTO payment_operations (
@@ -657,7 +875,7 @@
       #{status},
       #{attemptCount},
       #{nextCheckAt},
-      NULL,
+      #{leaseUntil},
       NULL,
       NULL,
       #{createdAt},
@@ -685,6 +903,17 @@
     WHERE id = #{operationId}
     FOR UPDATE
   </select>
+
+  <update id="claimPaymentOperationLease">
+    UPDATE payment_operations
+    SET status = 'IN_FLIGHT',
+        attempt_count = attempt_count + 1,
+        lease_until = #{leaseUntil},
+        updated_at = #{updatedAt}
+    WHERE id = #{operationId}
+      AND status IN ('PENDING', 'IN_FLIGHT', 'UNKNOWN')
+      AND (lease_until IS NULL OR lease_until &lt;= #{updatedAt})
+  </update>
 
   <update id="updatePaymentOperationOutcome">
     UPDATE payment_operations

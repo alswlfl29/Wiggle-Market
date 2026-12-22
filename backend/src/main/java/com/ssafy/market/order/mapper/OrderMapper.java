@@ -29,6 +29,8 @@ public interface OrderMapper {
   Optional<OrderRecord> findByIdAndBuyerId(
       @Param("orderId") long orderId, @Param("buyerId") long buyerId);
 
+  Optional<OrderRecord> findById(@Param("orderId") long orderId);
+
   List<OrderSummaryRow> findMyOrderSummaries(OrderListQuery query);
 
   List<OrderStatusCountRow> countMyOrdersByStatus(
@@ -70,6 +72,8 @@ public interface OrderMapper {
   Optional<OrderRecord> lockOrderByIdAndBuyerId(
       @Param("orderId") long orderId, @Param("buyerId") long buyerId);
 
+  Optional<OrderRecord> lockOrderById(@Param("orderId") long orderId);
+
   int startOrderApproval(
       @Param("orderId") long orderId,
       @Param("paymentKey") String paymentKey,
@@ -80,11 +84,45 @@ public interface OrderMapper {
       @Param("paidAt") LocalDateTime paidAt,
       @Param("updatedAt") LocalDateTime updatedAt);
 
+  int completeOrderApprovalFromReady(
+      @Param("orderId") long orderId,
+      @Param("paymentKey") String paymentKey,
+      @Param("paidAt") LocalDateTime paidAt,
+      @Param("updatedAt") LocalDateTime updatedAt);
+
   int failOrderApproval(
+      @Param("orderId") long orderId, @Param("updatedAt") LocalDateTime updatedAt);
+
+  int failReadyOrderOnInterruption(
+      @Param("orderId") long orderId, @Param("updatedAt") LocalDateTime updatedAt);
+
+  int expireReadyOrderOnInterruption(
       @Param("orderId") long orderId, @Param("updatedAt") LocalDateTime updatedAt);
 
   int markOrderApprovalUnknown(
       @Param("orderId") long orderId, @Param("updatedAt") LocalDateTime updatedAt);
+
+  int markOrderLateApprovalCancelling(
+      @Param("orderId") long orderId,
+      @Param("paymentKey") String paymentKey,
+      @Param("paidAt") LocalDateTime paidAt,
+      @Param("updatedAt") LocalDateTime updatedAt);
+
+  int completeOrderCancellation(
+      @Param("orderId") long orderId,
+      @Param("paymentKey") String paymentKey,
+      @Param("paidAt") LocalDateTime paidAt,
+      @Param("cancelledAt") LocalDateTime cancelledAt,
+      @Param("cancelOrigin") String cancelOrigin,
+      @Param("updatedAt") LocalDateTime updatedAt);
+
+  int markOrderCancelUnknown(
+      @Param("orderId") long orderId, @Param("updatedAt") LocalDateTime updatedAt);
+
+  int restoreOrderAfterCancelRejected(
+      @Param("orderId") long orderId,
+      @Param("clearCancelOrigin") boolean clearCancelOrigin,
+      @Param("updatedAt") LocalDateTime updatedAt);
 
   int decrementSaleHeldQuantity(@Param("saleId") long saleId, @Param("quantity") int quantity);
 
@@ -93,9 +131,28 @@ public interface OrderMapper {
       @Param("memberId") long memberId,
       @Param("quantity") int quantity);
 
+  int decrementSaleSoldQuantity(@Param("saleId") long saleId, @Param("quantity") int quantity);
+
+  int decrementMemberPaidQuantity(
+      @Param("saleId") long saleId,
+      @Param("memberId") long memberId,
+      @Param("quantity") int quantity);
+
+  Optional<Long> findAnyPaymentOperationId(@Param("orderId") long orderId);
+
+  Optional<PaymentOperationRecord> findLatestActivePaymentOperation(@Param("orderId") long orderId);
+
+  List<Long> findRecoverablePaymentOperationIds(
+      @Param("nowUtc") LocalDateTime nowUtc, @Param("limit") int limit);
+
   int insertPaymentOperation(NewPaymentOperation operation);
 
   Optional<PaymentOperationRecord> lockPaymentOperationById(@Param("operationId") long operationId);
+
+  int claimPaymentOperationLease(
+      @Param("operationId") long operationId,
+      @Param("leaseUntil") LocalDateTime leaseUntil,
+      @Param("updatedAt") LocalDateTime updatedAt);
 
   int updatePaymentOperationOutcome(
       @Param("operationId") long operationId,

@@ -73,5 +73,13 @@ app:
       base-url: ${TOSS_BASE_URL:https://api.tosspayments.com}
       connect-timeout-ms: ${TOSS_CONNECT_TIMEOUT_MS:5000}
       read-timeout-ms: ${TOSS_READ_TIMEOUT_MS:10000}
+    recovery:
+      enabled: ${APP_PAYMENT_RECOVERY_ENABLED:true}
+      initial-delay-ms: ${APP_PAYMENT_RECOVERY_INITIAL_DELAY_MS:5000}
+      fixed-delay-ms: ${APP_PAYMENT_RECOVERY_FIXED_DELAY_MS:5000}
+      batch-size: ${APP_PAYMENT_RECOVERY_BATCH_SIZE:50}
+      lease-seconds: ${APP_PAYMENT_RECOVERY_LEASE_SECONDS:30}
+      base-check-delay-seconds: ${APP_PAYMENT_RECOVERY_BASE_CHECK_DELAY_SECONDS:5}
+      max-check-delay-seconds: ${APP_PAYMENT_RECOVERY_MAX_CHECK_DELAY_SECONDS:60}
   file:
     storage-dir: ${APP_FILE_STORAGE_DIR:./data/uploads}
