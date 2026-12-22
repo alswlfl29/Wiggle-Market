@@ -45,6 +45,17 @@ public class PiiViewMapper {
   }
 
   public SellerMaskedRecipientView toSellerMaskedRecipient(
+      String recipientNameEnc, String phoneEnc, String roadAddressEnc, String detailAddressEnc) {
+    String roadAddress = piiCipher.decrypt(roadAddressEnc);
+    return new SellerMaskedRecipientView(
+        PiiMasker.maskName(piiCipher.decrypt(recipientNameEnc)),
+        PiiMasker.maskPhone(piiCipher.decrypt(phoneEnc)),
+        PiiMasker.extractRegionPath(roadAddress),
+        PiiMasker.maskRoadAddress(roadAddress),
+        PiiMasker.maskDetailAddress(piiCipher.decrypt(detailAddressEnc)));
+  }
+
+  public SellerMaskedRecipientView toSellerMaskedRecipient(
       String recipientNameEnc,
       String phoneEnc,
       String regionPath,

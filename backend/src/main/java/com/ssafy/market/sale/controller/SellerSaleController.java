@@ -6,6 +6,7 @@ import com.ssafy.market.auth.security.MemberRole;
 import com.ssafy.market.auth.security.RequireRole;
 import com.ssafy.market.common.error.ApiException;
 import com.ssafy.market.common.error.CommonErrorCode;
+import com.ssafy.market.sale.dto.response.SellerOrderDetailResponse;
 import com.ssafy.market.sale.dto.response.SellerSaleListResponse;
 import com.ssafy.market.sale.dto.response.SellerSaleOrderListResponse;
 import com.ssafy.market.sale.dto.response.SellerSaleQuestionListResponse;
@@ -56,6 +57,15 @@ public class SellerSaleController {
     AuthenticatedMember member = requireAuthenticatedMember(httpRequest);
     return sellerSaleQueryService.getSaleOrders(
         member.id(), saleId, q, from, to, status, page, size);
+  }
+
+  @GetMapping("/{saleId}/orders/{orderId}")
+  public SellerOrderDetailResponse getSaleOrderDetail(
+      @PathVariable("saleId") String saleId,
+      @PathVariable("orderId") String orderId,
+      HttpServletRequest httpRequest) {
+    AuthenticatedMember member = requireAuthenticatedMember(httpRequest);
+    return sellerSaleQueryService.getSaleOrderDetail(member.id(), saleId, orderId);
   }
 
   @GetMapping("/{saleId}/questions")

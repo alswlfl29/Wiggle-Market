@@ -141,6 +141,25 @@ class PiiMaskingAndViewMapperTest {
         .doesNotContain("문 앞에 놓아 주세요.")
         .doesNotContain("delivery_request")
         .doesNotContain("postal_code");
+
+    SellerMaskedRecipientView derivedSellerView =
+        viewMapper.toSellerMaskedRecipient(
+            recipientNameEnc,
+            phoneEnc,
+            cipher.encrypt("서울특별시 강남구 테헤란로 100 (역삼동, 테스트빌딩)"),
+            detailAddressEnc);
+    assertThat(derivedSellerView.name()).isEqualTo("김*시");
+    assertThat(derivedSellerView.phone()).isEqualTo("010-****-5678");
+    assertThat(derivedSellerView.regionPath()).isEqualTo("서울특별시 강남구 역삼동");
+    assertThat(derivedSellerView.roadAddressMasked()).isEqualTo("서울특별시 강남구 테헤란로 ***");
+    assertThat(derivedSellerView.detailAddressMasked()).isEqualTo("***");
+    assertThat(PiiMasker.extractRegionPath("서울특별시 강남구 테헤란로 100")).isEqualTo("서울특별시 강남구");
+    assertThat(PiiMasker.extractRegionPath("경기도 성남시 분당구 판교역로 235 (삼평동)"))
+        .isEqualTo("경기도 성남시 분당구 삼평동");
+    assertThat(PiiMasker.extractRegionPath("서울특별시 강남구 역삼동 123-45")).isEqualTo("서울특별시 강남구 역삼동");
+    assertThat(PiiMasker.extractRegionPath("테헤란로 100")).isNull();
+    assertThat(PiiMasker.extractRegionPath("   ")).isNull();
+    assertThat(PiiMasker.extractRegionPath(null)).isNull();
   }
 
   @Test

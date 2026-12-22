@@ -13,15 +13,18 @@ import com.ssafy.market.common.error.ApiException;
 import com.ssafy.market.common.error.CommonErrorCode;
 import com.ssafy.market.common.masking.PiiViewMapper;
 import com.ssafy.market.order.domain.OrderAllocationState;
+import com.ssafy.market.order.domain.OrderPaymentOperationSummary;
 import com.ssafy.market.order.domain.OrderStatus;
 import com.ssafy.market.order.domain.OrderStatusCountRow;
 import com.ssafy.market.order.domain.PaymentStatus;
+import com.ssafy.market.order.service.OrderProductSnapshotBuilder;
 import com.ssafy.market.question.domain.QuestionRecord;
 import com.ssafy.market.question.dto.response.QuestionCounts;
 import com.ssafy.market.sale.domain.SaleDisplayStatus;
 import com.ssafy.market.sale.domain.SaleOrderStatusCountRow;
 import com.ssafy.market.sale.domain.SaleQuestionCountRow;
 import com.ssafy.market.sale.domain.SaleSummaryRow;
+import com.ssafy.market.sale.domain.SellerOrderDetailRow;
 import com.ssafy.market.sale.domain.SellerOrderSummaryRow;
 import com.ssafy.market.sale.domain.SellerQuestionFilter;
 import com.ssafy.market.sale.domain.SellerSaleCountQuery;
@@ -30,6 +33,7 @@ import com.ssafy.market.sale.domain.SellerSaleOrderCountQuery;
 import com.ssafy.market.sale.domain.SellerSaleOrderQuery;
 import com.ssafy.market.sale.domain.SellerSaleQuestionCountQuery;
 import com.ssafy.market.sale.domain.SellerSaleQuestionQuery;
+import com.ssafy.market.sale.dto.response.SellerOrderDetailResponse;
 import com.ssafy.market.sale.dto.response.SellerSaleListResponse;
 import com.ssafy.market.sale.dto.response.SellerSaleOrderListResponse;
 import com.ssafy.market.sale.dto.response.SellerSaleQuestionListResponse;
@@ -47,6 +51,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import tools.jackson.databind.json.JsonMapper;
 
 @ExtendWith(MockitoExtension.class)
 class SellerSaleQueryServiceTest {
@@ -74,11 +79,12 @@ class SellerSaleQueryServiceTest {
             return ciphertext.startsWith("enc:") ? ciphertext.substring(4) : ciphertext;
           }
         };
+    PiiViewMapper piiViewMapper = new PiiViewMapper(passthroughCipher);
+    OrderProductSnapshotBuilder snapshotBuilder =
+        new OrderProductSnapshotBuilder(JsonMapper.builder().build(), piiViewMapper);
     service =
         new SellerSaleQueryService(
-            sellerSaleMapper,
-            new PiiViewMapper(passthroughCipher),
-            Clock.fixed(NOW, ZoneOffset.UTC));
+            sellerSaleMapper, snapshotBuilder, piiViewMapper, Clock.fixed(NOW, ZoneOffset.UTC));
   }
 
   @Test
@@ -362,6 +368,208 @@ class SellerSaleQueryServiceTest {
           assertThat(apiEx.fields())
               .extracting(f -> f.field())
               .contains("sale_id", "answer_status");
+        });
+  }
+
+  @Test
+  void getSaleOrderDetailReturnsSnapshotAmountsMaskedRecipientAndPreservesOrderSnapshot() {
+    String snapshotJson =
+        """
+        {
+          "name": "주문 시점 아기 블록 세트",
+          "model_name": "BLK-OLD-01",
+          "brand": "꼬물토이",
+          "attribute_values": {"material": "원목", "recommended_age": "12개월 이상"},
+          "gallery": [],
+          "description_doc": {"type": "doc", "content": []},
+          "notice_fields": [{"field_key": "origin", "label": "제조국", "value": "한국", "source_field": "notice_values.origin"}],
+          "seller": {
+            "id": "20",
+            "display_name": "꼬물 장난감 상점",
+            "introduction": "소개",
+            "customer_phone": "0212345678",
+            "store_url": "https://example.com/store/20"
+          }
+        }
+        """;
+    SellerOrderDetailRow row =
+        new SellerOrderDetailRow(
+            901L,
+            "TEST-20261214-000901",
+            801L,
+            2,
+            24000L,
+            3000L,
+            51000L,
+            OrderStatus.PAYMENT_PENDING,
+            PaymentStatus.READY,
+            OrderAllocationState.HELD,
+            LocalDateTime.of(2026, 12, 14, 1, 0),
+            LocalDateTime.of(2026, 12, 14, 1, 30),
+            null,
+            null,
+            snapshotJson,
+            "결제 완료 후 2영업일 이내 출고됩니다.",
+            "enc:김예시",
+            "enc:01012345678",
+            "enc:서울특별시 강남구 테헤란로 152 (역삼동, 강남파이낸스센터)",
+            "enc:101동 1001호");
+
+    when(sellerSaleMapper.findSellerSaleOrderDetail(20L, 801L, 901L)).thenReturn(Optional.of(row));
+    when(sellerSaleMapper.findLatestPaymentOperation(901L)).thenReturn(Optional.empty());
+
+    SellerOrderDetailResponse response = service.getSaleOrderDetail(20L, "801", "901");
+
+    assertThat(response.id()).isEqualTo("901");
+    assertThat(response.orderNumber()).isEqualTo("TEST-20261214-000901");
+    assertThat(response.saleId()).isEqualTo("801");
+    assertThat(response.productName()).isEqualTo("주문 시점 아기 블록 세트");
+    assertThat(response.quantity()).isEqualTo(2);
+    assertThat(response.unitPrice()).isEqualTo(24000L);
+    assertThat(response.deliveryFee()).isEqualTo(3000L);
+    assertThat(response.totalAmount()).isEqualTo(51000L);
+    assertThat(response.status()).isEqualTo("PAYMENT_PENDING");
+    assertThat(response.paymentStatus()).isEqualTo("READY");
+    assertThat(response.allocationState()).isEqualTo("HELD");
+    assertThat(response.createdAt()).isEqualTo("2026-12-14T01:00:00.000000Z");
+    assertThat(response.expiresAt()).isEqualTo("2026-12-14T01:30:00.000000Z");
+    assertThat(response.paidAt()).isNull();
+    assertThat(response.cancelledAt()).isNull();
+    assertThat(response.productSnapshot().get("name").asString()).isEqualTo("주문 시점 아기 블록 세트");
+    assertThat(response.productSnapshot().get("model_name").asString()).isEqualTo("BLK-OLD-01");
+    assertThat(response.dispatchNotice()).isEqualTo("결제 완료 후 2영업일 이내 출고됩니다.");
+    assertThat(response.recipientMasked().name()).isEqualTo("김*시");
+    assertThat(response.recipientMasked().phone()).isEqualTo("010-****-5678");
+    assertThat(response.recipientMasked().regionPath()).isEqualTo("서울특별시 강남구 역삼동");
+    assertThat(response.recipientMasked().roadAddressMasked()).isEqualTo("서울특별시 강남구 테헤란로 ***");
+    assertThat(response.recipientMasked().detailAddressMasked()).isEqualTo("***");
+    assertThat(response.latestOperation()).isNull();
+    assertThat(row.toString())
+        .doesNotContain("김예시")
+        .doesNotContain("01012345678")
+        .doesNotContain("테헤란로 152")
+        .doesNotContain("101동 1001호");
+  }
+
+  @Test
+  void getSaleOrderDetailObservesCancelledAndCancelInProgressStates() {
+    String snapshotJson = "{\"name\":\"주문 당시 상품명\"}";
+    SellerOrderDetailRow cancelledRow =
+        new SellerOrderDetailRow(
+            902L,
+            "TEST-20261214-000902",
+            801L,
+            1,
+            24000L,
+            3000L,
+            27000L,
+            OrderStatus.CANCELLED,
+            PaymentStatus.CANCELLED,
+            OrderAllocationState.RELEASED,
+            LocalDateTime.of(2026, 12, 14, 1, 0),
+            LocalDateTime.of(2026, 12, 14, 1, 30),
+            LocalDateTime.of(2026, 12, 14, 1, 5),
+            LocalDateTime.of(2026, 12, 14, 1, 10),
+            snapshotJson,
+            "출고 안내",
+            "enc:홍길동",
+            "enc:01099998888",
+            "enc:경기도 성남시 분당구 판교역로 235",
+            null);
+    OrderPaymentOperationSummary cancelOp =
+        new OrderPaymentOperationSummary(
+            701L,
+            "CANCEL",
+            "BUYER",
+            "SUCCEEDED",
+            null,
+            LocalDateTime.of(2026, 12, 14, 1, 10),
+            LocalDateTime.of(2026, 12, 14, 1, 9),
+            LocalDateTime.of(2026, 12, 14, 1, 10));
+
+    when(sellerSaleMapper.findSellerSaleOrderDetail(20L, 801L, 902L))
+        .thenReturn(Optional.of(cancelledRow));
+    when(sellerSaleMapper.findLatestPaymentOperation(902L)).thenReturn(Optional.of(cancelOp));
+
+    SellerOrderDetailResponse cancelled = service.getSaleOrderDetail(20L, "801", "902");
+    assertThat(cancelled.status()).isEqualTo("CANCELLED");
+    assertThat(cancelled.paymentStatus()).isEqualTo("CANCELLED");
+    assertThat(cancelled.allocationState()).isEqualTo("RELEASED");
+    assertThat(cancelled.paidAt()).isEqualTo("2026-12-14T01:05:00.000000Z");
+    assertThat(cancelled.cancelledAt()).isEqualTo("2026-12-14T01:10:00.000000Z");
+    assertThat(cancelled.recipientMasked().regionPath()).isEqualTo("경기도 성남시 분당구");
+    assertThat(cancelled.recipientMasked().detailAddressMasked()).isNull();
+    assertThat(cancelled.latestOperation()).isNotNull();
+    assertThat(cancelled.latestOperation().id()).isEqualTo("701");
+    assertThat(cancelled.latestOperation().kind()).isEqualTo("CANCEL");
+    assertThat(cancelled.latestOperation().origin()).isEqualTo("BUYER");
+    assertThat(cancelled.latestOperation().status()).isEqualTo("SUCCEEDED");
+
+    SellerOrderDetailRow cancelFailedRow =
+        new SellerOrderDetailRow(
+            903L,
+            "TEST-20261214-000903",
+            801L,
+            1,
+            24000L,
+            3000L,
+            27000L,
+            OrderStatus.PAID,
+            PaymentStatus.SUCCEEDED,
+            OrderAllocationState.SOLD,
+            LocalDateTime.of(2026, 12, 14, 1, 0),
+            LocalDateTime.of(2026, 12, 14, 1, 30),
+            LocalDateTime.of(2026, 12, 14, 1, 5),
+            null,
+            snapshotJson,
+            "출고 안내",
+            "enc:홍길동",
+            "enc:01099998888",
+            "enc:경기도 성남시 분당구 판교역로 235",
+            "enc:3층");
+    OrderPaymentOperationSummary failedOp =
+        new OrderPaymentOperationSummary(
+            702L,
+            "CANCEL",
+            "BUYER",
+            "FAILED",
+            "PROVIDER_REJECTED",
+            LocalDateTime.of(2026, 12, 14, 1, 12),
+            LocalDateTime.of(2026, 12, 14, 1, 11),
+            LocalDateTime.of(2026, 12, 14, 1, 12));
+
+    when(sellerSaleMapper.findSellerSaleOrderDetail(20L, 801L, 903L))
+        .thenReturn(Optional.of(cancelFailedRow));
+    when(sellerSaleMapper.findLatestPaymentOperation(903L)).thenReturn(Optional.of(failedOp));
+
+    SellerOrderDetailResponse cancelFailed = service.getSaleOrderDetail(20L, "801", "903");
+    assertThat(cancelFailed.status()).isEqualTo("PAID");
+    assertThat(cancelFailed.paymentStatus()).isEqualTo("SUCCEEDED");
+    assertThat(cancelFailed.cancelledAt()).isNull();
+    assertThat(cancelFailed.latestOperation().kind()).isEqualTo("CANCEL");
+    assertThat(cancelFailed.latestOperation().status()).isEqualTo("FAILED");
+    assertThat(cancelFailed.latestOperation().errorCode()).isEqualTo("PROVIDER_REJECTED");
+  }
+
+  @Test
+  void getSaleOrderDetailRejectsCrossSaleOtherSellerAndInvalidPathIds() {
+    when(sellerSaleMapper.findSellerSaleOrderDetail(20L, 802L, 901L)).thenReturn(Optional.empty());
+
+    assertThatThrownBy(() -> service.getSaleOrderDetail(20L, "802", "901"))
+        .isInstanceOf(ApiException.class)
+        .satisfies(ex ->
+            assertThat(((ApiException) ex).errorCode())
+                .isEqualTo(CommonErrorCode.RESOURCE_NOT_FOUND));
+    verify(sellerSaleMapper, never()).findLatestPaymentOperation(901L);
+
+    assertThatThrownBy(() -> service.getSaleOrderDetail(20L, "0", "abc"))
+        .isInstanceOf(ApiException.class)
+        .satisfies(ex -> {
+          ApiException apiEx = (ApiException) ex;
+          assertThat(apiEx.errorCode()).isEqualTo(CommonErrorCode.INVALID_INPUT);
+          assertThat(apiEx.fields())
+              .extracting(f -> f.field())
+              .containsExactlyInAnyOrder("sale_id", "order_id");
         });
   }
 
