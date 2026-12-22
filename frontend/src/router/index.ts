@@ -464,7 +464,7 @@ export default createRouter({
     {
       path: '/messages',
       name: 'messages',
-      component: () => import('../views/RouteShellView.vue'),
+      component: () => import('../views/MessagesView.vue'),
       meta: {
         title: '쪽지',
         description: '판매·나눔 및 구매 대화 목록 영역입니다.',
