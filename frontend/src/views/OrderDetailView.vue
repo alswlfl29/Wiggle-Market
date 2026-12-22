@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { UiBadge, UiButton, UiDialog, UiStateView, UiStickyActionBar } from '../components/ui';
+import { useRevalidateOnReturn } from '../lib/pwa';
 import { fetchOrderDetail, recheckOrderPaymentResult } from '../features/orders/api/orderApi';
 import { patchCachedOrderSummary } from '../features/orders/state/orderListCache';
 import type { OrderDetail } from '../features/orders/types';
@@ -344,6 +345,12 @@ watch(
   },
   { immediate: true },
 );
+
+useRevalidateOnReturn(() => {
+  if (!loading.value && !rechecking.value) {
+    void loadOrderDetail();
+  }
+});
 
 onBeforeUnmount(() => {
   clearAutoRecheckTimer();

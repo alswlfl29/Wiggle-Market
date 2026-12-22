@@ -1,4 +1,6 @@
 import { AxiosHeaders, type InternalAxiosRequestConfig } from 'axios';
+import { ApiError } from '../../types/apiError';
+import { isOffline } from '../pwa/networkStatus';
 
 export const CSRF_COOKIE_NAME = 'wm_csrf';
 export const CSRF_HEADER_NAME = 'X-CSRF-Token';
@@ -57,6 +59,18 @@ export function createRequestInterceptor(options: RequestInterceptorOptions = {}
   const getCsrfToken = options.getCsrfToken ?? (() => readCookie(CSRF_COOKIE_NAME));
 
   return (config: InternalAxiosRequestConfig): InternalAxiosRequestConfig => {
+    const method = (config.method ?? 'GET').toUpperCase();
+    if (MUTATING_METHODS.has(method) && isOffline()) {
+      // 오프라인에서는 주문·전송 등 변경 요청을 보내지 않고 성공으로 보이지 않게 차단한다.
+      throw new ApiError({
+        kind: 'network',
+        status: null,
+        code: 'OFFLINE',
+        message: '오프라인 상태에서는 변경할 수 없어요. 인터넷에 연결한 뒤 다시 시도해 주세요.',
+        action: 'RETRY_LATER',
+      });
+    }
+
     const headers = AxiosHeaders.from(config.headers);
 
     if (config.withCredentials === undefined) {
@@ -80,7 +94,6 @@ export function createRequestInterceptor(options: RequestInterceptorOptions = {}
       headers.set('Content-Type', 'application/json');
     }
 
-    const method = (config.method ?? 'GET').toUpperCase();
     if (MUTATING_METHODS.has(method) && !headers.has(CSRF_HEADER_NAME)) {
       const csrfToken = getCsrfToken();
       if (csrfToken) {

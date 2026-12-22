@@ -9,6 +9,7 @@ import {
   type UiTopNavigationAlign,
   type UiTopNavigationVariant,
 } from '../components/ui';
+import { useNetworkStatus } from '../lib/pwa';
 import { APP_BOTTOM_NAV_ITEMS } from './navigation';
 
 export interface AppLayoutProps {
@@ -48,6 +49,7 @@ const route = useRoute();
 const router = useRouter();
 
 const isScrolled = ref(false);
+const { isOnline } = useNetworkStatus();
 
 const resolvedShowTopNav = computed(() => props.showTopNav ?? route?.meta?.showTopNav ?? true);
 const resolvedTitle = computed(() => props.title ?? route?.meta?.title ?? '꼬물장터');
@@ -160,6 +162,10 @@ onBeforeUnmount(() => {
         </UiTopNavigation>
       </slot>
 
+      <div v-if="!isOnline" class="wm-offline-banner" role="status" data-testid="offline-banner">
+        오프라인 상태예요. 주문·전송 등 변경은 인터넷 연결 후 가능해요.
+      </div>
+
       <main id="main-content" :class="mainClasses" tabindex="-1">
         <slot />
       </main>
@@ -204,6 +210,15 @@ onBeforeUnmount(() => {
     border-left: 1px solid var(--wm-color-line);
     border-right: 1px solid var(--wm-color-line);
   }
+}
+
+.wm-offline-banner {
+  padding: var(--wm-space-2) var(--wm-gutter);
+  background-color: var(--wm-color-ink);
+  color: var(--wm-color-white);
+  font-size: var(--wm-text-label-size);
+  line-height: var(--wm-text-label-line);
+  text-align: center;
 }
 
 .wm-skip-link {

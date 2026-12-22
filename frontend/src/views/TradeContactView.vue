@@ -22,6 +22,7 @@ import {
   type TradeContactErrorInfo,
   type ViewerRole,
 } from '../features/trade/utils/tradeDetailState';
+import { useRevalidateOnReturn } from '../lib/pwa';
 import { isApiError } from '../types/apiError';
 
 const route = useRoute();
@@ -315,6 +316,12 @@ watch(
   },
   { immediate: true },
 );
+
+useRevalidateOnReturn(() => {
+  if (!loading.value) {
+    void loadContactPage();
+  }
+});
 
 onBeforeUnmount(() => {
   detailAbort?.abort();

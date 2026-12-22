@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
 import { UiBadge, UiButton, UiChip, UiStateView } from '../components/ui';
+import { useRevalidateOnReturn } from '../lib/pwa';
 import { fetchMyOrders } from '../features/orders/api/orderApi';
 import {
   clearOrderListSnapshot,
@@ -257,6 +258,12 @@ watch(
     }
   },
 );
+
+useRevalidateOnReturn(() => {
+  if (!loading.value && !loadingMore.value) {
+    void loadOrders(1, false);
+  }
+});
 
 onMounted(async () => {
   const initialFilter = parseOrderFilterQuery(route.query.status);
