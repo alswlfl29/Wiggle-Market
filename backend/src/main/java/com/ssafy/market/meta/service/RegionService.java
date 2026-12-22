@@ -96,6 +96,33 @@ public class RegionService {
     return new ResolvedMemberRegion(matched.id(), matched.name());
   }
 
+  /**
+   * AUTH-05 업체 회원 가입용 지역 코드 매핑.
+   *
+   * <p>형식·필수 오류는 {@code 400 INVALID_INPUT}({@code seller.region_code}/{@code
+   * seller.region_level})으로, 미등록 코드 또는 단계 불일치는 AUTH-05 계약에 따라 {@code 422 REGION_MAPPING_FAILED}로
+   * 반환한다.
+   */
+  public ResolvedMemberRegion resolveForSellerRegistration(
+      String rawRegionCode, String rawRegionLevel) {
+    ValidatedRegionInput input =
+        validateCodeAndLevel(
+            rawRegionCode, rawRegionLevel, "seller.region_code", "seller.region_level");
+    Region matched = findVerifiedRegionOrNull(input.code(), input.level());
+    if (matched == null) {
+      throw new ApiException(
+          MetaErrorCode.REGION_MAPPING_FAILED,
+          MetaErrorCode.REGION_MAPPING_FAILED.defaultMessage(),
+          List.of(
+              new FieldErrorItem(
+                  "seller.region_code",
+                  "REGION_MAPPING_FAILED",
+                  "등록되지 않은 지역 코드이거나 지역 단계가 일치하지 않습니다.")));
+    }
+
+    return new ResolvedMemberRegion(matched.id(), matched.name());
+  }
+
   /** 선택 지역과 모든 하위 지역 ID 목록을 반환한다 (개인 거래 지역 필터의 하위 범위 포함 탐색용). */
   public List<Long> findDescendantRegionIds(Long regionId) {
     if (regionId == null || regionId <= 0) {
