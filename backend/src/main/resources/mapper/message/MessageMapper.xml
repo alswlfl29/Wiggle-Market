@@ -1,0 +1,131 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+    PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+    "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ssafy.market.message.mapper.MessageMapper">
+  <resultMap id="ConversationState" type="com.ssafy.market.message.domain.MessageConversationState">
+    <constructor>
+      <idArg column="id" javaType="_long" />
+      <arg column="requester_id" javaType="_long" />
+      <arg column="last_sequence" javaType="_long" />
+      <arg column="author_seen_sequence" javaType="_long" />
+      <arg column="requester_seen_sequence" javaType="_long" />
+      <arg column="last_message_at" javaType="java.time.LocalDateTime" />
+    </constructor>
+  </resultMap>
+  <resultMap id="Message" type="com.ssafy.market.message.domain.MessageRecord">
+    <constructor>
+      <idArg column="id" javaType="_long" />
+      <arg column="conversation_id" javaType="_long" />
+      <arg column="kind" javaType="java.lang.String" />
+      <arg column="sender_id" javaType="java.lang.Long" />
+      <arg column="sender_nickname" javaType="java.lang.String" />
+      <arg column="client_request_id" javaType="java.lang.String" />
+      <arg column="sequence_no" javaType="_long" />
+      <arg column="body" javaType="java.lang.String" />
+      <arg column="system_event" javaType="java.lang.String" />
+      <arg column="created_at" javaType="java.time.LocalDateTime" />
+    </constructor>
+  </resultMap>
+  <sql id="StateColumns">
+    id, requester_id, last_sequence, author_seen_sequence, requester_seen_sequence, last_message_at
+  </sql>
+
+  <sql id="MessageColumns">
+    m.id, m.conversation_id, m.kind, m.sender_id, s.nickname AS sender_nickname,
+    m.client_request_id, m.sequence_no, m.body, m.system_event, m.created_at
+  </sql>
+
+  <select id="findParticipantAuthorId" resultType="java.lang.Long">
+    SELECT p.author_id
+    FROM conversations c
+    JOIN trade_posts p ON p.id = c.post_id
+    WHERE c.id = #{conversationId}
+      AND (p.author_id = #{memberId} OR c.requester_id = #{memberId})
+  </select>
+
+  <select id="findConversation" resultMap="ConversationState">
+    SELECT <include refid="StateColumns" />
+    FROM conversations
+    WHERE id = #{conversationId}
+  </select>
+
+  <!-- Lock only the conversation, preserving the trade reservation post -> conversation lock order. -->
+  <select id="lockConversation" resultMap="ConversationState">
+    SELECT <include refid="StateColumns" />
+    FROM conversations
+    WHERE id = #{conversationId}
+    FOR UPDATE
+  </select>
+
+  <select id="findBySenderAndRequest" resultMap="Message">
+    SELECT <include refid="MessageColumns" />
+    FROM messages m
+    LEFT JOIN members s ON s.id = m.sender_id
+    WHERE m.sender_id = #{senderId}
+      AND m.client_request_id = #{clientRequestId}
+  </select>
+
+  <select id="findMessage" resultMap="Message">
+    SELECT <include refid="MessageColumns" />
+    FROM messages m
+    LEFT JOIN members s ON s.id = m.sender_id
+    WHERE m.id = #{id}
+  </select>
+
+  <select id="findMessages" resultMap="Message">
+    SELECT <include refid="MessageColumns" />
+    FROM messages m
+    LEFT JOIN members s ON s.id = m.sender_id
+    WHERE m.conversation_id = #{conversationId}
+    <if test="after != null">
+      AND m.sequence_no &gt; #{after}
+    </if>
+    <if test="before != null">
+      AND m.sequence_no &lt; #{before}
+    </if>
+    <choose>
+      <when test="after != null">ORDER BY m.sequence_no ASC</when>
+      <otherwise>ORDER BY m.sequence_no DESC</otherwise>
+    </choose>
+    LIMIT #{limit}
+  </select>
+
+  <insert id="insertMessage" useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+    INSERT INTO messages (
+      conversation_id, kind, sender_id, client_request_id, sequence_no, body, created_at, updated_at
+    ) VALUES (
+      #{conversationId}, 'USER', #{senderId}, #{clientRequestId}, #{sequenceNo}, #{body},
+      #{createdAt}, #{createdAt}
+    )
+  </insert>
+
+  <update id="advanceConversation">
+    UPDATE conversations
+    SET last_sequence = #{sequenceNo}, last_message_at = #{createdAt}, updated_at = #{createdAt}
+    WHERE id = #{conversationId}
+  </update>
+
+  <update id="saveSeen">
+    UPDATE conversations
+    SET
+    <choose>
+      <when test="isAuthor">
+        author_seen_sequence = GREATEST(author_seen_sequence, #{sequenceNo})
+      </when>
+      <otherwise>
+        requester_seen_sequence = GREATEST(requester_seen_sequence, #{sequenceNo})
+      </otherwise>
+    </choose>
+    WHERE id = #{conversationId}
+  </update>
+
+  <select id="countNewMessages" resultType="long">
+    SELECT COUNT(*)
+    FROM messages
+    WHERE conversation_id = #{conversationId}
+      AND kind = 'USER'
+      AND sender_id &lt;&gt; #{memberId}
+      AND sequence_no &gt; #{seenSequence}
+  </select>
+</mapper>
