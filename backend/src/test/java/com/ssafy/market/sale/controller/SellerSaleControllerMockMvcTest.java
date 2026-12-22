@@ -1,9 +1,13 @@
 package com.ssafy.market.sale.controller;
 
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.matchesPattern;
+import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -19,12 +23,15 @@ import com.ssafy.market.common.error.ApiException;
 import com.ssafy.market.common.error.CommonErrorCode;
 import com.ssafy.market.common.error.GlobalExceptionHandler;
 import com.ssafy.market.common.masking.PublicSellerProfileView;
+import com.ssafy.market.common.masking.SellerMaskedRecipientView;
 import com.ssafy.market.common.response.ApiResponseWrappingAdvice;
 import com.ssafy.market.common.web.RequestTrackingFilter;
+import com.ssafy.market.order.dto.response.OrderPaymentOperationResponse;
 import com.ssafy.market.order.dto.response.OrderStatusCountsResponse;
 import com.ssafy.market.question.dto.response.QuestionCounts;
 import com.ssafy.market.question.dto.response.QuestionResponse;
 import com.ssafy.market.sale.dto.response.SaleSummaryResponse;
+import com.ssafy.market.sale.dto.response.SellerOrderDetailResponse;
 import com.ssafy.market.sale.dto.response.SellerOrderSummaryResponse;
 import com.ssafy.market.sale.dto.response.SellerSaleIndexResponse;
 import com.ssafy.market.sale.dto.response.SellerSaleListResponse;
@@ -43,6 +50,8 @@ import org.springframework.http.MediaType;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 @WebMvcTest(controllers = SellerSaleController.class)
 @Import({
@@ -290,6 +299,139 @@ class SellerSaleControllerMockMvcTest {
                 .accept(MediaType.APPLICATION_JSON))
         .andExpect(status().isNotFound())
         .andExpect(jsonPath("$.error.code").value("RESOURCE_NOT_FOUND"));
+  }
+
+  @Test
+  void returnsProduct07SellerOrderDetailAndEnforcesRoleAndOwnershipAndNoCancelCommand()
+      throws Exception {
+    mockMvc
+        .perform(get("/api/v1/seller/sales/801/orders/901").accept(MediaType.APPLICATION_JSON))
+        .andExpect(status().isUnauthorized())
+        .andExpect(jsonPath("$.error.code").value("UNAUTHENTICATED"));
+
+    String memberToken = jwtService.issue(7L);
+    when(memberRoleMapper.findCurrentRole(7L)).thenReturn(Optional.of("MEMBER"));
+    mockMvc
+        .perform(
+            get("/api/v1/seller/sales/801/orders/901")
+                .cookie(new Cookie("wm_auth", memberToken))
+                .accept(MediaType.APPLICATION_JSON))
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.error.code").value("FORBIDDEN"));
+
+    String adminToken = jwtService.issue(99L);
+    when(memberRoleMapper.findCurrentRole(99L)).thenReturn(Optional.of("ADMIN"));
+    mockMvc
+        .perform(
+            get("/api/v1/seller/sales/801/orders/901")
+                .cookie(new Cookie("wm_auth", adminToken))
+                .accept(MediaType.APPLICATION_JSON))
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.error.code").value("FORBIDDEN"));
+
+    String sellerToken = jwtService.issue(20L);
+    when(memberRoleMapper.findCurrentRole(20L)).thenReturn(Optional.of("SELLER"));
+
+    JsonNode snapshot =
+        JsonMapper.builder()
+            .build()
+            .readTree(
+                """
+                {
+                  "name": "아기 블록 기본 세트",
+                  "model_name": "BLK-01",
+                  "brand": "꼬물토이",
+                  "attribute_values": {"material": "원목"},
+                  "gallery": [],
+                  "description_doc": {"type": "doc", "content": []},
+                  "notice_fields": [],
+                  "seller": {"id": "20", "display_name": "꼬물 장난감 상점"}
+                }
+                """);
+    SellerOrderDetailResponse detail =
+        new SellerOrderDetailResponse(
+            "901",
+            "TEST-20261214-000901",
+            "801",
+            "아기 블록 기본 세트",
+            2,
+            24000L,
+            3000L,
+            51000L,
+            "CANCELLED",
+            "CANCELLED",
+            "RELEASED",
+            "2026-12-14T01:00:00.000000Z",
+            "2026-12-14T01:30:00.000000Z",
+            "2026-12-14T01:05:00.000000Z",
+            "2026-12-14T01:10:00.000000Z",
+            snapshot,
+            "결제 완료 후 2영업일 이내 출고됩니다.",
+            new SellerMaskedRecipientView(
+                "김*시", "010-****-5678", "서울특별시 강남구 역삼동", "서울특별시 강남구 테헤란로 ***", "***"),
+            new OrderPaymentOperationResponse(
+                "701",
+                "CANCEL",
+                "BUYER",
+                "SUCCEEDED",
+                null,
+                "2026-12-14T01:10:00.000000Z",
+                "2026-12-14T01:09:00.000000Z",
+                "2026-12-14T01:10:00.000000Z"));
+
+    when(sellerSaleQueryService.getSaleOrderDetail(eq(20L), eq("801"), eq("901")))
+        .thenReturn(detail);
+
+    mockMvc
+        .perform(
+            get("/api/v1/seller/sales/801/orders/901")
+                .cookie(new Cookie("wm_auth", sellerToken))
+                .accept(MediaType.APPLICATION_JSON))
+        .andExpect(status().isOk())
+        .andExpect(header().string("Cache-Control", "no-store"))
+        .andExpect(jsonPath("$.data.id").value("901"))
+        .andExpect(jsonPath("$.data.order_number").value("TEST-20261214-000901"))
+        .andExpect(jsonPath("$.data.sale_id").value("801"))
+        .andExpect(jsonPath("$.data.product_name").value("아기 블록 기본 세트"))
+        .andExpect(jsonPath("$.data.quantity").value(2))
+        .andExpect(jsonPath("$.data.unit_price").value(24000))
+        .andExpect(jsonPath("$.data.delivery_fee").value(3000))
+        .andExpect(jsonPath("$.data.total_amount").value(51000))
+        .andExpect(jsonPath("$.data.status").value("CANCELLED"))
+        .andExpect(jsonPath("$.data.payment_status").value("CANCELLED"))
+        .andExpect(jsonPath("$.data.allocation_state").value("RELEASED"))
+        .andExpect(jsonPath("$.data.product_snapshot.name").value("아기 블록 기본 세트"))
+        .andExpect(jsonPath("$.data.dispatch_notice").value("결제 완료 후 2영업일 이내 출고됩니다."))
+        .andExpect(jsonPath("$.data.recipient_masked.name").value("김*시"))
+        .andExpect(jsonPath("$.data.recipient_masked.phone").value("010-****-5678"))
+        .andExpect(jsonPath("$.data.recipient_masked.region_path").value("서울특별시 강남구 역삼동"))
+        .andExpect(
+            jsonPath("$.data.recipient_masked.road_address_masked").value("서울특별시 강남구 테헤란로 ***"))
+        .andExpect(jsonPath("$.data.recipient_masked.detail_address_masked").value("***"))
+        .andExpect(jsonPath("$.data.latest_operation.kind").value("CANCEL"))
+        .andExpect(jsonPath("$.data.latest_operation.status").value("SUCCEEDED"))
+        .andExpect(content().string(not(containsString("postal_code"))))
+        .andExpect(content().string(not(containsString("delivery_request"))))
+        .andExpect(content().string(not(containsString("can_cancel"))))
+        .andExpect(jsonPath("$.meta.server_time", matchesPattern(UTC_MICROS_REGEX)));
+
+    when(sellerSaleQueryService.getSaleOrderDetail(eq(20L), eq("802"), eq("901")))
+        .thenThrow(new ApiException(CommonErrorCode.RESOURCE_NOT_FOUND));
+
+    mockMvc
+        .perform(
+            get("/api/v1/seller/sales/802/orders/901")
+                .cookie(new Cookie("wm_auth", sellerToken))
+                .accept(MediaType.APPLICATION_JSON))
+        .andExpect(status().isNotFound())
+        .andExpect(jsonPath("$.error.code").value("RESOURCE_NOT_FOUND"));
+
+    mockMvc
+        .perform(
+            post("/api/v1/seller/sales/801/orders/901/cancel")
+                .cookie(new Cookie("wm_auth", sellerToken))
+                .accept(MediaType.APPLICATION_JSON))
+        .andExpect(status().isNotFound());
   }
 
   private static PublicSellerProfileView sampleSeller() {

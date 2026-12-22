@@ -89,6 +89,48 @@
   </resultMap>
 
   <resultMap
+      id="SellerOrderDetailRowResultMap"
+      type="com.ssafy.market.sale.domain.SellerOrderDetailRow">
+    <constructor>
+      <idArg column="id" javaType="_long" />
+      <arg column="order_number" javaType="java.lang.String" />
+      <arg column="sale_id" javaType="_long" />
+      <arg column="quantity" javaType="_int" />
+      <arg column="unit_price" javaType="_long" />
+      <arg column="delivery_fee" javaType="_long" />
+      <arg column="total_amount" javaType="_long" />
+      <arg column="status" javaType="com.ssafy.market.order.domain.OrderStatus" />
+      <arg column="payment_status" javaType="com.ssafy.market.order.domain.PaymentStatus" />
+      <arg column="allocation_state" javaType="com.ssafy.market.order.domain.OrderAllocationState" />
+      <arg column="created_at" javaType="java.time.LocalDateTime" />
+      <arg column="expires_at" javaType="java.time.LocalDateTime" />
+      <arg column="paid_at" javaType="java.time.LocalDateTime" />
+      <arg column="cancelled_at" javaType="java.time.LocalDateTime" />
+      <arg column="product_snapshot" javaType="java.lang.String" />
+      <arg column="dispatch_notice" javaType="java.lang.String" />
+      <arg column="recipient_name_enc" javaType="java.lang.String" />
+      <arg column="phone_enc" javaType="java.lang.String" />
+      <arg column="road_address_enc" javaType="java.lang.String" />
+      <arg column="detail_address_enc" javaType="java.lang.String" />
+    </constructor>
+  </resultMap>
+
+  <resultMap
+      id="OrderPaymentOperationSummaryResultMap"
+      type="com.ssafy.market.order.domain.OrderPaymentOperationSummary">
+    <constructor>
+      <idArg column="id" javaType="_long" />
+      <arg column="kind" javaType="java.lang.String" />
+      <arg column="origin" javaType="java.lang.String" />
+      <arg column="status" javaType="java.lang.String" />
+      <arg column="provider_error_code" javaType="java.lang.String" />
+      <arg column="finished_at" javaType="java.time.LocalDateTime" />
+      <arg column="created_at" javaType="java.time.LocalDateTime" />
+      <arg column="updated_at" javaType="java.time.LocalDateTime" />
+    </constructor>
+  </resultMap>
+
+  <resultMap
       id="OrderStatusCountRowResultMap"
       type="com.ssafy.market.order.domain.OrderStatusCountRow">
     <constructor>
@@ -375,6 +417,51 @@
     </if>
     ORDER BY o.created_at DESC, o.id DESC
     LIMIT #{limitPlusOne} OFFSET #{offset}
+  </select>
+
+  <select id="findSellerSaleOrderDetail" resultMap="SellerOrderDetailRowResultMap">
+    SELECT
+      o.id,
+      o.order_number,
+      o.sale_id,
+      o.quantity,
+      o.unit_price,
+      o.delivery_fee,
+      o.total_amount,
+      o.status,
+      o.payment_status,
+      o.allocation_state,
+      o.created_at,
+      o.expires_at,
+      o.paid_at,
+      o.cancelled_at,
+      CAST(o.product_snapshot AS CHAR) AS product_snapshot,
+      o.dispatch_notice,
+      o.recipient_name_enc,
+      o.phone_enc,
+      o.road_address_enc,
+      o.detail_address_enc
+    FROM orders o
+    INNER JOIN sales s ON s.id = o.sale_id
+    WHERE o.id = #{orderId}
+      AND o.sale_id = #{saleId}
+      AND s.seller_id = #{sellerId}
+  </select>
+
+  <select id="findLatestPaymentOperation" resultMap="OrderPaymentOperationSummaryResultMap">
+    SELECT
+      id,
+      kind,
+      origin,
+      status,
+      provider_error_code,
+      finished_at,
+      created_at,
+      updated_at
+    FROM payment_operations
+    WHERE order_id = #{orderId}
+    ORDER BY created_at DESC, id DESC
+    LIMIT 1
   </select>
 
   <select id="countSellerSaleOrdersByStatus" resultMap="OrderStatusCountRowResultMap">

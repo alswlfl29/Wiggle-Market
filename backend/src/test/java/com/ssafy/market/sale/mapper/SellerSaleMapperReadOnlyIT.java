@@ -64,6 +64,8 @@ class SellerSaleMapperReadOnlyIT {
             sellerSaleMapper.findSellerSaleOrders(
                 new SellerSaleOrderQuery(0L, 0L, "%TEST%", from, to, OrderStatus.PAID, 21, 0L)))
         .isEmpty();
+    assertThat(sellerSaleMapper.findSellerSaleOrderDetail(0L, 0L, 0L)).isEmpty();
+    assertThat(sellerSaleMapper.findLatestPaymentOperation(0L)).isEmpty();
     assertThat(
             sellerSaleMapper.countSellerSaleOrdersByStatus(
                 new SellerSaleOrderCountQuery(0L, 0L, "%TEST%", from, to)))

@@ -1,11 +1,13 @@
 package com.ssafy.market.sale.mapper;
 
+import com.ssafy.market.order.domain.OrderPaymentOperationSummary;
 import com.ssafy.market.order.domain.OrderStatusCountRow;
 import com.ssafy.market.question.domain.QuestionRecord;
 import com.ssafy.market.question.dto.response.QuestionCounts;
 import com.ssafy.market.sale.domain.SaleOrderStatusCountRow;
 import com.ssafy.market.sale.domain.SaleQuestionCountRow;
 import com.ssafy.market.sale.domain.SaleSummaryRow;
+import com.ssafy.market.sale.domain.SellerOrderDetailRow;
 import com.ssafy.market.sale.domain.SellerOrderSummaryRow;
 import com.ssafy.market.sale.domain.SellerSaleCountQuery;
 import com.ssafy.market.sale.domain.SellerSaleListQuery;
@@ -36,6 +38,13 @@ public interface SellerSaleMapper {
       @Param("sellerId") long sellerId, @Param("saleId") long saleId);
 
   List<SellerOrderSummaryRow> findSellerSaleOrders(SellerSaleOrderQuery query);
+
+  Optional<SellerOrderDetailRow> findSellerSaleOrderDetail(
+      @Param("sellerId") long sellerId,
+      @Param("saleId") long saleId,
+      @Param("orderId") long orderId);
+
+  Optional<OrderPaymentOperationSummary> findLatestPaymentOperation(@Param("orderId") long orderId);
 
   List<OrderStatusCountRow> countSellerSaleOrdersByStatus(SellerSaleOrderCountQuery query);
 

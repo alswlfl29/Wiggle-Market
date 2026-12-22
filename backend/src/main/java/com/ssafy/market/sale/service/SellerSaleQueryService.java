@@ -6,10 +6,14 @@ import com.ssafy.market.common.error.CommonErrorCode;
 import com.ssafy.market.common.error.FieldErrorItem;
 import com.ssafy.market.common.masking.PiiViewMapper;
 import com.ssafy.market.common.masking.PublicSellerProfileView;
+import com.ssafy.market.common.masking.SellerMaskedRecipientView;
 import com.ssafy.market.common.web.ServerTime;
+import com.ssafy.market.order.domain.OrderPaymentOperationSummary;
 import com.ssafy.market.order.domain.OrderStatus;
 import com.ssafy.market.order.domain.OrderStatusCountRow;
+import com.ssafy.market.order.dto.response.OrderPaymentOperationResponse;
 import com.ssafy.market.order.dto.response.OrderStatusCountsResponse;
+import com.ssafy.market.order.service.OrderProductSnapshotBuilder;
 import com.ssafy.market.question.domain.QuestionRecord;
 import com.ssafy.market.question.dto.response.QuestionCounts;
 import com.ssafy.market.question.dto.response.QuestionResponse;
@@ -17,6 +21,7 @@ import com.ssafy.market.sale.domain.SaleDisplayStatus;
 import com.ssafy.market.sale.domain.SaleOrderStatusCountRow;
 import com.ssafy.market.sale.domain.SaleQuestionCountRow;
 import com.ssafy.market.sale.domain.SaleSummaryRow;
+import com.ssafy.market.sale.domain.SellerOrderDetailRow;
 import com.ssafy.market.sale.domain.SellerOrderSummaryRow;
 import com.ssafy.market.sale.domain.SellerQuestionFilter;
 import com.ssafy.market.sale.domain.SellerSaleCountQuery;
@@ -26,6 +31,7 @@ import com.ssafy.market.sale.domain.SellerSaleOrderQuery;
 import com.ssafy.market.sale.domain.SellerSaleQuestionCountQuery;
 import com.ssafy.market.sale.domain.SellerSaleQuestionQuery;
 import com.ssafy.market.sale.dto.response.SaleSummaryResponse;
+import com.ssafy.market.sale.dto.response.SellerOrderDetailResponse;
 import com.ssafy.market.sale.dto.response.SellerOrderSummaryResponse;
 import com.ssafy.market.sale.dto.response.SellerSaleIndexResponse;
 import com.ssafy.market.sale.dto.response.SellerSaleListResponse;
@@ -50,6 +56,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.JsonNode;
 
 @Service
 @Profile("!bootstrap")
@@ -67,6 +74,7 @@ public class SellerSaleQueryService {
   private static final QuestionCounts ZERO_QUESTION_COUNTS = new QuestionCounts(0L, 0L, 0L);
 
   private final SellerSaleMapper sellerSaleMapper;
+  private final OrderProductSnapshotBuilder snapshotBuilder;
   private final PiiViewMapper piiViewMapper;
   private final Clock clock;
 
@@ -191,6 +199,26 @@ public class SellerSaleQueryService {
         items, page, size, hasNext, toSaleSummary(saleRow, now), counts);
   }
 
+  public SellerOrderDetailResponse getSaleOrderDetail(
+      long sellerId, String rawSaleId, String rawOrderId) {
+    List<FieldErrorItem> errors = new ArrayList<>();
+
+    Long saleId = parseRequiredPositiveId(rawSaleId, "sale_id", errors);
+    Long orderId = parseRequiredPositiveId(rawOrderId, "order_id", errors);
+
+    throwIfInvalid(errors);
+
+    SellerOrderDetailRow order =
+        sellerSaleMapper
+            .findSellerSaleOrderDetail(sellerId, saleId, orderId)
+            .orElseThrow(() -> new ApiException(CommonErrorCode.RESOURCE_NOT_FOUND));
+
+    OrderPaymentOperationSummary latestOperation =
+        sellerSaleMapper.findLatestPaymentOperation(order.id()).orElse(null);
+
+    return toSellerOrderDetail(order, latestOperation);
+  }
+
   public SellerSaleQuestionListResponse getSaleQuestions(
       long sellerId,
       String rawSaleId,
@@ -296,6 +324,35 @@ public class SellerSaleQueryService {
         ServerTime.format(endsAt),
         status.name(),
         remainingQuantity);
+  }
+
+  private SellerOrderDetailResponse toSellerOrderDetail(
+      SellerOrderDetailRow row, OrderPaymentOperationSummary latestOperation) {
+    JsonNode snapshotNode = snapshotBuilder.parseSnapshot(row.productSnapshotJson());
+    String productName = snapshotBuilder.extractProductName(snapshotNode);
+    SellerMaskedRecipientView recipientMasked =
+        piiViewMapper.toSellerMaskedRecipient(
+            row.recipientNameEnc(), row.phoneEnc(), row.roadAddressEnc(), row.detailAddressEnc());
+    return new SellerOrderDetailResponse(
+        Long.toString(row.id()),
+        row.orderNumber(),
+        Long.toString(row.saleId()),
+        productName,
+        row.quantity(),
+        row.unitPrice(),
+        row.deliveryFee(),
+        row.totalAmount(),
+        row.status().name(),
+        row.paymentStatus().name(),
+        row.allocationState().name(),
+        formatUtc(row.createdAt()),
+        formatUtc(row.expiresAt()),
+        formatUtc(row.paidAt()),
+        formatUtc(row.cancelledAt()),
+        snapshotNode,
+        row.dispatchNotice(),
+        recipientMasked,
+        OrderPaymentOperationResponse.from(latestOperation));
   }
 
   private SellerOrderSummaryResponse toSellerOrderSummary(SellerOrderSummaryRow row) {
