@@ -638,6 +638,193 @@ class OrderControllerMockMvcTest {
         .andExpect(jsonPath("$.error.code").value("PAYMENT_KEY_MISMATCH"));
   }
 
+  @Test
+  void handlesPaymentInterruptionWithOptionalBodyValidationAndAuthChecks() throws Exception {
+    String token = jwtService.issue(7L);
+    String csrf = csrfService.issue(token);
+    when(memberRoleMapper.findCurrentRole(7L)).thenReturn(Optional.of("MEMBER"));
+
+    OrderResultResponse failedResponse =
+        sampleOrderResult("FAILED", "FAILED", "RELEASED", "FAILED");
+    OrderDetailResponse pendingDetail =
+        sampleOrderDetail(
+            "PAYMENT_PENDING",
+            "TOSS_TEST",
+            "READY",
+            "HELD",
+            true,
+            false,
+            true,
+            "CHECK_PAYMENT_RESULT",
+            null);
+    OrderResultResponse pendingResponse =
+        new OrderResultResponse(pendingDetail, "CHECK_REQUIRED", 5);
+
+    when(orderPaymentService.handlePaymentInterruption(eq(7L), eq("901"), any()))
+        .thenReturn(new OrderPaymentResult(failedResponse, false));
+    when(orderPaymentService.handlePaymentInterruption(7L, "901", null))
+        .thenReturn(new OrderPaymentResult(pendingResponse, true));
+
+    // JSON body -> 200 OK
+    mockMvc
+        .perform(
+            post("/api/v1/orders/901/payment-interruption")
+                .cookie(new Cookie("wm_auth", token), new Cookie("wm_csrf", csrf))
+                .header("Origin", ORIGIN)
+                .header("X-CSRF-Token", csrf)
+                .contentType(MediaType.APPLICATION_JSON)
+                .accept(MediaType.APPLICATION_JSON)
+                .content("{\"provider_code\":\"PAY_PROCESS_CANCELED\"}"))
+        .andExpect(status().isOk())
+        .andExpect(header().string("Cache-Control", "no-store"))
+        .andExpect(jsonPath("$.data.order.status").value("FAILED"))
+        .andExpect(jsonPath("$.data.order.allocation_state").value("RELEASED"))
+        .andExpect(jsonPath("$.data.result").value("FAILED"));
+
+    // Omitted body -> 202 Accepted
+    mockMvc
+        .perform(
+            post("/api/v1/orders/901/payment-interruption")
+                .cookie(new Cookie("wm_auth", token), new Cookie("wm_csrf", csrf))
+                .header("Origin", ORIGIN)
+                .header("X-CSRF-Token", csrf)
+                .accept(MediaType.APPLICATION_JSON))
+        .andExpect(status().isAccepted())
+        .andExpect(jsonPath("$.data.result").value("CHECK_REQUIRED"))
+        .andExpect(jsonPath("$.data.next_check_after_seconds").value(5));
+
+    // provider_code 101 chars -> 400 INVALID_INPUT
+    mockMvc
+        .perform(
+            post("/api/v1/orders/901/payment-interruption")
+                .cookie(new Cookie("wm_auth", token), new Cookie("wm_csrf", csrf))
+                .header("Origin", ORIGIN)
+                .header("X-CSRF-Token", csrf)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"provider_code\":\"" + "A".repeat(101) + "\"}"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.error.code").value("INVALID_INPUT"));
+
+    // Unauthenticated -> 401
+    mockMvc
+        .perform(post("/api/v1/orders/901/payment-interruption").header("Origin", ORIGIN))
+        .andExpect(status().isUnauthorized())
+        .andExpect(jsonPath("$.error.code").value("UNAUTHENTICATED"));
+
+    // Missing CSRF -> 403
+    mockMvc
+        .perform(
+            post("/api/v1/orders/901/payment-interruption")
+                .cookie(new Cookie("wm_auth", token))
+                .header("Origin", ORIGIN))
+        .andExpect(status().isForbidden());
+
+    // SELLER role -> 403
+    String sellerToken = jwtService.issue(9L);
+    String sellerCsrf = csrfService.issue(sellerToken);
+    when(memberRoleMapper.findCurrentRole(9L)).thenReturn(Optional.of("SELLER"));
+    mockMvc
+        .perform(
+            post("/api/v1/orders/901/payment-interruption")
+                .cookie(new Cookie("wm_auth", sellerToken), new Cookie("wm_csrf", sellerCsrf))
+                .header("Origin", ORIGIN)
+                .header("X-CSRF-Token", sellerCsrf))
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.error.code").value("FORBIDDEN"));
+
+    // Other member's order -> 404
+    when(orderPaymentService.handlePaymentInterruption(eq(7L), eq("999"), any()))
+        .thenThrow(new ApiException(CommonErrorCode.RESOURCE_NOT_FOUND));
+    mockMvc
+        .perform(
+            post("/api/v1/orders/999/payment-interruption")
+                .cookie(new Cookie("wm_auth", token), new Cookie("wm_csrf", csrf))
+                .header("Origin", ORIGIN)
+                .header("X-CSRF-Token", csrf))
+        .andExpect(status().isNotFound())
+        .andExpect(jsonPath("$.error.code").value("RESOURCE_NOT_FOUND"));
+  }
+
+  @Test
+  void rechecksPaymentResultWithConfirmedPendingAndAuthErrorResponses() throws Exception {
+    String token = jwtService.issue(7L);
+    String csrf = csrfService.issue(token);
+    when(memberRoleMapper.findCurrentRole(7L)).thenReturn(Optional.of("MEMBER"));
+
+    OrderResultResponse confirmedResponse =
+        sampleOrderResult("PAID", "SUCCEEDED", "SOLD", "CONFIRMED");
+    OrderDetailResponse pendingDetail =
+        sampleOrderDetail(
+            "PAYMENT_PENDING",
+            "TOSS_TEST",
+            "APPROVAL_UNKNOWN",
+            "HELD",
+            false,
+            false,
+            true,
+            "CHECK_PAYMENT_RESULT",
+            null);
+    OrderResultResponse pendingResponse =
+        new OrderResultResponse(pendingDetail, "CHECK_REQUIRED", 10);
+
+    when(orderPaymentService.recheckPaymentResult(7L, "901"))
+        .thenReturn(new OrderPaymentResult(confirmedResponse, false))
+        .thenReturn(new OrderPaymentResult(pendingResponse, true));
+
+    // 200 OK (confirmed)
+    mockMvc
+        .perform(
+            post("/api/v1/orders/901/payment-result")
+                .cookie(new Cookie("wm_auth", token), new Cookie("wm_csrf", csrf))
+                .header("Origin", ORIGIN)
+                .header("X-CSRF-Token", csrf)
+                .accept(MediaType.APPLICATION_JSON))
+        .andExpect(status().isOk())
+        .andExpect(header().string("Cache-Control", "no-store"))
+        .andExpect(jsonPath("$.data.order.status").value("PAID"))
+        .andExpect(jsonPath("$.data.result").value("CONFIRMED"))
+        .andExpect(jsonPath("$.data.next_check_after_seconds").doesNotExist());
+
+    // 202 Accepted (CHECK_REQUIRED + next_check_after_seconds)
+    mockMvc
+        .perform(
+            post("/api/v1/orders/901/payment-result")
+                .cookie(new Cookie("wm_auth", token), new Cookie("wm_csrf", csrf))
+                .header("Origin", ORIGIN)
+                .header("X-CSRF-Token", csrf)
+                .accept(MediaType.APPLICATION_JSON))
+        .andExpect(status().isAccepted())
+        .andExpect(jsonPath("$.data.order.payment_status").value("APPROVAL_UNKNOWN"))
+        .andExpect(jsonPath("$.data.result").value("CHECK_REQUIRED"))
+        .andExpect(jsonPath("$.data.next_check_after_seconds").value(10));
+
+    // Unauthenticated -> 401
+    mockMvc
+        .perform(post("/api/v1/orders/901/payment-result").header("Origin", ORIGIN))
+        .andExpect(status().isUnauthorized())
+        .andExpect(jsonPath("$.error.code").value("UNAUTHENTICATED"));
+
+    // Missing CSRF -> 403
+    mockMvc
+        .perform(
+            post("/api/v1/orders/901/payment-result")
+                .cookie(new Cookie("wm_auth", token))
+                .header("Origin", ORIGIN))
+        .andExpect(status().isForbidden());
+
+    // Other member's order -> 404
+    when(orderPaymentService.recheckPaymentResult(7L, "999"))
+        .thenThrow(new ApiException(CommonErrorCode.RESOURCE_NOT_FOUND));
+    mockMvc
+        .perform(
+            post("/api/v1/orders/999/payment-result")
+                .cookie(new Cookie("wm_auth", token), new Cookie("wm_csrf", csrf))
+                .header("Origin", ORIGIN)
+                .header("X-CSRF-Token", csrf))
+        .andExpect(status().isNotFound())
+        .andExpect(jsonPath("$.error.code").value("RESOURCE_NOT_FOUND"));
+  }
+
   private static OrderResultResponse sampleOrderResult(
       String status, String paymentStatus, String allocationState, String result) {
     boolean paid = "PAID".equals(status);

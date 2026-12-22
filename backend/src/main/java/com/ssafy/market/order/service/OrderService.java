@@ -363,23 +363,51 @@ public class OrderService {
   }
 
   OrderResultResponse buildOrderResultResponse(OrderRecord order) {
+    return buildOrderResultResponse(order, null);
+  }
+
+  OrderResultResponse buildOrderResultResponse(
+      OrderRecord order, Integer nextCheckAfterSecondsOverride) {
     OrderPaymentOperationSummary latestOperation =
         orderMapper.findLatestPaymentOperation(order.id()).orElse(null);
     List<String> activeOperationKinds = orderMapper.findActivePaymentOperationKinds(order.id());
-    return buildOrderResultResponse(order, latestOperation, activeOperationKinds);
+    return buildOrderResultResponse(
+        order, latestOperation, activeOperationKinds, nextCheckAfterSecondsOverride);
+  }
+
+  OrderResultResponse buildCheckRequiredResultResponse(
+      OrderRecord order, int nextCheckAfterSeconds) {
+    OrderPaymentOperationSummary latestOperation =
+        orderMapper.findLatestPaymentOperation(order.id()).orElse(null);
+    List<String> activeOperationKinds = orderMapper.findActivePaymentOperationKinds(order.id());
+    OrderDetailResponse detail =
+        buildOrderDetailResponse(order, latestOperation, activeOperationKinds);
+    return new OrderResultResponse(detail, "CHECK_REQUIRED", nextCheckAfterSeconds);
   }
 
   private OrderResultResponse buildOrderResultResponse(
       OrderRecord order,
       OrderPaymentOperationSummary latestOperation,
       List<String> activeOperationKinds) {
+    return buildOrderResultResponse(order, latestOperation, activeOperationKinds, null);
+  }
+
+  private OrderResultResponse buildOrderResultResponse(
+      OrderRecord order,
+      OrderPaymentOperationSummary latestOperation,
+      List<String> activeOperationKinds,
+      Integer nextCheckAfterSecondsOverride) {
     OrderDetailResponse detail =
         buildOrderDetailResponse(order, latestOperation, activeOperationKinds);
     LocalDateTime nowUtc =
         LocalDateTime.ofInstant(Instant.now(clock).truncatedTo(ChronoUnit.MICROS), ZoneOffset.UTC);
     String result = resolveResultCode(order, nowUtc);
     Integer nextCheckAfterSeconds =
-        "CHECK_REQUIRED".equals(result) ? DEFAULT_NEXT_CHECK_AFTER_SECONDS : null;
+        "CHECK_REQUIRED".equals(result)
+            ? (nextCheckAfterSecondsOverride != null
+                ? nextCheckAfterSecondsOverride
+                : DEFAULT_NEXT_CHECK_AFTER_SECONDS)
+            : null;
     return new OrderResultResponse(detail, result, nextCheckAfterSeconds);
   }
 

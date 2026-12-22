@@ -9,6 +9,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -29,11 +30,13 @@ import com.ssafy.market.order.domain.PaymentProvider;
 import com.ssafy.market.order.domain.PaymentStatus;
 import com.ssafy.market.order.domain.SaleMemberUsage;
 import com.ssafy.market.order.dto.request.ConfirmPaymentRequest;
+import com.ssafy.market.order.dto.request.PaymentInterruptionRequest;
 import com.ssafy.market.order.dto.response.PaymentSessionResponse;
 import com.ssafy.market.order.error.OrderErrorCode;
 import com.ssafy.market.order.external.TossConfirmCommand;
 import com.ssafy.market.order.external.TossConfirmResult;
 import com.ssafy.market.order.external.TossPaymentClient;
+import com.ssafy.market.order.external.TossPaymentLookupResult;
 import com.ssafy.market.order.mapper.OrderMapper;
 import java.time.Clock;
 import java.time.Instant;
@@ -550,6 +553,268 @@ class OrderPaymentServiceTest {
     verify(tossPaymentClient, never()).confirmPayment(any());
     assertThat(new ConfirmPaymentRequest(ORDER_NUMBER, PAYMENT_KEY, 27_000L).toString())
         .doesNotContain(PAYMENT_KEY);
+  }
+
+  @Test
+  void handlePaymentInterruptionFailsOrExpiresReadyOrderOnlyWhenLookupIsNotApproved() {
+    OrderRecord readyOrder =
+        sampleOrder(
+            OrderStatus.PAYMENT_PENDING,
+            PaymentProvider.TOSS_TEST,
+            PaymentStatus.READY,
+            OrderAllocationState.HELD,
+            27_000L,
+            null,
+            EXPIRES_UTC,
+            null);
+    OrderRecord failedOrder =
+        sampleOrder(
+            OrderStatus.FAILED,
+            PaymentProvider.TOSS_TEST,
+            PaymentStatus.FAILED,
+            OrderAllocationState.RELEASED,
+            27_000L,
+            null,
+            EXPIRES_UTC,
+            null);
+
+    when(orderMapper.findByIdAndBuyerId(901L, 7L))
+        .thenReturn(Optional.of(readyOrder))
+        .thenReturn(Optional.of(failedOrder));
+    when(orderMapper.findAnyPaymentOperationId(901L)).thenReturn(Optional.empty());
+    when(orderMapper.lockSaleById(801L))
+        .thenReturn(
+            Optional.of(
+                new OrderSaleLockTarget(801L, 20L, 100L, 10L, 12_000L, 3_000L, "출고 안내", 2, 0)));
+    when(orderMapper.lockSaleMemberUsage(801L, 7L))
+        .thenReturn(Optional.of(new SaleMemberUsage(801L, 7L, 2, 0)));
+    when(orderMapper.lockOrderByIdAndBuyerId(901L, 7L)).thenReturn(Optional.of(readyOrder));
+    when(orderMapper.failReadyOrderOnInterruption(901L, NOW_UTC)).thenReturn(1);
+    when(orderMapper.decrementSaleHeldQuantity(801L, 2)).thenReturn(1);
+    when(orderMapper.decrementMemberHeldQuantity(801L, 7L, 2)).thenReturn(1);
+    when(tossPaymentClient.lookupPayment(any()))
+        .thenReturn(TossPaymentLookupResult.notApproved("NOT_FOUND_PAYMENT"));
+
+    OrderPaymentResult failedResult =
+        orderPaymentService.handlePaymentInterruption(
+            7L, "901", new PaymentInterruptionRequest("PAY_PROCESS_CANCELED"));
+
+    assertThat(failedResult.pending()).isFalse();
+    assertThat(failedResult.response().order().status()).isEqualTo("FAILED");
+    assertThat(failedResult.response().order().paymentStatus()).isEqualTo("FAILED");
+    assertThat(failedResult.response().order().allocationState()).isEqualTo("RELEASED");
+    verify(orderMapper, times(1)).failReadyOrderOnInterruption(901L, NOW_UTC);
+    verify(orderMapper, never()).expireReadyOrderOnInterruption(anyLong(), any());
+    verify(orderMapper, times(1)).decrementSaleHeldQuantity(801L, 2);
+    verify(orderMapper, times(1)).decrementMemberHeldQuantity(801L, 7L, 2);
+
+    // Expired READY order + NOT_APPROVED -> expireReadyOrderOnInterruption
+    OrderRecord expiredReadyOrder =
+        sampleOrder(
+            OrderStatus.PAYMENT_PENDING,
+            PaymentProvider.TOSS_TEST,
+            PaymentStatus.READY,
+            OrderAllocationState.HELD,
+            27_000L,
+            null,
+            NOW_UTC,
+            null);
+    OrderRecord expiredOrder =
+        sampleOrder(
+            OrderStatus.EXPIRED,
+            PaymentProvider.TOSS_TEST,
+            PaymentStatus.FAILED,
+            OrderAllocationState.RELEASED,
+            27_000L,
+            null,
+            NOW_UTC,
+            null);
+    when(orderMapper.findByIdAndBuyerId(901L, 7L))
+        .thenReturn(Optional.of(expiredReadyOrder))
+        .thenReturn(Optional.of(expiredOrder));
+    when(orderMapper.lockOrderByIdAndBuyerId(901L, 7L)).thenReturn(Optional.of(expiredReadyOrder));
+    when(orderMapper.expireReadyOrderOnInterruption(901L, NOW_UTC)).thenReturn(1);
+
+    OrderPaymentResult expiredResult =
+        orderPaymentService.handlePaymentInterruption(
+            7L, "901", new PaymentInterruptionRequest("PAY_PROCESS_CANCELED"));
+
+    assertThat(expiredResult.pending()).isFalse();
+    assertThat(expiredResult.response().order().status()).isEqualTo("EXPIRED");
+    verify(orderMapper, times(1)).expireReadyOrderOnInterruption(901L, NOW_UTC);
+    verify(orderMapper, times(2)).decrementSaleHeldQuantity(801L, 2);
+    verify(orderMapper, times(2)).decrementMemberHeldQuantity(801L, 7L, 2);
+  }
+
+  @Test
+  void handlePaymentInterruptionKeepsHeldOnUnknownOrStartedApprovalAndValidatesProviderCode() {
+    OrderRecord readyOrder =
+        sampleOrder(
+            OrderStatus.PAYMENT_PENDING,
+            PaymentProvider.TOSS_TEST,
+            PaymentStatus.READY,
+            OrderAllocationState.HELD,
+            27_000L,
+            null,
+            EXPIRES_UTC,
+            null);
+    when(orderMapper.findByIdAndBuyerId(901L, 7L)).thenReturn(Optional.of(readyOrder));
+    when(orderMapper.findAnyPaymentOperationId(901L)).thenReturn(Optional.empty());
+    when(tossPaymentClient.lookupPayment(any()))
+        .thenReturn(TossPaymentLookupResult.unknown("HTTP_500"));
+
+    OrderPaymentResult unknownResult =
+        orderPaymentService.handlePaymentInterruption(
+            7L, "901", new PaymentInterruptionRequest("USER_CANCEL"));
+
+    assertThat(unknownResult.pending()).isTrue();
+    assertThat(unknownResult.response().result()).isEqualTo("CHECK_REQUIRED");
+    assertThat(unknownResult.response().nextCheckAfterSeconds()).isEqualTo(5);
+    verify(orderMapper, never()).failReadyOrderOnInterruption(anyLong(), any());
+    verify(orderMapper, never()).expireReadyOrderOnInterruption(anyLong(), any());
+    verify(orderMapper, never()).decrementSaleHeldQuantity(anyLong(), anyInt());
+
+    // APPROVAL_UNKNOWN or existing operation -> never calls lookupPayment or releases inventory
+    OrderRecord approvalUnknownOrder =
+        sampleOrder(
+            OrderStatus.PAYMENT_PENDING,
+            PaymentProvider.TOSS_TEST,
+            PaymentStatus.APPROVAL_UNKNOWN,
+            OrderAllocationState.HELD,
+            27_000L,
+            PAYMENT_KEY,
+            EXPIRES_UTC,
+            null);
+    when(orderMapper.findByIdAndBuyerId(901L, 7L)).thenReturn(Optional.of(approvalUnknownOrder));
+    when(orderMapper.findAnyPaymentOperationId(901L)).thenReturn(Optional.of(41L));
+
+    OrderPaymentResult deferredResult =
+        orderPaymentService.handlePaymentInterruption(7L, "901", null);
+
+    assertThat(deferredResult.pending()).isTrue();
+    assertThat(deferredResult.response().result()).isEqualTo("CHECK_REQUIRED");
+    verify(tossPaymentClient, times(1)).lookupPayment(any());
+    verify(orderMapper, never()).failReadyOrderOnInterruption(anyLong(), any());
+    verify(orderMapper, never()).decrementSaleHeldQuantity(anyLong(), anyInt());
+
+    // providerCode > 100 chars -> 400 INVALID_INPUT
+    assertThatThrownBy(() ->
+            orderPaymentService.handlePaymentInterruption(
+                7L, "901", new PaymentInterruptionRequest("A".repeat(101))))
+        .isInstanceOf(ApiException.class)
+        .extracting("errorCode")
+        .isEqualTo(CommonErrorCode.INVALID_INPUT);
+  }
+
+  @Test
+  void recheckPaymentResultReconcilesApprovalUnknownWithoutInsertingApproveAndSkipsReadyOrPaid() {
+    OrderRecord approvalUnknownOrder =
+        sampleOrder(
+            OrderStatus.PAYMENT_PENDING,
+            PaymentProvider.TOSS_TEST,
+            PaymentStatus.APPROVAL_UNKNOWN,
+            OrderAllocationState.HELD,
+            27_000L,
+            PAYMENT_KEY,
+            EXPIRES_UTC,
+            null);
+    OrderRecord paidOrder =
+        sampleOrder(
+            OrderStatus.PAID,
+            PaymentProvider.TOSS_TEST,
+            PaymentStatus.SUCCEEDED,
+            OrderAllocationState.SOLD,
+            27_000L,
+            PAYMENT_KEY,
+            EXPIRES_UTC,
+            NOW_UTC.minusSeconds(2));
+    PaymentOperationRecord unknownOp =
+        new PaymentOperationRecord(
+            77L,
+            901L,
+            "APPROVE",
+            "BUYER",
+            "11111111-2222-3333-4444-555555555555",
+            "approve-901-key",
+            "UNKNOWN",
+            2,
+            NOW_UTC.minusSeconds(1),
+            null,
+            "HTTP_500",
+            null,
+            CREATED_UTC,
+            NOW_UTC.minusSeconds(10));
+
+    // 1) Lookup remains UNKNOWN -> returns CHECK_REQUIRED with backoff delay (attempt=2 -> 10s)
+    when(orderMapper.findByIdAndBuyerId(901L, 7L)).thenReturn(Optional.of(approvalUnknownOrder));
+    when(orderMapper.findActivePaymentOperationKinds(901L)).thenReturn(List.of("APPROVE"));
+    when(orderMapper.findLatestActivePaymentOperation(901L)).thenReturn(Optional.of(unknownOp));
+    when(orderMapper.lockPaymentOperationById(77L)).thenReturn(Optional.of(unknownOp));
+    when(orderMapper.claimPaymentOperationLease(77L, NOW_UTC.plusSeconds(30), NOW_UTC))
+        .thenReturn(1);
+    when(orderMapper.findById(901L)).thenReturn(Optional.of(approvalUnknownOrder));
+    when(orderMapper.lockSaleById(801L))
+        .thenReturn(
+            Optional.of(
+                new OrderSaleLockTarget(801L, 20L, 100L, 10L, 12_000L, 3_000L, "출고 안내", 2, 0)));
+    when(orderMapper.lockSaleMemberUsage(801L, 7L))
+        .thenReturn(Optional.of(new SaleMemberUsage(801L, 7L, 2, 0)));
+    when(orderMapper.lockOrderById(901L)).thenReturn(Optional.of(approvalUnknownOrder));
+    when(orderMapper.markOrderApprovalUnknown(901L, NOW_UTC)).thenReturn(1);
+    when(orderMapper.updatePaymentOperationOutcome(
+            77L, "UNKNOWN", "HTTP_500", NOW_UTC.plusSeconds(10), null, NOW_UTC))
+        .thenReturn(1);
+    when(tossPaymentClient.lookupPayment(any()))
+        .thenReturn(TossPaymentLookupResult.unknown("HTTP_500"));
+
+    OrderPaymentResult stillUnknown = orderPaymentService.recheckPaymentResult(7L, "901");
+
+    assertThat(stillUnknown.pending()).isTrue();
+    assertThat(stillUnknown.response().result()).isEqualTo("CHECK_REQUIRED");
+    assertThat(stillUnknown.response().nextCheckAfterSeconds()).isEqualTo(10);
+    verify(orderMapper, never()).insertPaymentOperation(any());
+
+    // 2) Subsequent lookup returns APPROVED -> converges to PAID/CONFIRMED
+    when(orderMapper.findById(901L))
+        .thenReturn(Optional.of(approvalUnknownOrder))
+        .thenReturn(Optional.of(paidOrder));
+    when(orderMapper.completeOrderApproval(901L, NOW_UTC.minusSeconds(2), NOW_UTC)).thenReturn(1);
+    when(orderMapper.moveSaleHeldToSold(801L, 2)).thenReturn(1);
+    when(orderMapper.moveMemberHeldToPaid(801L, 7L, 2)).thenReturn(1);
+    when(orderMapper.updatePaymentOperationOutcome(77L, "SUCCEEDED", null, null, NOW_UTC, NOW_UTC))
+        .thenReturn(1);
+    when(tossPaymentClient.lookupPayment(any()))
+        .thenReturn(TossPaymentLookupResult.approved(PAYMENT_KEY, NOW_UTC.minusSeconds(2)));
+
+    OrderPaymentResult converged = orderPaymentService.recheckPaymentResult(7L, "901");
+
+    assertThat(converged.pending()).isFalse();
+    assertThat(converged.response().order().status()).isEqualTo("PAID");
+    assertThat(converged.response().result()).isEqualTo("CONFIRMED");
+    verify(orderMapper, never()).insertPaymentOperation(any());
+
+    // 3) READY (no active operation) and already PAID -> returns current state without lookup
+    OrderRecord readyOrder =
+        sampleOrder(
+            OrderStatus.PAYMENT_PENDING,
+            PaymentProvider.TOSS_TEST,
+            PaymentStatus.READY,
+            OrderAllocationState.HELD,
+            27_000L,
+            null,
+            EXPIRES_UTC,
+            null);
+    when(orderMapper.findByIdAndBuyerId(901L, 7L))
+        .thenReturn(Optional.of(readyOrder))
+        .thenReturn(Optional.of(paidOrder));
+    when(orderMapper.findActivePaymentOperationKinds(901L)).thenReturn(List.of());
+
+    OrderPaymentResult readyResult = orderPaymentService.recheckPaymentResult(7L, "901");
+    OrderPaymentResult paidResult = orderPaymentService.recheckPaymentResult(7L, "901");
+
+    assertThat(readyResult.pending()).isFalse();
+    assertThat(paidResult.pending()).isFalse();
+    verify(tossPaymentClient, times(2)).lookupPayment(any());
   }
 
   private void stubPhase1Start(OrderRecord readyOrder, long generatedOpId) {

@@ -211,28 +211,6 @@
     )
   </insert>
 
-  <update id="markReservationCancelled">
-    UPDATE trade_reservations
-    SET
-      status = 'CANCELLED',
-      cancelled_by = #{cancelledBy},
-      ended_at = #{endedAt},
-      updated_at = #{endedAt}
-    WHERE id = #{reservationId}
-      AND status = 'RESERVED'
-  </update>
-
-  <update id="markReservationCompleted">
-    UPDATE trade_reservations
-    SET
-      status = 'COMPLETED',
-      cancelled_by = NULL,
-      ended_at = #{endedAt},
-      updated_at = #{endedAt}
-    WHERE id = #{reservationId}
-      AND status = 'RESERVED'
-  </update>
-
   <update id="advanceConversationLastMessage">
     UPDATE conversations
     SET

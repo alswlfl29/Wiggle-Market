@@ -13,6 +13,7 @@ public final class NewPaymentOperation {
   private final String status;
   private final int attemptCount;
   private final LocalDateTime nextCheckAt;
+  private final LocalDateTime leaseUntil;
   private final LocalDateTime createdAt;
 
   public NewPaymentOperation(
@@ -25,6 +26,30 @@ public final class NewPaymentOperation {
       int attemptCount,
       LocalDateTime nextCheckAt,
       LocalDateTime createdAt) {
+    this(
+        orderId,
+        kind,
+        origin,
+        requestId,
+        idempotencyKey,
+        status,
+        attemptCount,
+        nextCheckAt,
+        null,
+        createdAt);
+  }
+
+  public NewPaymentOperation(
+      long orderId,
+      String kind,
+      String origin,
+      String requestId,
+      String idempotencyKey,
+      String status,
+      int attemptCount,
+      LocalDateTime nextCheckAt,
+      LocalDateTime leaseUntil,
+      LocalDateTime createdAt) {
     this.orderId = orderId;
     this.kind = kind;
     this.origin = origin;
@@ -33,6 +58,7 @@ public final class NewPaymentOperation {
     this.status = status;
     this.attemptCount = attemptCount;
     this.nextCheckAt = nextCheckAt;
+    this.leaseUntil = leaseUntil;
     this.createdAt = createdAt;
   }
 
@@ -74,6 +100,10 @@ public final class NewPaymentOperation {
 
   public LocalDateTime getNextCheckAt() {
     return nextCheckAt;
+  }
+
+  public LocalDateTime getLeaseUntil() {
+    return leaseUntil;
   }
 
   public LocalDateTime getCreatedAt() {
