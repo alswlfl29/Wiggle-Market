@@ -67,7 +67,27 @@ DB 없는 골격 실행은 `SPRING_PROFILES_ACTIVE=bootstrap ./mvnw spring-boot:
 
 - 2026-12-22 · Node.js 24.14.1·pnpm 10.34.10: `frontend/`에서 `pnpm lint`, `pnpm format:check`, `pnpm build` 통과. `pnpm test` 223개 통과. Chromium API 대역 회귀 41개 통과(신규 업체 목록 3개 포함). 다른 worktree의 서버를 건드리지 않도록 검증 전용 Playwright 설정에서 preview를 `127.0.0.1:4176`으로 분리했다. 실제 서버·DB·외부 API 호출 검증은 미실행이다.
 - F01/F06/F07은 `PRODUCT-01`로 본인 판매글을 조회한다. 상태 건수는 서버 응답을 사용하고 질문 필터는 서로 겹칠 수 있다. 검색·기간·필터는 URL, 복귀 페이지 수·스크롤·미제출 검색어는 일시 메모리로 유지하며 복귀 시 데이터를 다시 조회한다.
-- `/seller/sales/:saleId/orders`·`questions`는 `PRODUCT-06/08`로 소유권과 선택 판매글·건수를 확인하는 진입 화면이다. 주문 목록·상세(`PRODUCT-06/07`, #145)는 `/seller/sales/:saleId/orders[/:orderId]`에서 마스킹된 수령정보만 표시하며 업체 취소 액션은 없다. 질문 목록·답변은 #146에서 연결한다. 상품 등록·수정 폼은 기존 후속 이슈(#124·#153) 범위이며 이번에는 진입 경로와 수정 제한 안내를 제공한다.
+- `/seller/sales/:saleId/orders`·`questions`는 `PRODUCT-06/08`로 소유권과 선택 판매글·건수를 확인하는 진입 화면이다. 주문 목록·상세(`PRODUCT-06/07`, #145)는 `/seller/sales/:saleId/orders[/:orderId]`에서 마스킹된 수령정보만 표시하며 업체 취소 액션은 없다. 질문 목록·상세·답변 작성/수정/삭제(`PRODUCT-08/09`, `QA-06~08`, #146)는 `/seller/sales/:saleId/questions[/:questionId]`에서 연결한다. 상품 등록·수정 폼은 기존 후속 이슈(#124·#153) 범위이며 이번에는 진입 경로와 수정 제한 안내를 제공한다.
+
+### 업체 판매글 Q&A·답변 화면 (#146)
+
+- 질문 목록은 검색·기간·답변 상태와 서버 건수를 표시한다. 상세 복귀 시 검색·필터·조회 페이지 수·스크롤·미제출 검색어를 복원하고 서버 데이터는 다시 조회한다. 답변 입력은 화면 메모리에만 유지하며 삭제 질문·접근 거부 시 원문을 표시하지 않는다.
+- 2026-12-22 · Node.js 24.14.1·pnpm 10.34.10: `frontend/`에서 `pnpm lint`, `pnpm format:check`, `pnpm build` 통과. `pnpm test` 306개 통과. Chromium API 대역 Q&A 8개 및 판매글·주문 회귀 5개 통과. `pnpm test:e2e --config playwright.issue146.config.ts seller-questions.spec.ts seller-sales.spec.ts seller-orders.spec.ts`로 시작해 Q&A 추가 시나리오는 같은 임시 설정으로 해당 파일을 재검증했다. 임시 설정은 기존 서버 재사용 없이 preview의 호스트·포트를 `127.0.0.1:4186`으로 분리하고 검증 후 제거했다.
+- 대기→답변→수정→삭제 확인/취소→재답변, 중복 답변·질문 삭제·답변 수정 경합, 실패/인증 만료 시 입력 유지, 2000자 경계, 권한/판매글 소속, 필터·추가 페이지·복귀 위치, 320px 목록/상세를 확인했다. 위 화면 검증 결과는 API 대역 기준이며 실제 서버·DB 연동 결과는 아래에 별도 기록한다.
+
+#### 실제 브라우저·HTTP·MySQL 연동 검증 (#146)
+
+DB 쓰기 검증이 허용된 환경에서 `frontend/` 의존성과 Chromium을 준비한 뒤 `backend/`에서 실행한다. DB 설정은 위 MySQL 검증과 동일하며, 다른 작업 폴더의 `.env`는 `spring.config.import`로만 참조한다.
+
+```bash
+./mvnw -Dtest=QuestionMySqlIT -Dqa97.mysql.write=true -Dqa146.browser=true test
+```
+
+- `QuestionMySqlIT`의 기존 고유 실행 식별자·테스트 데이터 생성/정리·기존 행 지문 비교를 재사용한다. 서버는 실제 `db` 프로필과 임의 포트로 기동하고 자동 주문 만료 작업이 비활성화됐는지 확인한다. 브라우저 실행기 `frontend/e2e/integration/seller-questions.mysql.mjs`는 Vite `127.0.0.1:5186`에서 실제 API 서버로 프록시하며 API 대역을 사용하지 않는다. 기본 테스트/대역 E2E에서는 이 쓰기 검증을 실행하지 않는다.
+- 테스트 회원용 인증은 운영 JWT·CSRF 발급 서비스를 사용하고 쿠키를 격리된 브라우저 컨텍스트에 설정한다. 인증값은 자식 프로세스 표준입력으로만 전달하며 파일·명령 인자·로그에 남기지 않는다. 네이버 OAuth 실호출은 이번 Q&A 검증 범위에 포함하지 않는다.
+- 2026-12-22 · 사용자 허용 범위에서 JDK 21.0.13.1·Node.js 24.14.1·MySQL 8.4.13으로 위 명령을 실행했다(기존 로컬 `.env`를 `spring.config.import`로 참조). **15개 통과, 실패·오류·건너뜀 0**: 기존 MySQL 저장/경합 회귀 14개와 실제 브라우저 통합 1개(내부 6개 시나리오). 별도 `MySqlConnectionIT`의 실제 SELECT 연결 검사 1개도 통과했다. 프론트 `pnpm lint`·`pnpm format:check` 및 백엔드 Spotless 검사 통과.
+- 실제 브라우저 시나리오: 검색/답변 상태·건수·등록→2000자 수정→삭제 확인/취소→삭제→새 답변, 중복 답변 후 입력 유지·수정, 질문 삭제 경합·삭제 DTO 원문 부재, 현재 답변 삭제 중 수정 경합·재답변, 미인증/역할/타업체/CSRF 거부, 21개 질문의 추가 페이지·검색/필터/스크롤 복귀. 브라우저 런타임 오류 0.
+- 검증 후 관련 9개 테이블의 기존 행 지문이 일치했고 생성 데이터 잔여 0을 확인했다. 서버·Vite·Chromium은 종료했다. DDL·기존 행 수정·외래키 해제·자동 증가 번호 초기화는 수행하지 않았다.
 
 ### CI와 사람 검토
 

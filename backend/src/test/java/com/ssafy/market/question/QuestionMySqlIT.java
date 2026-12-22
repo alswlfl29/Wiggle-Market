@@ -56,8 +56,11 @@ import org.springframework.transaction.support.TransactionTemplate;
  * gaps are intentionally left intact after cleanup.
  */
 @SpringBootTest(
+    webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
     properties = {
       "app.security.pii.require-key-on-startup=false",
+      "app.order.expiration.enabled=false",
+      "app.security.allowed-origins=http://127.0.0.1:5186",
       "app.security.jwt.signing-key=MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="
     })
 @ActiveProfiles("db")
@@ -82,6 +85,13 @@ class QuestionMySqlIT {
   @Autowired private JdbcTemplate jdbc;
   @Autowired private PlatformTransactionManager transactionManager;
 
+  @org.springframework.beans.factory.annotation.Value("${local.server.port}")
+  private int httpPort;
+
+  @Autowired private com.ssafy.market.auth.security.MemberJwtService jwt;
+  @Autowired private com.ssafy.market.auth.security.SignedCsrfService csrf;
+  @Autowired private org.springframework.context.ApplicationContext context;
+
   private final Map<String, List<Long>> created = new LinkedHashMap<>();
   private final Map<String, Map<String, String>> originals = new LinkedHashMap<>();
   private final String tag = "qa97-" + UUID.randomUUID();
@@ -94,6 +104,10 @@ class QuestionMySqlIT {
 
   @BeforeAll
   void createOwnedBaseFixtures() {
+    assertThat(
+            context.getBeansOfType(com.ssafy.market.order.service.OrderExpirationScheduler.class))
+        .as("Existing orders must never be expired by this test server")
+        .isEmpty();
     assertThat(jdbc.queryForObject("SELECT DATABASE()", String.class)).isEqualTo("wiggle_market");
     for (String table : TABLES) {
       originals.put(table, fingerprints(table));
@@ -216,6 +230,61 @@ class QuestionMySqlIT {
     System.out.printf(
         "QA97_MYSQL: %s; original rows preserved in %d tables; owned fixtures remaining=0%n",
         jdbc.queryForObject("SELECT VERSION()", String.class), originals.size());
+  }
+
+  @Test
+  @EnabledIfSystemProperty(named = "qa146.browser", matches = "true")
+  void realBrowserUsesHttpCookiesCsrfAndMysqlWithoutApiMocks() throws Exception {
+    java.nio.file.Path frontend = java.nio.file.Path.of("../frontend").toAbsolutePath().normalize();
+    Process browser =
+        new ProcessBuilder("node", "e2e/integration/seller-questions.mysql.mjs")
+            .directory(frontend.toFile())
+            .redirectErrorStream(true)
+            .start();
+    var output =
+        new java.util.concurrent.FutureTask<Void>(() -> {
+          try (var reader = browser.inputReader()) {
+            reader.lines().forEach(System.out::println);
+          }
+          return null;
+        });
+    Thread.startVirtualThread(output);
+    try {
+      // Only generated fixture IDs and credentials; pipe directly, never persist or print them.
+      Map<String, Object> fixture =
+          Map.of(
+              "port", httpPort,
+              "saleId", Long.toString(saleId),
+              "seller", browserIdentity(sellerId),
+              "otherSeller", browserIdentity(otherSellerId),
+              "buyer", browserIdentity(buyerId));
+      try (var input = browser.getOutputStream()) {
+        input.write(new tools.jackson.databind.ObjectMapper().writeValueAsBytes(fixture));
+      }
+      assertThat(browser.waitFor(180, TimeUnit.SECONDS)).as("Real browser completed").isTrue();
+      output.get(15, TimeUnit.SECONDS);
+      assertThat(browser.exitValue()).as("Real HTTP browser scenarios passed").isZero();
+      assertThat(
+              jdbc.queryForObject(
+                  "SELECT COUNT(*) FROM product_questions WHERE sale_id=?", Long.class, saleId))
+          .isEqualTo(25L);
+      assertThat(
+              jdbc.queryForObject(
+                  "SELECT COUNT(*) FROM product_questions WHERE sale_id=? AND deleted_at IS NOT NULL AND title IS NULL AND body IS NULL AND answer_id IS NULL",
+                  Long.class,
+                  saleId))
+          .isEqualTo(1L);
+    } finally {
+      // Stop all possible fixture writers before @AfterAll removes the owned sale.
+      browser.descendants().forEach(ProcessHandle::destroyForcibly);
+      if (browser.isAlive()) browser.destroyForcibly();
+      assertThat(browser.waitFor(15, TimeUnit.SECONDS)).as("Browser writer stopped").isTrue();
+    }
+  }
+
+  private Map<String, String> browserIdentity(long member) {
+    String auth = jwt.issue(member);
+    return Map.of("auth", auth, "csrf", csrf.issue(auth));
   }
 
   @Test
