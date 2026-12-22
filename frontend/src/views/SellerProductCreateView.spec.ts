@@ -1,0 +1,400 @@
+import { flushPromises, mount } from '@vue/test-utils';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createMemoryHistory, createRouter } from 'vue-router';
+import { http } from '../lib/http';
+import * as metaApi from '../features/sellerProducts/api/sellerProductMetaApi';
+import type { CategoryGroup, RegistrationPolicy } from '../features/sellerProducts/types';
+import { ApiError } from '../types/apiError';
+import SellerProductCreateView from './SellerProductCreateView.vue';
+
+const MOCK_CATEGORIES: CategoryGroup[] = [
+  {
+    id: '1',
+    code: 'MOBILITY',
+    name: '외출·이동',
+    display_order: 1,
+    children: [
+      { id: '101', code: 'STROLLER', name: '유모차', display_order: 1 },
+      { id: '102', code: 'CAR_SEAT', name: '카시트', display_order: 2 },
+      { id: '103', code: 'BABY_CARRIER', name: '아기띠·힙시트', display_order: 3 },
+    ],
+  },
+];
+
+const STROLLER_POLICY: RegistrationPolicy = {
+  category: { id: '101', code: 'STROLLER', name: '유모차', parent_id: '1' },
+  product_fields: [
+    {
+      field_key: 'model_name',
+      label: '모델명',
+      value_type: 'TEXT',
+      required: true,
+      source_field: 'model_name',
+      validation: { max_length: 200 },
+      display_order: 1,
+    },
+    {
+      field_key: 'manufacturer',
+      label: '제조사',
+      value_type: 'TEXT',
+      required: false,
+      source_field: 'manufacturer',
+      validation: { max_length: 200 },
+      display_order: 2,
+    },
+    {
+      field_key: 'manufactured_on',
+      label: '제조년월',
+      value_type: 'MONTH',
+      required: false,
+      source_field: 'manufactured_on',
+      validation: { date_precision: 'MONTH' },
+      display_order: 3,
+    },
+    {
+      field_key: 'folding_type',
+      label: '접이 방식',
+      value_type: 'SELECT',
+      required: false,
+      source_field: null,
+      validation: { options: ['원터치', '양손'] },
+      display_order: 4,
+    },
+  ],
+  notice_group_code: 'INFANT_GOODS',
+  notice_fields: [
+    {
+      field_key: 'name',
+      label: '품명',
+      value_type: 'TEXT',
+      required: true,
+      source_field: 'name',
+      validation: { max_length: 100 },
+      display_order: 1,
+    },
+    {
+      field_key: 'model_name',
+      label: '모델명',
+      value_type: 'TEXT',
+      required: true,
+      source_field: 'model_name',
+      validation: { max_length: 200 },
+      display_order: 2,
+    },
+    {
+      field_key: 'certification_type',
+      label: '인증 유형',
+      value_type: 'TEXT',
+      required: true,
+      source_field: 'certification_type',
+      validation: { max_length: 80 },
+      display_order: 3,
+    },
+    {
+      field_key: 'quality_assurance',
+      label: '품질보증·A/S 안내',
+      value_type: 'TEXT',
+      required: true,
+      source_field: 'quality_assurance',
+      validation: { max_length: 2000 },
+      display_order: 4,
+    },
+    {
+      field_key: 'country_of_origin',
+      label: '제조국',
+      value_type: 'TEXT',
+      required: true,
+      source_field: null,
+      validation: { max_length: 100 },
+      display_order: 5,
+    },
+  ],
+  certification_types: [
+    {
+      certification_type: 'SAFETY_CONFIRMATION',
+      number_required: true,
+      lookup_supported: true,
+      allow_cert_empty: false,
+      allow_unsupported: false,
+      match_required: true,
+      guidance: '안전확인 신고번호를 입력하세요.',
+    },
+  ],
+  policy_ready: true,
+};
+
+const CAR_SEAT_POLICY: RegistrationPolicy = {
+  category: { id: '102', code: 'CAR_SEAT', name: '카시트', parent_id: '1' },
+  product_fields: [
+    {
+      field_key: 'model_name',
+      label: '모델명',
+      value_type: 'TEXT',
+      required: true,
+      source_field: 'model_name',
+      validation: { max_length: 200 },
+      display_order: 1,
+    },
+    {
+      field_key: 'manufactured_on',
+      label: '제조일자',
+      value_type: 'DATE',
+      required: false,
+      source_field: 'manufactured_on',
+      validation: { date_precision: 'DAY' },
+      display_order: 2,
+    },
+    {
+      field_key: 'installation_type',
+      label: '설치 방식',
+      value_type: 'SELECT',
+      required: false,
+      source_field: null,
+      validation: { options: ['ISOFIX', '안전벨트'] },
+      display_order: 3,
+    },
+  ],
+  notice_group_code: 'INFANT_GOODS',
+  notice_fields: [
+    {
+      field_key: 'name',
+      label: '품명',
+      value_type: 'TEXT',
+      required: true,
+      source_field: 'name',
+      validation: { max_length: 100 },
+      display_order: 1,
+    },
+    {
+      field_key: 'country_of_origin',
+      label: '제조국',
+      value_type: 'TEXT',
+      required: true,
+      source_field: null,
+      validation: { max_length: 100 },
+      display_order: 2,
+    },
+  ],
+  certification_types: [
+    {
+      certification_type: 'SAFETY_CERTIFICATION',
+      number_required: true,
+      lookup_supported: true,
+      allow_cert_empty: false,
+      allow_unsupported: false,
+      match_required: true,
+      guidance: '안전인증번호를 입력하세요.',
+    },
+  ],
+  policy_ready: true,
+};
+
+const UNREADY_POLICY: RegistrationPolicy = {
+  category: { id: '103', code: 'BABY_CARRIER', name: '아기띠·힙시트', parent_id: '1' },
+  product_fields: [],
+  notice_group_code: null,
+  notice_fields: [],
+  certification_types: [],
+  policy_ready: false,
+};
+
+async function mountView() {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/seller', name: 'seller-home', component: { template: '<div>seller</div>' } },
+      {
+        path: '/seller/products/new',
+        name: 'seller-product-create',
+        component: SellerProductCreateView,
+      },
+    ],
+  });
+  await router.push('/seller/products/new');
+  await router.isReady();
+
+  const wrapper = mount(SellerProductCreateView, {
+    global: {
+      plugins: [router],
+    },
+  });
+  await flushPromises();
+  return { wrapper, router };
+}
+
+describe('SellerProductCreateView', () => {
+  let postSpy: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-22T10:00:00'));
+
+    vi.spyOn(metaApi, 'fetchCategories').mockResolvedValue(MOCK_CATEGORIES);
+    vi.spyOn(metaApi, 'fetchCategoryRegistrationPolicy').mockImplementation(async (categoryId) => {
+      if (categoryId === '101') return STROLLER_POLICY;
+      if (categoryId === '102') return CAR_SEAT_POLICY;
+      if (categoryId === '103') return UNREADY_POLICY;
+      throw new ApiError({
+        kind: 'api',
+        status: 422,
+        code: 'CATEGORY_POLICY_INVALID',
+        message: '등록 정책이 올바르지 않습니다.',
+      });
+    });
+    postSpy = vi.spyOn(http, 'post');
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it('미완성 품목 정책(policy_ready=false) 선택 시 진행을 차단하고 사유를 안내한다', async () => {
+    const { wrapper } = await mountView();
+
+    await wrapper.find('[data-category-id="103"]').trigger('click');
+    await flushPromises();
+
+    expect(wrapper.find('[data-testid="policy-not-ready"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="step-next-button"]').attributes('disabled')).toBeDefined();
+    expect(postSpy).not.toHaveBeenCalled();
+  });
+
+  it('기본 판매정보의 필수·재고0·한도0·기간 오류를 위치별로 표시하고, 이전/다음 이동 시 입력을 유지하며 서버 등록하지 않는다', async () => {
+    const { wrapper } = await mountView();
+
+    // 1단계: 유모차 선택 → 2단계 이동
+    await wrapper.find('[data-category-id="101"]').trigger('click');
+    await flushPromises();
+    expect(wrapper.find('[data-testid="policy-ready"]').exists()).toBe(true);
+
+    await wrapper.find('[data-testid="step-next-button"]').trigger('click');
+    expect(wrapper.text()).toContain('2 단계 상품명·가격·판매기간·재고');
+
+    // 2단계: 잘못된 값 입력 후 다음 시도 → 위치별 오류 표시 및 이동 차단
+    await wrapper.find('#wm-sale-unit-price').setValue('0');
+    await wrapper.find('#wm-sale-starts-at').setValue('2026-12-22T09:00');
+    await wrapper.find('#wm-sale-ends-at').setValue('2026-12-22T08:00');
+    await wrapper.find('#wm-sale-supply-quantity').setValue('0');
+    await wrapper.find('#wm-sale-per-member-limit').setValue('0');
+    await wrapper.find('[data-testid="step-next-button"]').trigger('click');
+
+    expect(wrapper.text()).toContain('상품명을 입력해 주세요.');
+    expect(wrapper.text()).toContain('현재 시각 이후');
+    expect(wrapper.text()).toContain('판매 시작일시보다 이후');
+    expect(wrapper.text()).toContain('재고수량은 1개 이상');
+    expect(wrapper.text()).toContain('회원별 누적 구매 한도는 1개 이상');
+    expect(wrapper.text()).toContain('2 단계 상품명·가격·판매기간·재고');
+
+    // 유효 값으로 수정 (판매가 0원 허용)
+    await wrapper.find('#wm-sale-name').setValue('디럭스 유모차');
+    await wrapper.find('#wm-sale-starts-at').setValue('2026-12-23T10:00');
+    await wrapper.find('#wm-sale-ends-at').setValue('2026-12-23T18:00');
+    await wrapper.find('#wm-sale-supply-quantity').setValue('20');
+    await wrapper.find('#wm-sale-per-member-limit').setValue('2');
+    await wrapper.find('[data-testid="step-next-button"]').trigger('click');
+
+    // 3단계 도달 → 이전으로 복귀 시 입력값 유지 확인
+    expect(wrapper.text()).toContain('3 단계 대표·추가 이미지');
+    await wrapper.find('[data-testid="step-prev-button"]').trigger('click');
+    expect((wrapper.find('#wm-sale-name').element as HTMLInputElement).value).toBe('디럭스 유모차');
+
+    // 3 → 4 → 5단계(상품 주요정보) 이동
+    await wrapper.find('[data-testid="step-next-button"]').trigger('click');
+    await wrapper.find('[data-testid="step-next-button"]').trigger('click');
+    await wrapper.find('[data-testid="step-next-button"]').trigger('click');
+    expect(wrapper.text()).toContain('5 단계 모델·제조사·상품 속성');
+
+    // 5단계: 제조년월 MONTH 타입 렌더링 확인 및 필수 누락 차단
+    expect(wrapper.find('#wm-policy-product-manufactured_on').attributes('type')).toBe('month');
+    await wrapper.find('[data-testid="step-next-button"]').trigger('click');
+    expect(wrapper.text()).toContain('모델명 항목을 입력해 주세요.');
+
+    await wrapper.find('#wm-policy-product-model_name').setValue('ST-101');
+    await wrapper.find('#wm-policy-product-manufactured_on').setValue('2026-10');
+    await wrapper.find('#wm-policy-product-folding_type').setValue('원터치');
+    await wrapper.find('[data-testid="step-next-button"]').trigger('click');
+
+    // 6단계(인증정보 연결)에서 인증유형 선택 → 7단계(고시) 이동
+    expect(wrapper.text()).toContain('6 단계 인증·리콜 확인');
+    await wrapper.find('#wm-cert-type').setValue('SAFETY_CONFIRMATION');
+    await wrapper.find('[data-testid="step-next-button"]').trigger('click');
+
+    // 7단계: 앞 단계 source_field 자동 재사용 검증
+    expect(wrapper.text()).toContain('7 단계 품목별 상품정보제공고시');
+    expect((wrapper.find('#wm-policy-notice-name').element as HTMLInputElement).value).toBe(
+      '디럭스 유모차',
+    );
+    expect((wrapper.find('#wm-policy-notice-model_name').element as HTMLInputElement).value).toBe(
+      'ST-101',
+    );
+    expect(
+      (wrapper.find('#wm-policy-notice-certification_type').element as HTMLInputElement).value,
+    ).toBe('SAFETY_CONFIRMATION');
+
+    // 고시 필수 누락 시 위치별 오류 표시
+    await wrapper.find('[data-testid="step-next-button"]').trigger('click');
+    expect(wrapper.text()).toContain('품질보증·A/S 안내 항목을 입력해 주세요.');
+    expect(wrapper.text()).toContain('제조국 항목을 입력해 주세요.');
+
+    await wrapper.find('#wm-policy-notice-quality_assurance').setValue('1년 품질보증');
+    await wrapper.find('#wm-policy-notice-country_of_origin').setValue('대한민국');
+    await wrapper.find('[data-testid="step-next-button"]').trigger('click');
+
+    // 8단계 도달, 서버 등록 POST는 한 번도 호출되지 않음
+    expect(wrapper.text()).toContain('8 단계 연락처·배송비·최종 확인');
+    expect(wrapper.text()).toContain('디럭스 유모차');
+    expect(postSpy).not.toHaveBeenCalled();
+  });
+
+  it('품목 전환(유모차 MONTH → 카시트 DAY) 시 이전 품목 전용 속성과 불일치 제조일자를 정리하고 새 동적 양식을 렌더링한다', async () => {
+    const { wrapper } = await mountView();
+
+    // 1단계 유모차 선택 → 5단계까지 이동 후 유모차 속성 + MONTH 제조일자 입력
+    await wrapper.find('[data-category-id="101"]').trigger('click');
+    await flushPromises();
+    await wrapper.find('[data-testid="step-next-button"]').trigger('click');
+
+    await wrapper.find('#wm-sale-name').setValue('변환 테스트 상품');
+    await wrapper.find('#wm-sale-unit-price').setValue('50000');
+    await wrapper.find('#wm-sale-starts-at').setValue('2026-12-23T10:00');
+    await wrapper.find('#wm-sale-ends-at').setValue('2026-12-23T18:00');
+    await wrapper.find('#wm-sale-supply-quantity').setValue('10');
+    await wrapper.find('#wm-sale-per-member-limit').setValue('1');
+    await wrapper.find('[data-testid="step-next-button"]').trigger('click');
+    await wrapper.find('[data-testid="step-next-button"]').trigger('click');
+    await wrapper.find('[data-testid="step-next-button"]').trigger('click');
+
+    await wrapper.find('#wm-policy-product-model_name').setValue('SHARED-MODEL');
+    await wrapper.find('#wm-policy-product-manufactured_on').setValue('2026-10');
+    await wrapper.find('#wm-policy-product-folding_type').setValue('원터치');
+
+    // 1단계로 되돌아가 카시트로 품목 변경
+    await wrapper.find('[data-testid="step-prev-button"]').trigger('click');
+    await wrapper.find('[data-testid="step-prev-button"]').trigger('click');
+    await wrapper.find('[data-testid="step-prev-button"]').trigger('click');
+    await wrapper.find('[data-testid="step-prev-button"]').trigger('click');
+    expect(wrapper.text()).toContain('1 단계 카테고리');
+
+    await wrapper.find('[data-category-id="102"]').trigger('click');
+    await flushPromises();
+    expect(wrapper.find('[data-testid="policy-reconcile-notice"]').exists()).toBe(true);
+
+    // 5단계로 다시 이동해 카시트 양식(DAY 단위 제조일자 + 설치 방식)과 정리된 상태 확인
+    await wrapper.find('[data-testid="step-next-button"]').trigger('click');
+    await wrapper.find('[data-testid="step-next-button"]').trigger('click');
+    await wrapper.find('[data-testid="step-next-button"]').trigger('click');
+    await wrapper.find('[data-testid="step-next-button"]').trigger('click');
+
+    expect(wrapper.find('#wm-policy-product-folding_type').exists()).toBe(false);
+    expect(wrapper.find('#wm-policy-product-installation_type').exists()).toBe(true);
+    expect(wrapper.find('#wm-policy-product-manufactured_on').attributes('type')).toBe('date');
+    expect(
+      (wrapper.find('#wm-policy-product-manufactured_on').element as HTMLInputElement).value,
+    ).toBe('');
+    expect((wrapper.find('#wm-policy-product-model_name').element as HTMLInputElement).value).toBe(
+      'SHARED-MODEL',
+    );
+    expect(postSpy).not.toHaveBeenCalled();
+  });
+});

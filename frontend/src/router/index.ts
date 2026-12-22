@@ -162,13 +162,15 @@ export default createRouter({
     {
       path: '/seller/products/new',
       name: 'seller-product-create',
-      component: () => import('../views/RouteShellView.vue'),
+      component: () => import('../views/SellerProductCreateView.vue'),
       meta: {
         title: '상품 등록',
         description: '판매 상품 등록 및 인증 확인 영역입니다.',
+        showTopNav: false,
         showBack: true,
         backTo: '/seller',
         showBottomNav: false,
+        hasStickyAction: true,
       },
     },
     {
