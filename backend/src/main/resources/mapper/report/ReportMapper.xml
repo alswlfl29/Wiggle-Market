@@ -1,0 +1,124 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+    PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+    "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ssafy.market.report.mapper.ReportMapper">
+
+  <resultMap id="ReportTradePostContextResultMap" type="com.ssafy.market.report.domain.ReportTradePostContext">
+    <constructor>
+      <idArg column="id" javaType="_long" />
+      <arg column="author_id" javaType="_long" />
+      <arg column="deleted_at" javaType="java.time.LocalDateTime" />
+    </constructor>
+  </resultMap>
+
+  <resultMap id="ReportConversationContextResultMap" type="com.ssafy.market.report.domain.ReportConversationContext">
+    <constructor>
+      <idArg column="conversation_id" javaType="_long" />
+      <arg column="post_id" javaType="_long" />
+      <arg column="post_author_id" javaType="_long" />
+      <arg column="requester_id" javaType="_long" />
+    </constructor>
+  </resultMap>
+
+  <resultMap id="MyReportRecordResultMap" type="com.ssafy.market.report.domain.MyReportRecord">
+    <constructor>
+      <idArg column="id" javaType="_long" />
+      <arg column="trade_post_id" javaType="java.lang.Long" />
+      <arg column="trade_post_title" javaType="java.lang.String" />
+      <arg column="conversation_id" javaType="java.lang.Long" />
+      <arg column="reason_code" javaType="java.lang.String" />
+      <arg column="body" javaType="java.lang.String" />
+      <arg column="created_at" javaType="java.time.LocalDateTime" />
+    </constructor>
+  </resultMap>
+
+  <select id="findTradePostContext" resultMap="ReportTradePostContextResultMap">
+    SELECT
+      tp.id,
+      tp.author_id,
+      tp.deleted_at
+    FROM trade_posts tp
+    WHERE tp.id = #{postId}
+  </select>
+
+  <select id="findConversationContext" resultMap="ReportConversationContextResultMap">
+    SELECT
+      c.id AS conversation_id,
+      c.post_id,
+      tp.author_id AS post_author_id,
+      c.requester_id
+    FROM conversations c
+    INNER JOIN trade_posts tp ON tp.id = c.post_id
+    WHERE c.id = #{conversationId}
+  </select>
+
+  <select id="existsDuplicateReport" resultType="boolean">
+    SELECT EXISTS (
+      SELECT 1
+      FROM reports r
+      WHERE r.reporter_id = #{reporterId}
+        AND r.trade_post_id = #{tradePostId}
+        AND r.reported_member_id = #{reportedMemberId}
+    )
+  </select>
+
+  <insert id="insertReport"
+      parameterType="com.ssafy.market.report.domain.NewReport"
+      useGeneratedKeys="true"
+      keyProperty="id">
+    INSERT INTO reports (
+      reporter_id,
+      trade_post_id,
+      conversation_id,
+      reported_member_id,
+      reason_code,
+      body
+    ) VALUES (
+      #{reporterId},
+      #{tradePostId},
+      #{conversationId},
+      #{reportedMemberId},
+      #{reasonCode},
+      #{body}
+    )
+  </insert>
+
+  <select id="findReportCreatedAt" resultType="java.time.LocalDateTime">
+    SELECT r.created_at
+    FROM reports r
+    WHERE r.id = #{reportId}
+  </select>
+
+  <select id="findMyReports" resultMap="MyReportRecordResultMap">
+    SELECT
+      r.id,
+      r.trade_post_id,
+      tp.title AS trade_post_title,
+      r.conversation_id,
+      r.reason_code,
+      r.body,
+      r.created_at
+    FROM reports r
+    LEFT JOIN trade_posts tp ON tp.id = r.trade_post_id
+    WHERE r.reporter_id = #{reporterId}
+    ORDER BY r.created_at DESC, r.id DESC
+    LIMIT #{fetchLimit} OFFSET #{offset}
+  </select>
+
+  <select id="findMyReportById" resultMap="MyReportRecordResultMap">
+    SELECT
+      r.id,
+      r.trade_post_id,
+      tp.title AS trade_post_title,
+      r.conversation_id,
+      r.reason_code,
+      r.body,
+      r.created_at
+    FROM reports r
+    LEFT JOIN trade_posts tp ON tp.id = r.trade_post_id
+    WHERE r.id = #{reportId}
+      AND r.reporter_id = #{reporterId}
+  </select>
+
+</mapper>
