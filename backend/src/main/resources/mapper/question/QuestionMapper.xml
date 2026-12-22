@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ssafy.market.question.mapper.QuestionMapper">
+ <resultMap id="question" type="com.ssafy.market.question.domain.QuestionRecord">
+  <constructor>
+   <idArg column="id" javaType="_long"/>
+   <arg column="sale_id" javaType="_long"/>
+   <arg column="author_id" javaType="_long"/>
+   <arg column="nickname" javaType="string"/>
+   <arg column="title" javaType="string"/>
+   <arg column="body" javaType="string"/>
+   <arg column="answer_id" javaType="java.lang.Long"/>
+   <arg column="answer_body" javaType="string"/>
+   <arg column="answer_created_at" javaType="java.time.LocalDateTime"/>
+   <arg column="answer_updated_at" javaType="java.time.LocalDateTime"/>
+   <arg column="created_at" javaType="java.time.LocalDateTime"/>
+   <arg column="updated_at" javaType="java.time.LocalDateTime"/>
+  </constructor>
+ </resultMap>
+ <resultMap id="questionLock" type="com.ssafy.market.question.domain.QuestionLock">
+  <constructor>
+   <idArg column="id" javaType="_long"/>
+   <arg column="author_id" javaType="_long"/>
+   <arg column="title" javaType="string"/>
+   <arg column="body" javaType="string"/>
+   <arg column="answer_id" javaType="java.lang.Long"/>
+   <arg column="deleted_at" javaType="java.time.LocalDateTime"/>
+  </constructor>
+ </resultMap>
+ <sql id="columns">
+  q.id, q.sale_id, q.author_id, m.nickname, q.title, q.body,
+  a.id AS answer_id, a.body AS answer_body, a.created_at AS answer_created_at,
+  a.updated_at AS answer_updated_at, q.created_at, q.updated_at
+ </sql>
+ <sql id="joins">
+  FROM product_questions q JOIN members m ON m.id=q.author_id
+  LEFT JOIN question_answers a ON a.id=q.answer_id AND a.question_id=q.id AND a.deleted_at IS NULL
+ </sql>
+ <select id="saleExists" resultType="boolean">
+  SELECT EXISTS(SELECT 1 FROM sales WHERE id=#{saleId})
+ </select>
+ <insert id="insertQuestion" useGeneratedKeys="true" keyProperty="id">
+  INSERT INTO product_questions (sale_id,author_id,title,body)
+  VALUES (#{saleId},#{authorId},#{title},#{body})
+ </insert>
+ <select id="findVisibleQuestion" resultMap="question">
+  SELECT <include refid="columns"/> <include refid="joins"/>
+  JOIN sales s ON s.id=q.sale_id
+  WHERE q.id=#{id} AND q.deleted_at IS NULL
+   AND ((#{role}='MEMBER' AND q.author_id=#{viewerId}) OR (#{role}='SELLER' AND s.seller_id=#{viewerId}))
+ </select>
+ <select id="findMyQuestions" resultMap="question">
+  SELECT <include refid="columns"/> <include refid="joins"/>
+  WHERE q.sale_id=#{saleId} AND q.author_id=#{authorId} AND q.deleted_at IS NULL
+  <if test="answerStatus == 'WAITING'">AND a.id IS NULL</if>
+  <if test="answerStatus == 'ANSWERED'">AND a.id IS NOT NULL</if>
+  ORDER BY q.created_at DESC, q.id DESC LIMIT #{limit} OFFSET #{offset}
+ </select>
+ <select id="countMyQuestions" resultType="com.ssafy.market.question.dto.response.QuestionCounts">
+  SELECT COUNT(*) AS `all`, COUNT(*)-COUNT(a.id) AS waiting, COUNT(a.id) AS answered
+  FROM product_questions q
+  LEFT JOIN question_answers a ON a.id=q.answer_id AND a.question_id=q.id AND a.deleted_at IS NULL
+  WHERE q.sale_id=#{saleId} AND q.author_id=#{authorId} AND q.deleted_at IS NULL
+ </select>
+ <!-- Shared lock order with QA-06~08: question, then current answer. Include deleted rows for repeat DELETE. -->
+ <select id="lockQuestion" resultMap="questionLock">
+  SELECT id,author_id,title,body,answer_id,deleted_at FROM product_questions WHERE id=#{id} FOR UPDATE
+ </select>
+ <select id="lockCurrentAnswer" resultType="long">
+  SELECT id FROM question_answers WHERE id=#{id} AND question_id=#{questionId} AND deleted_at IS NULL FOR UPDATE
+ </select>
+ <update id="updateQuestion">
+  UPDATE product_questions SET title=#{title},body=#{body},updated_at=#{now}
+  WHERE id=#{id} AND deleted_at IS NULL AND answer_id IS NULL
+ </update>
+ <update id="deleteAnswer">
+  UPDATE question_answers SET body=NULL,deleted_at=#{now},updated_at=#{now}
+  WHERE id=#{id} AND question_id=#{questionId} AND deleted_at IS NULL
+ </update>
+ <update id="deleteQuestion">
+  UPDATE product_questions SET title=NULL,body=NULL,answer_id=NULL,deleted_at=#{now},updated_at=#{now}
+  WHERE id=#{id} AND deleted_at IS NULL
+ </update>
+</mapper>
