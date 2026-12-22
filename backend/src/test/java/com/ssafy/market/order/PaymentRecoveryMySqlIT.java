@@ -159,7 +159,7 @@ class PaymentRecoveryMySqlIT {
     insertExpiredInFlightApproveOperation(orderId, now);
 
     when(tossPaymentClient.lookupPayment(any()))
-        .thenReturn(TossPaymentLookupResult.approved(paymentKey, now.minusSeconds(2)));
+        .thenReturn(TossPaymentLookupResult.approved(paymentKey, now.plusSeconds(1)));
 
     PaymentOperationRecoverySummary summary = recoveryService.recoverPendingOperations();
 
@@ -202,7 +202,7 @@ class PaymentRecoveryMySqlIT {
     when(tossPaymentClient.lookupPayment(any()))
         .thenAnswer(inv -> {
           Thread.sleep(150);
-          return TossPaymentLookupResult.approved(paymentKey, now.minusSeconds(2));
+          return TossPaymentLookupResult.approved(paymentKey, now.plusSeconds(1));
         });
 
     ExecutorService pool = Executors.newFixedThreadPool(2);
@@ -292,9 +292,11 @@ class PaymentRecoveryMySqlIT {
     long orderId = createReadyOrder(saleId, buyerAId, 2);
     String paymentKey = "pk-late-" + orderId;
 
+    LocalDateTime pastCreatedAt = now.minusMinutes(31);
     LocalDateTime pastExpiresAt = now.minusMinutes(1);
     jdbcTemplate.update(
-        "UPDATE orders SET expires_at = ?, payment_status = 'APPROVING', payment_key = ? WHERE id = ?",
+        "UPDATE orders SET created_at = ?, expires_at = ?, payment_status = 'APPROVING', payment_key = ? WHERE id = ?",
+        pastCreatedAt,
         pastExpiresAt,
         paymentKey,
         orderId);
@@ -367,18 +369,21 @@ class PaymentRecoveryMySqlIT {
   }
 
   private void insertExpiredInFlightApproveOperation(long orderId, LocalDateTime now) {
+    LocalDateTime createdAt = now.minusSeconds(30);
     jdbcTemplate.update(
         """
         INSERT INTO payment_operations (
           order_id, kind, origin, request_id, idempotency_key,
-          status, attempt_count, next_check_at, lease_until
-        ) VALUES (?, 'APPROVE', 'BUYER', ?, ?, 'IN_FLIGHT', 1, ?, ?)
+          status, attempt_count, next_check_at, lease_until, created_at, updated_at
+        ) VALUES (?, 'APPROVE', 'BUYER', ?, ?, 'IN_FLIGHT', 1, ?, ?, ?, ?)
         """,
         orderId,
         UUID.randomUUID().toString(),
         "idem-" + UUID.randomUUID(),
         now.minusSeconds(5),
-        now.minusSeconds(10));
+        now.minusSeconds(10),
+        createdAt,
+        createdAt);
   }
 
   private void assertSaleAndMemberCounts(
