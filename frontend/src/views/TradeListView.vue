@@ -387,7 +387,7 @@ onBeforeUnmount(() => {
 
     <UiSearchField
       v-model="searchInput"
-      placeholder="상품명·게시글 번호 검색"
+      placeholder="상품명 검색"
       aria-label="나눔·중고 검색"
       :maxlength="MAX_SEARCH_QUERY_LENGTH"
       :allow-empty-submit="true"

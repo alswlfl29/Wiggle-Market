@@ -63,7 +63,15 @@ test.describe('A05/A06 explore lists (390x844)', () => {
     await page.route('**/api/v1/categories', (route) =>
       route.fulfill(
         okResponse({
-          items: [{ id: '11', code: 'TOY', name: '장난감', display_order: 1, children: [] }],
+          items: [
+            {
+              id: '4',
+              code: 'PLAY',
+              name: '완구·교구',
+              display_order: 1,
+              children: [{ id: '11', code: 'TOY', name: '장난감', display_order: 1 }],
+            },
+          ],
         }),
       ),
     );
@@ -154,6 +162,9 @@ test.describe('A05/A06 explore lists (390x844)', () => {
     await expect(initialCards).toHaveCount(10);
 
     await page.getByTestId('trade-open-filter-sheet').click();
+    await expect(page.locator('[data-category-id="11"]')).toHaveCount(0);
+    await page.locator('[data-category-id="4"]').click();
+    await expect(page.getByTestId('trade-filter-sub-categories')).toBeVisible();
     await page.locator('[data-category-id="11"]').click();
     await page.locator('[data-region-id="10"]').click();
     await page.locator('[data-region-id="301"]').click();
@@ -207,7 +218,15 @@ test.describe('A05/A06 explore lists (390x844)', () => {
     await page.route('**/api/v1/categories', (route) =>
       route.fulfill(
         okResponse({
-          items: [{ id: '11', code: 'TOY', name: '장난감', display_order: 1, children: [] }],
+          items: [
+            {
+              id: '4',
+              code: 'PLAY',
+              name: '완구·교구',
+              display_order: 1,
+              children: [{ id: '11', code: 'TOY', name: '장난감', display_order: 1 }],
+            },
+          ],
         }),
       ),
     );

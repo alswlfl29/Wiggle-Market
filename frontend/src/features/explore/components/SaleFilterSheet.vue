@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { UiBottomSheet, UiButton, UiChip, UiTextField } from '../../../components/ui';
-import type { ExploreCategoryItem, SaleListFilters } from '../types';
+import type { ExploreCategoryChild, ExploreCategoryItem, SaleListFilters } from '../types';
 import { MAX_SALE_PRICE, validatePriceRangeInputs } from '../utils/listQuery';
 
 export interface SaleFilterApplyPayload {
@@ -24,20 +24,41 @@ const emit = defineEmits<{
 }>();
 
 const draftCategoryId = ref<string | null>(null);
+const activeParentCategoryId = ref<string | null>(null);
 const draftMinPrice = ref('');
 const draftMaxPrice = ref('');
 const priceError = ref<string | null>(null);
 
-const flatCategories = computed(() => {
-  const result: { id: string; label: string }[] = [];
-  for (const parent of props.categories) {
-    result.push({ id: parent.id, label: parent.name });
-    for (const child of parent.children ?? []) {
-      result.push({ id: child.id, label: child.name });
-    }
+function findParentCategoryId(categoryId: string | null): string | null {
+  if (!categoryId) {
+    return null;
   }
-  return result;
-});
+  const matched = props.categories.find(
+    (parent) =>
+      parent.id === categoryId || (parent.children ?? []).some((child) => child.id === categoryId),
+  );
+  return matched ? matched.id : null;
+}
+
+const activeParentCategory = computed(
+  () => props.categories.find((cat) => cat.id === activeParentCategoryId.value) ?? null,
+);
+
+const childCategories = computed(() => activeParentCategory.value?.children ?? []);
+
+function handleClearCategory() {
+  draftCategoryId.value = null;
+  activeParentCategoryId.value = null;
+}
+
+function handleSelectParentCategory(parent: ExploreCategoryItem) {
+  activeParentCategoryId.value = parent.id;
+  draftCategoryId.value = parent.id;
+}
+
+function handleSelectChildCategory(child: ExploreCategoryChild) {
+  draftCategoryId.value = child.id;
+}
 
 watch(
   () => props.open,
@@ -46,6 +67,7 @@ watch(
       return;
     }
     draftCategoryId.value = props.filters.categoryId;
+    activeParentCategoryId.value = findParentCategoryId(props.filters.categoryId);
     draftMinPrice.value = props.filters.minPrice !== null ? String(props.filters.minPrice) : '';
     draftMaxPrice.value = props.filters.maxPrice !== null ? String(props.filters.maxPrice) : '';
     priceError.value = null;
@@ -54,6 +76,7 @@ watch(
 
 function handleResetDraft() {
   draftCategoryId.value = null;
+  activeParentCategoryId.value = null;
   draftMinPrice.value = '';
   draftMaxPrice.value = '';
   priceError.value = null;
@@ -90,7 +113,7 @@ function handleApply() {
     <div class="wm-filter-sheet">
       <section class="wm-filter-sheet__section" aria-labelledby="sale-filter-category">
         <h3 id="sale-filter-category" class="wm-filter-sheet__heading">카테고리</h3>
-        <div class="wm-filter-sheet__chips" role="group" aria-label="카테고리 선택">
+        <div class="wm-filter-sheet__chips" role="group" aria-label="카테고리 대분류 선택">
           <UiChip
             label="전체"
             size="small"
@@ -98,20 +121,52 @@ function handleApply() {
             variant="filled"
             :selected="draftCategoryId === null"
             :show-checkmark="false"
-            @click="draftCategoryId = null"
+            @click="handleClearCategory"
           />
           <UiChip
-            v-for="cat in flatCategories"
-            :key="cat.id"
-            :label="cat.label"
-            :value="cat.id"
+            v-for="parent in categories"
+            :key="parent.id"
+            :label="parent.name"
+            :value="parent.id"
             size="small"
             tone="brand"
             variant="filled"
-            :selected="draftCategoryId === cat.id"
+            :selected="activeParentCategoryId === parent.id"
             :show-checkmark="false"
-            :data-category-id="cat.id"
-            @click="draftCategoryId = cat.id"
+            :data-category-id="parent.id"
+            @click="handleSelectParentCategory(parent)"
+          />
+        </div>
+
+        <div
+          v-if="activeParentCategory && childCategories.length > 0"
+          class="wm-filter-sheet__sub-categories"
+          role="group"
+          aria-label="하위 카테고리 선택"
+          data-testid="sale-filter-sub-categories"
+        >
+          <UiChip
+            :label="`${activeParentCategory.name} 전체`"
+            :value="activeParentCategory.id"
+            size="small"
+            tone="brand"
+            variant="outlined"
+            :selected="draftCategoryId === activeParentCategory.id"
+            :show-checkmark="false"
+            @click="draftCategoryId = activeParentCategory.id"
+          />
+          <UiChip
+            v-for="child in childCategories"
+            :key="child.id"
+            :label="child.name"
+            :value="child.id"
+            size="small"
+            tone="brand"
+            variant="outlined"
+            :selected="draftCategoryId === child.id"
+            :show-checkmark="false"
+            :data-category-id="child.id"
+            @click="handleSelectChildCategory(child)"
           />
         </div>
       </section>
@@ -198,6 +253,15 @@ function handleApply() {
   display: flex;
   flex-wrap: wrap;
   gap: var(--wm-space-2);
+}
+
+.wm-filter-sheet__sub-categories {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--wm-space-2);
+  padding: var(--wm-space-2);
+  border-radius: var(--wm-radius-sm);
+  background-color: var(--wm-color-soft);
 }
 
 .wm-filter-sheet__price-inputs {
