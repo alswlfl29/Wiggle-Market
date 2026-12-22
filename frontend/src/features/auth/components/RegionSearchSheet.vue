@@ -36,6 +36,31 @@ const loadFailed = ref(false);
 const searchError = ref<string | null>(null);
 let generation = 0;
 
+function handlePostcodeComplete(data: KakaoPostcodeData, current: number) {
+  if (current !== generation || !props.open) {
+    return;
+  }
+  const mapped = mapKakaoPostcodeToAddressItem(data);
+  const region = extractSelectedRegionFromAddress(mapped);
+  if (!region) {
+    searchError.value =
+      '선택한 주소에서 활동지역 정보를 확인할 수 없어요. 다른 주소를 선택해 주세요.';
+    return;
+  }
+  if (props.requirePostalCode && (!mapped.roadAddress || !/^\d{5}$/.test(mapped.zonecode))) {
+    searchError.value = '도로명 주소와 우편번호가 있는 검색 결과를 선택해 주세요.';
+    return;
+  }
+
+  emit('select', region);
+  emit('selectAddress', {
+    ...region,
+    postalCode: mapped.zonecode,
+    roadAddress: mapped.roadAddress,
+  });
+  emit('update:open', false);
+}
+
 async function mountKakaoPostcode() {
   const current = ++generation;
   loading.value = true;
@@ -56,28 +81,7 @@ async function mountKakaoPostcode() {
     postcodeHost.value.replaceChildren();
     new Postcode({
       oncomplete(data: KakaoPostcodeData) {
-        if (current !== generation || !props.open) {
-          return;
-        }
-        const mapped = mapKakaoPostcodeToAddressItem(data);
-        const region = extractSelectedRegionFromAddress(mapped);
-        if (!region) {
-          searchError.value =
-            '선택한 주소에서 활동지역 정보를 확인할 수 없어요. 다른 주소를 선택해 주세요.';
-          return;
-        }
-        if (props.requirePostalCode && (!mapped.roadAddress || !/^\d{5}$/.test(mapped.zonecode))) {
-          searchError.value = '도로명 주소와 우편번호가 있는 검색 결과를 선택해 주세요.';
-          return;
-        }
-
-        emit('select', region);
-        emit('selectAddress', {
-          ...region,
-          postalCode: mapped.zonecode,
-          roadAddress: mapped.roadAddress,
-        });
-        emit('update:open', false);
+        handlePostcodeComplete(data, current);
       },
       width: '100%',
       height: '100%',
@@ -91,6 +95,28 @@ async function mountKakaoPostcode() {
   } finally {
     if (current === generation) {
       loading.value = false;
+    }
+  }
+}
+
+async function handleOpenPopup() {
+  const current = generation;
+  searchError.value = null;
+  try {
+    const Postcode = await loadKakaoPostcodeScript();
+    if (current !== generation || !props.open) {
+      return;
+    }
+    new Postcode({
+      oncomplete(data: KakaoPostcodeData) {
+        handlePostcodeComplete(data, current);
+      },
+    }).open({ popupTitle: props.sheetTitle });
+  } catch {
+    if (current === generation) {
+      loadFailed.value = true;
+      searchError.value =
+        '카카오 주소 검색을 불러오지 못했어요. 네트워크를 확인하고 다시 시도해 주세요.';
     }
   }
 }
@@ -129,6 +155,17 @@ function handleOpenChange(nextOpen: boolean) {
         <h3 class="wm-region-search__heading">{{ heading }}</h3>
         <p class="wm-region-search__desc">{{ guideDescription }}</p>
       </div>
+
+      <UiButton
+        tone="neutral"
+        variant="outlined"
+        size="small"
+        block
+        data-testid="region-search-popup"
+        @click="handleOpenPopup"
+      >
+        새 창으로 주소 검색
+      </UiButton>
 
       <p
         v-if="loading"
@@ -217,5 +254,6 @@ function handleOpenChange(nextOpen: boolean) {
   width: 100%;
   min-height: 460px;
   flex: 1;
+  touch-action: auto;
 }
 </style>

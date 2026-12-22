@@ -16,12 +16,16 @@ function stubKakaoPostcode(sample: KakaoPostcodeData, namespace: 'kakao' | 'daum
     host.append(button);
   });
 
+  const openSpy = vi.fn(() => {
+    lastOptions?.oncomplete(sample);
+  });
+
   let lastOptions: KakaoPostcodeOptions | null = null;
   class MockPostcode {
     constructor(options: KakaoPostcodeOptions) {
       lastOptions = options;
     }
-    open = vi.fn();
+    open = openSpy;
     embed = embedSpy;
   }
 
@@ -31,7 +35,7 @@ function stubKakaoPostcode(sample: KakaoPostcodeData, namespace: 'kakao' | 'daum
     window.daum = { Postcode: MockPostcode };
   }
 
-  return { embedSpy };
+  return { embedSpy, openSpy };
 }
 
 describe('RegionSearchSheet (Kakao Postcode)', () => {
@@ -200,5 +204,39 @@ describe('RegionSearchSheet (Kakao Postcode)', () => {
         dong: '백현동',
       },
     ]);
+  });
+
+  it('opens Kakao Postcode popup when popup fallback button is clicked', async () => {
+    const { openSpy } = stubKakaoPostcode({
+      roadAddress: '서울특별시 서초구 서초대로 396',
+      zonecode: '06619',
+      sido: '서울특별시',
+      sigungu: '서초구',
+      bname: '서초동',
+      bcode: '1165010800',
+      sigunguCode: '11650',
+    });
+
+    const wrapper = mount(RegionSearchSheet, {
+      props: { open: true },
+      global: { stubs: { Teleport: true } },
+    });
+
+    await flushPromises();
+    await wrapper.get('[data-testid="region-search-popup"]').trigger('click');
+    await flushPromises();
+
+    expect(openSpy).toHaveBeenCalledTimes(1);
+    expect(wrapper.emitted('select')?.[0]).toEqual([
+      {
+        regionCode: '1165010800',
+        regionLevel: 'DONG',
+        displayName: '서울특별시 서초구 서초동',
+        sido: '서울특별시',
+        sigungu: '서초구',
+        dong: '서초동',
+      },
+    ]);
+    expect(wrapper.emitted('update:open')?.[0]).toEqual([false]);
   });
 });
