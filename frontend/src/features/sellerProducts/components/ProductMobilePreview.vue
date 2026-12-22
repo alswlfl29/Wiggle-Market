@@ -6,13 +6,19 @@ import SafeDescriptionDoc from '../../ticketing/components/SafeDescriptionDoc.vu
 import type { SaleFileImage } from '../../ticketing/types';
 import { formatKrw } from '../../ticketing/utils/formatters';
 import type { ProductRegistrationDraft } from '../types';
+import { formatSalePeriodShort, resolveEffectiveDeliveryFee } from '../utils/saleSubmission';
 
 export interface ProductMobilePreviewProps {
   draft: ProductRegistrationDraft;
   selectedCategoryLabel: string | null;
+  sellerDisplayName?: string | null;
+  showSaleLogistics?: boolean;
 }
 
-const props = defineProps<ProductMobilePreviewProps>();
+const props = withDefaults(defineProps<ProductMobilePreviewProps>(), {
+  sellerDisplayName: null,
+  showSaleLogistics: false,
+});
 
 const productName = computed(() => props.draft.basic.name.trim() || '상품명 미입력');
 
@@ -24,6 +30,18 @@ const formattedPrice = computed(() => {
   const num = Number(raw);
   return Number.isFinite(num) ? formatKrw(num) : raw;
 });
+
+const formattedDeliveryFee = computed(() => {
+  if (props.draft.delivery.deliveryFeeType === 'FREE') {
+    return '무료배송 (0원 · 주문당 1회)';
+  }
+  const fee = resolveEffectiveDeliveryFee(props.draft.delivery);
+  return fee !== null ? `${formatKrw(fee)} (주문당 1회)` : '미입력';
+});
+
+const formattedSalePeriod = computed(() =>
+  formatSalePeriodShort(props.draft.basic.startsAt, props.draft.basic.endsAt),
+);
 
 const galleryForPreview = computed<SaleFileImage[]>(() =>
   props.draft.galleryImages.map((item) => ({
@@ -66,6 +84,9 @@ const summaryRows = computed(() =>
       <header class="wm-mobile-preview__summary">
         <div class="wm-mobile-preview__meta-row">
           <UiBadge tone="neutral" size="small">미리보기 · 판매 예정</UiBadge>
+          <span v-if="sellerDisplayName" class="wm-mobile-preview__seller">
+            {{ sellerDisplayName }}
+          </span>
           <span v-if="selectedCategoryLabel" class="wm-mobile-preview__category">
             {{ selectedCategoryLabel }}
           </span>
@@ -76,6 +97,36 @@ const summaryRows = computed(() =>
         <p class="wm-mobile-preview__price" data-testid="preview-product-price">
           {{ formattedPrice }}
         </p>
+
+        <dl
+          v-if="showSaleLogistics"
+          class="wm-mobile-preview__logistics"
+          data-testid="preview-logistics-summary"
+        >
+          <div class="wm-mobile-preview__info-row">
+            <dt>배송비</dt>
+            <dd>{{ formattedDeliveryFee }}</dd>
+          </div>
+          <div class="wm-mobile-preview__info-row">
+            <dt>출고 예정</dt>
+            <dd>{{ draft.delivery.dispatchNotice.trim() || '미입력' }}</dd>
+          </div>
+          <div class="wm-mobile-preview__info-row">
+            <dt>판매기간</dt>
+            <dd>{{ formattedSalePeriod }}</dd>
+          </div>
+          <div class="wm-mobile-preview__info-row">
+            <dt>구매 한도</dt>
+            <dd>회원당 {{ draft.basic.perMemberLimit || '-' }}개</dd>
+          </div>
+        </dl>
+
+        <div v-if="showSaleLogistics" class="wm-mobile-preview__stock-notice" role="note">
+          <strong>주문 확인 후 재고를 확보해요</strong>
+          <p>
+            수량을 고르는 동안은 재고가 확보되지 않아요. 주문 확인 후 제한 시간 안에 결제해 주세요.
+          </p>
+        </div>
       </header>
 
       <div class="wm-mobile-preview__tabs" role="tablist" aria-label="상품 상세 탭 미리보기">
@@ -155,9 +206,47 @@ const summaryRows = computed(() =>
   flex-wrap: wrap;
 }
 
+.wm-mobile-preview__seller {
+  font-size: var(--wm-text-caption-size);
+  line-height: var(--wm-text-caption-line);
+  font-weight: 600;
+  color: var(--wm-color-ink);
+}
+
 .wm-mobile-preview__category {
   font-size: var(--wm-text-caption-size);
   line-height: var(--wm-text-caption-line);
+  color: var(--wm-color-sub);
+}
+
+.wm-mobile-preview__logistics {
+  margin: var(--wm-space-2) 0 0;
+  padding-top: var(--wm-space-3);
+  border-top: 1px solid var(--wm-color-line);
+  display: flex;
+  flex-direction: column;
+  gap: var(--wm-space-2);
+}
+
+.wm-mobile-preview__stock-notice {
+  margin-top: var(--wm-space-2);
+  padding: var(--wm-space-3);
+  border-radius: var(--wm-radius-card);
+  background-color: var(--wm-color-soft);
+  border: 1px solid var(--wm-color-line);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: var(--wm-text-caption-size);
+  line-height: var(--wm-text-caption-line);
+}
+
+.wm-mobile-preview__stock-notice strong {
+  color: var(--wm-color-ink);
+}
+
+.wm-mobile-preview__stock-notice p {
+  margin: 0;
   color: var(--wm-color-sub);
 }
 

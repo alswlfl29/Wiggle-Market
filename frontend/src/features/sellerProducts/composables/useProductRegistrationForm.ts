@@ -1,9 +1,18 @@
 import { computed, onBeforeUnmount, reactive, ref } from 'vue';
 import { isApiError } from '../../../types/apiError';
+import { fetchMySellerProfile } from '../../seller/api/sellerProfileApi';
+import { fetchSellerSales } from '../../seller/api/sellerSaleApi';
+import type { SellerSale } from '../../seller/types';
 import type { DescriptionDocNode } from '../../ticketing/types';
 import { uploadSellerImage } from '../api/sellerFileApi';
 import { runProductSafetyCheck } from '../api/sellerProductCheckApi';
 import { fetchCategories, fetchCategoryRegistrationPolicy } from '../api/sellerProductMetaApi';
+import {
+  fetchSaleForEdit,
+  registerSellerSale,
+  replaceSellerSale,
+} from '../api/sellerProductSaleApi';
+import { getSellerSaleEditCache, saveSellerSaleEditCache } from '../state/sellerSaleEditCache';
 import {
   createEmptyProductRegistrationDraft,
   REGISTRATION_STEPS,
@@ -11,14 +20,28 @@ import {
   type CategoryGroup,
   type CertificationDraft,
   type CertificationStepSubView,
+  type DeliveryFeeType,
   type FieldDefinition,
   type FieldErrorsMap,
   type PolicyReconcileSummary,
   type ProductCheckAssessment,
+  type RegistrationFormMode,
   type RegistrationPolicy,
   type RegistrationStepId,
+  type ReviewStepSubView,
+  type SellerSaleRegistrationResponse,
+  type SubmitErrorState,
   type UploadedSellerFile,
 } from '../types';
+import {
+  applySaleDetailToDraft,
+  buildProductSaleRegisterRequest,
+  buildProductSaleReplaceRequest,
+  classifySubmitError,
+  mapServerFieldErrors,
+  validateAllStepsReadiness,
+  validateDeliveryDraft,
+} from '../utils/saleSubmission';
 import {
   buildCheckInputFingerprint,
   buildProductCheckRequest,
@@ -89,14 +112,37 @@ export function useProductRegistrationForm() {
   const productErrors = ref<FieldErrorsMap>({});
   const certificationErrors = ref<FieldErrorsMap>({});
   const noticeErrors = ref<FieldErrorsMap>({});
+  const deliveryErrors = ref<FieldErrorsMap>({});
   const stepBannerError = ref<string | null>(null);
 
+  const mode = ref<RegistrationFormMode>('create');
+  const editSaleId = ref<string | null>(null);
+  const editLoading = ref(false);
+  const editLoadError = ref<string | null>(null);
+  const editBlockedReason = ref<string | null>(null);
+  const editAuthError = ref<'unauthenticated' | 'forbidden' | null>(null);
+  const editVersions = ref<{ productVersion: number; saleVersion: number } | null>(null);
+  const editBaselineCertFingerprint = ref<string | null>(null);
+
+  const sellerCustomerPhone = ref<string | null>(null);
+  const sellerDisplayName = ref<string | null>(null);
+  const sellerProfileLoading = ref(false);
+  const sellerProfileError = ref<string | null>(null);
+
   const certificationSubView = ref<CertificationStepSubView>('input');
+  const reviewSubView = ref<ReviewStepSubView>('delivery');
   const checkAssessment = ref<ProductCheckAssessment | null>(null);
   const checkedInputFingerprint = ref<string | null>(null);
   const checkLoading = ref(false);
   const checkRequestError = ref<string | null>(null);
   const checkInvalidatedNotice = ref<string | null>(null);
+
+  const submitting = ref(false);
+  const submitError = ref<SubmitErrorState | null>(null);
+  const savedSale = ref<SellerSaleRegistrationResponse | null>(null);
+  const responseCheckLoading = ref(false);
+  const responseCheckMatches = ref<SellerSale[] | null>(null);
+  const responseCheckError = ref<string | null>(null);
 
   let categoriesAbort: AbortController | null = null;
   let policyAbort: AbortController | null = null;
@@ -104,6 +150,10 @@ export function useProductRegistrationForm() {
   let checkAbort: AbortController | null = null;
   let checkRequestSeq = 0;
   let fileUploadAbort: AbortController | null = null;
+  let sellerProfileAbort: AbortController | null = null;
+  let submitAbort: AbortController | null = null;
+  let editLoadAbort: AbortController | null = null;
+  let responseCheckAbort: AbortController | null = null;
 
   const currentStep = computed(
     () => REGISTRATION_STEPS[currentStepIndex.value] ?? REGISTRATION_STEPS[0],
@@ -152,12 +202,37 @@ export function useProductRegistrationForm() {
     isCheckStale.value ? null : checkAssessment.value,
   );
 
+  const editCertUntouched = computed(
+    () =>
+      mode.value === 'edit' &&
+      editBaselineCertFingerprint.value !== null &&
+      editBaselineCertFingerprint.value === currentCheckFingerprint.value,
+  );
+
   const canProceedCertificationStep = computed(
     () =>
       !checkLoading.value &&
       !checkRequestError.value &&
-      activeCheckAssessment.value !== null &&
-      activeCheckAssessment.value.registration_allowed === true,
+      ((activeCheckAssessment.value !== null &&
+        activeCheckAssessment.value.registration_allowed === true) ||
+        editCertUntouched.value),
+  );
+
+  const stepReadinessList = computed(() =>
+    validateAllStepsReadiness({
+      draft,
+      policy: policy.value,
+      selectedCategoryLabel: selectedCategoryPath.value?.fullLabel ?? null,
+      checkAssessment: activeCheckAssessment.value,
+      isEditMode: mode.value === 'edit',
+      editCertUntouched: editCertUntouched.value,
+    }),
+  );
+
+  const missingSteps = computed(() => stepReadinessList.value.filter((item) => !item.complete));
+
+  const canSubmitRegistration = computed(
+    () => !submitting.value && missingSteps.value.length === 0,
   );
 
   function invalidateCheckResult(reason?: string): void {
@@ -837,7 +912,355 @@ export function useProductRegistrationForm() {
       return true;
     }
 
+    if (stepId === 'review' && reviewSubView.value === 'delivery') {
+      const errors = validateDeliveryDraft(draft.delivery);
+      deliveryErrors.value = errors;
+      if (Object.keys(errors).length > 0) {
+        stepBannerError.value = '배송비와 출고 예정 안내의 오류 항목을 확인해 주세요.';
+        return false;
+      }
+      return true;
+    }
+
     return true;
+  }
+
+  async function loadSellerProfile(): Promise<void> {
+    sellerProfileAbort?.abort();
+    sellerProfileAbort = new AbortController();
+    sellerProfileLoading.value = true;
+    sellerProfileError.value = null;
+
+    try {
+      const profile = await fetchMySellerProfile(sellerProfileAbort.signal);
+      sellerCustomerPhone.value = profile.customer_phone ?? null;
+      sellerDisplayName.value = profile.display_name ?? null;
+    } catch (error) {
+      if (isApiError(error) && error.isCanceled) {
+        return;
+      }
+      sellerProfileError.value =
+        isApiError(error) && error.message
+          ? error.message
+          : '등록된 업체 연락처를 불러오지 못했어요.';
+    } finally {
+      sellerProfileLoading.value = false;
+    }
+  }
+
+  function updateDeliveryFeeType(value: DeliveryFeeType): void {
+    draft.delivery.deliveryFeeType = value;
+    if (value === 'FREE') {
+      draft.delivery.deliveryFee = '0';
+    } else if (draft.delivery.deliveryFee === '0') {
+      draft.delivery.deliveryFee = '';
+    }
+    if (deliveryErrors.value.deliveryFee) {
+      const next = { ...deliveryErrors.value };
+      delete next.deliveryFee;
+      deliveryErrors.value = next;
+    }
+    stepBannerError.value = null;
+  }
+
+  function updateDeliveryField(key: 'deliveryFee' | 'dispatchNotice', value: string): void {
+    draft.delivery[key] = value;
+    if (deliveryErrors.value[key]) {
+      const next = { ...deliveryErrors.value };
+      delete next[key];
+      deliveryErrors.value = next;
+    }
+    stepBannerError.value = null;
+  }
+
+  function openDeliveryStep(): void {
+    const reviewIdx = REGISTRATION_STEPS.findIndex((step) => step.id === 'review');
+    if (reviewIdx >= 0) {
+      currentStepIndex.value = reviewIdx;
+    }
+    reviewSubView.value = 'delivery';
+    stepBannerError.value = null;
+  }
+
+  function openReviewSummary(): boolean {
+    const errors = validateDeliveryDraft(draft.delivery);
+    deliveryErrors.value = errors;
+    if (Object.keys(errors).length > 0) {
+      stepBannerError.value = '배송비와 출고 예정 안내의 오류 항목을 확인해 주세요.';
+      return false;
+    }
+    stepBannerError.value = null;
+    reviewSubView.value = 'summary';
+    return true;
+  }
+
+  function openReviewPreview(): void {
+    stepBannerError.value = null;
+    reviewSubView.value = 'preview';
+  }
+
+  function backToReviewSummary(): void {
+    stepBannerError.value = null;
+    reviewSubView.value = 'summary';
+  }
+
+  async function submitRegistration(now: Date = new Date()): Promise<boolean> {
+    if (submitting.value) {
+      return false;
+    }
+
+    const readinessList = validateAllStepsReadiness({
+      draft,
+      policy: policy.value,
+      selectedCategoryLabel: selectedCategoryPath.value?.fullLabel ?? null,
+      checkAssessment: activeCheckAssessment.value,
+      isEditMode: mode.value === 'edit',
+      editCertUntouched: editCertUntouched.value,
+      now,
+    });
+    const incomplete = readinessList.filter((item) => !item.complete);
+    if (incomplete.length > 0) {
+      stepBannerError.value =
+        incomplete[0]?.errorMessage ?? '누락되었거나 확인이 필요한 단계를 먼저 완료해 주세요.';
+      return false;
+    }
+
+    submitAbort?.abort();
+    submitAbort = new AbortController();
+    submitting.value = true;
+    submitError.value = null;
+    stepBannerError.value = null;
+    responseCheckMatches.value = null;
+    responseCheckError.value = null;
+
+    try {
+      let response: SellerSaleRegistrationResponse;
+      if (mode.value === 'edit' && editSaleId.value) {
+        const versions = editVersions.value ?? { productVersion: 1, saleVersion: 1 };
+        const payload = buildProductSaleReplaceRequest(
+          draft,
+          policy.value,
+          versions.productVersion,
+          versions.saleVersion,
+        );
+        response = await replaceSellerSale(editSaleId.value, payload, submitAbort.signal);
+      } else {
+        const payload = buildProductSaleRegisterRequest(draft, policy.value);
+        response = await registerSellerSale(payload, submitAbort.signal);
+      }
+
+      saveSellerSaleEditCache(response, {
+        derivativeModel: draft.productBase.derivative_model.trim() || null,
+      });
+      savedSale.value = response;
+      editVersions.value = {
+        productVersion: response.product_version,
+        saleVersion: response.sale_version,
+      };
+      reviewSubView.value = 'complete';
+      return true;
+    } catch (error) {
+      if (isApiError(error) && error.isCanceled) {
+        return false;
+      }
+
+      let firstStepId: RegistrationStepId | null = null;
+      if (isApiError(error) && error.fields && error.fields.length > 0) {
+        const mapped = mapServerFieldErrors(error.fields, policy.value);
+        if (Object.keys(mapped.basic).length > 0) {
+          basicErrors.value = { ...basicErrors.value, ...mapped.basic };
+        }
+        if (Object.keys(mapped.product).length > 0) {
+          productErrors.value = { ...productErrors.value, ...mapped.product };
+        }
+        if (Object.keys(mapped.certification).length > 0) {
+          certificationErrors.value = { ...certificationErrors.value, ...mapped.certification };
+        }
+        if (Object.keys(mapped.notice).length > 0) {
+          noticeErrors.value = { ...noticeErrors.value, ...mapped.notice };
+        }
+        if (Object.keys(mapped.delivery).length > 0) {
+          deliveryErrors.value = { ...deliveryErrors.value, ...mapped.delivery };
+        }
+        if (mapped.images) {
+          imagesError.value = mapped.images;
+        }
+        if (mapped.description) {
+          descriptionError.value = mapped.description;
+        }
+        firstStepId = mapped.firstTargetStepId;
+      }
+
+      submitError.value = classifySubmitError(error, mode.value, firstStepId);
+      return false;
+    } finally {
+      submitting.value = false;
+    }
+  }
+
+  async function checkMySalesAfterUncertainResponse(): Promise<void> {
+    if (responseCheckLoading.value) {
+      return;
+    }
+    responseCheckAbort?.abort();
+    responseCheckAbort = new AbortController();
+    responseCheckLoading.value = true;
+    responseCheckError.value = null;
+
+    try {
+      const targetName = draft.basic.name.trim();
+      const page = await fetchSellerSales(
+        {
+          q: targetName,
+          display_status: null,
+          question_filter: 'ALL',
+          from: '',
+          to: '',
+        },
+        1,
+        responseCheckAbort.signal,
+      );
+      responseCheckMatches.value = page.items.filter((item) => {
+        if (mode.value === 'edit' && editSaleId.value && item.id === editSaleId.value) {
+          return true;
+        }
+        return targetName ? item.title.trim() === targetName : true;
+      });
+    } catch (error) {
+      if (isApiError(error) && error.isCanceled) {
+        return;
+      }
+      responseCheckError.value =
+        isApiError(error) && error.message
+          ? error.message
+          : '내 상품 목록을 확인하지 못했어요. 잠시 후 다시 시도하거나 목록 화면에서 직접 확인해 주세요.';
+    } finally {
+      responseCheckLoading.value = false;
+    }
+  }
+
+  async function initializeEditMode(saleId: string): Promise<void> {
+    mode.value = 'edit';
+    editSaleId.value = saleId;
+    editLoading.value = true;
+    editLoadError.value = null;
+    editBlockedReason.value = null;
+    editAuthError.value = null;
+    submitError.value = null;
+    savedSale.value = null;
+    stepBannerError.value = null;
+
+    if (!/^[1-9]\d*$/.test(saleId)) {
+      editLoading.value = false;
+      editLoadError.value = '올바른 판매글 번호가 아니에요.';
+      return;
+    }
+
+    editLoadAbort?.abort();
+    editLoadAbort = new AbortController();
+    const signal = editLoadAbort.signal;
+
+    try {
+      let profile: Awaited<ReturnType<typeof fetchMySellerProfile>>;
+      try {
+        profile = await fetchMySellerProfile(signal);
+        sellerCustomerPhone.value = profile.customer_phone ?? null;
+        sellerDisplayName.value = profile.display_name ?? null;
+      } catch (error) {
+        if (isApiError(error) && error.isCanceled) {
+          return;
+        }
+        if (isApiError(error) && (error.status === 401 || error.code === 'UNAUTHENTICATED')) {
+          editAuthError.value = 'unauthenticated';
+          return;
+        }
+        if (isApiError(error) && (error.status === 403 || error.code === 'FORBIDDEN')) {
+          editAuthError.value = 'forbidden';
+          return;
+        }
+        editLoadError.value =
+          isApiError(error) && error.message
+            ? error.message
+            : '판매업체 정보를 확인하지 못했어요. 다시 시도해 주세요.';
+        return;
+      }
+
+      const [loadedCategories, detail] = await Promise.all([
+        fetchCategories(signal),
+        fetchSaleForEdit(saleId, signal),
+      ]);
+      categories.value = loadedCategories;
+
+      if (profile.id && detail.seller.id && detail.seller.id !== profile.id) {
+        editAuthError.value = 'forbidden';
+        return;
+      }
+
+      const cached = getSellerSaleEditCache(saleId);
+      const startsAtMs = new Date(detail.starts_at).getTime();
+      const hasStarted = Number.isFinite(startsAtMs) && startsAtMs <= Date.now();
+      const hasOrders = (detail.held_quantity ?? 0) > 0 || (detail.sold_quantity ?? 0) > 0;
+      const canEditByServer = detail.can_edit !== false && cached?.canEdit !== false;
+
+      if (detail.display_status !== 'SCHEDULED' || hasStarted || hasOrders || !canEditByServer) {
+        editBlockedReason.value =
+          '판매 시작 전이며 주문이 없는 본인 상품만 수정할 수 있어요. 내 상품 목록에서 주문·Q&A를 확인해 주세요.';
+        return;
+      }
+
+      const loadedPolicy = await fetchCategoryRegistrationPolicy(detail.category_id, signal);
+      policy.value = loadedPolicy;
+      policyError.value = null;
+
+      applySaleDetailToDraft({
+        draft,
+        detail,
+        cached,
+        categories: loadedCategories,
+      });
+
+      editVersions.value = {
+        productVersion: detail.product_version ?? cached?.productVersion ?? 1,
+        saleVersion: detail.sale_version ?? cached?.saleVersion ?? 1,
+      };
+      editBaselineCertFingerprint.value = buildCheckInputFingerprint(draft);
+      checkAssessment.value = null;
+      checkedInputFingerprint.value = null;
+      checkRequestError.value = null;
+      checkInvalidatedNotice.value = null;
+
+      basicErrors.value = {};
+      imagesError.value = null;
+      descriptionError.value = null;
+      productErrors.value = {};
+      certificationErrors.value = {};
+      noticeErrors.value = {};
+      deliveryErrors.value = {};
+
+      const reviewIdx = REGISTRATION_STEPS.findIndex((step) => step.id === 'review');
+      currentStepIndex.value = reviewIdx >= 0 ? reviewIdx : REGISTRATION_STEPS.length - 1;
+      reviewSubView.value = 'summary';
+    } catch (error) {
+      if (isApiError(error) && error.isCanceled) {
+        return;
+      }
+      if (isApiError(error) && (error.status === 404 || error.code === 'RESOURCE_NOT_FOUND')) {
+        editLoadError.value = '수정할 판매글을 찾을 수 없어요.';
+      } else {
+        editLoadError.value =
+          isApiError(error) && error.message
+            ? error.message
+            : '기존 상품 정보를 불러오지 못했어요. 다시 시도해 주세요.';
+      }
+    } finally {
+      editLoading.value = false;
+    }
+  }
+
+  async function reloadEditSale(): Promise<void> {
+    if (editSaleId.value) {
+      await initializeEditMode(editSaleId.value);
+    }
   }
 
   function goNext(now: Date = new Date()): boolean {
@@ -849,6 +1272,9 @@ export function useProductRegistrationForm() {
     }
     stepBannerError.value = null;
     currentStepIndex.value += 1;
+    if (REGISTRATION_STEPS[currentStepIndex.value]?.id === 'review') {
+      reviewSubView.value = 'delivery';
+    }
     return true;
   }
 
@@ -860,6 +1286,20 @@ export function useProductRegistrationForm() {
     if (currentStep.value.id === 'certification' && certificationSubView.value === 'result') {
       openCertificationInput();
       return true;
+    }
+    if (currentStep.value.id === 'review') {
+      if (reviewSubView.value === 'preview') {
+        backToReviewSummary();
+        return true;
+      }
+      if (reviewSubView.value === 'summary') {
+        reviewSubView.value = 'delivery';
+        stepBannerError.value = null;
+        return true;
+      }
+      if (reviewSubView.value === 'complete') {
+        return false;
+      }
     }
     if (currentStepIndex.value <= 0) {
       return false;
@@ -885,6 +1325,9 @@ export function useProductRegistrationForm() {
     if (stepId !== 'description') {
       descriptionPreviewOpen.value = false;
     }
+    if (stepId === 'review') {
+      reviewSubView.value = 'summary';
+    }
     currentStepIndex.value = targetIndex;
     return true;
   }
@@ -894,9 +1337,20 @@ export function useProductRegistrationForm() {
     policyAbort?.abort();
     checkAbort?.abort();
     fileUploadAbort?.abort();
+    sellerProfileAbort?.abort();
+    submitAbort?.abort();
+    editLoadAbort?.abort();
+    responseCheckAbort?.abort();
   });
 
   return {
+    mode,
+    editSaleId,
+    editLoading,
+    editLoadError,
+    editBlockedReason,
+    editAuthError,
+    editVersions,
     currentStepIndex,
     currentStep,
     totalSteps,
@@ -920,15 +1374,33 @@ export function useProductRegistrationForm() {
     productErrors,
     certificationErrors,
     noticeErrors,
+    deliveryErrors,
     stepBannerError,
+    sellerCustomerPhone,
+    sellerDisplayName,
+    sellerProfileLoading,
+    sellerProfileError,
     certificationSubView,
+    reviewSubView,
     checkAssessment: activeCheckAssessment,
     checkLoading,
     checkRequestError,
     checkInvalidatedNotice,
     isCheckStale,
     canProceedCertificationStep,
+    stepReadinessList,
+    missingSteps,
+    canSubmitRegistration,
+    submitting,
+    submitError,
+    savedSale,
+    responseCheckLoading,
+    responseCheckMatches,
+    responseCheckError,
     loadCategories,
+    loadSellerProfile,
+    initializeEditMode,
+    reloadEditSale,
     selectCategory,
     updateBasicField,
     uploadGalleryFiles,
@@ -946,6 +1418,14 @@ export function useProductRegistrationForm() {
     openCertificationInput,
     openCertificationResult,
     runProductCheck,
+    updateDeliveryFeeType,
+    updateDeliveryField,
+    openDeliveryStep,
+    openReviewSummary,
+    openReviewPreview,
+    backToReviewSummary,
+    submitRegistration,
+    checkMySalesAfterUncertainResponse,
     validateCurrentStep,
     goNext,
     goPrevious,

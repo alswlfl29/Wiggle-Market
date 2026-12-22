@@ -240,14 +240,16 @@ export default createRouter({
     {
       path: '/seller/sales/:saleId/edit',
       name: 'seller-sale-edit',
-      component: () => import('../views/RouteShellView.vue'),
+      component: () => import('../views/SellerProductCreateView.vue'),
       meta: {
         title: '상품 수정',
-        description: '선택한 판매글의 상품 수정 화면을 준비 중입니다.',
+        description: '판매 시작 전 본인 상품·판매 정보를 수정하는 영역입니다.',
+        showTopNav: false,
         showBack: true,
         backTo: '/seller',
         preferHistoryBack: true,
         showBottomNav: false,
+        hasStickyAction: true,
       },
     },
     {

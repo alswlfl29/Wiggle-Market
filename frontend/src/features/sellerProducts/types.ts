@@ -185,6 +185,14 @@ export interface CertificationDraft {
   certificationNumber: string;
 }
 
+export type DeliveryFeeType = 'PAID' | 'FREE';
+
+export interface DeliveryDraft {
+  deliveryFeeType: DeliveryFeeType;
+  deliveryFee: string;
+  dispatchNotice: string;
+}
+
 export interface ProductRegistrationDraft {
   parentCategoryId: string | null;
   categoryId: string | null;
@@ -197,6 +205,7 @@ export interface ProductRegistrationDraft {
   attributeValues: Record<string, string>;
   noticeValues: Record<string, string>;
   certification: CertificationDraft;
+  delivery: DeliveryDraft;
 }
 
 export type FieldErrorsMap = Record<string, string>;
@@ -362,6 +371,158 @@ export interface ProductCheckAssessment {
 }
 
 export type CertificationStepSubView = 'input' | 'result';
+export type ReviewStepSubView = 'delivery' | 'summary' | 'preview' | 'complete';
+export type RegistrationFormMode = 'create' | 'edit';
+
+export interface ProductRegistrationPayload {
+  category_id: string;
+  name: string;
+  model_name: string | null;
+  derivative_model: string | null;
+  seller_sku: string | null;
+  brand: string | null;
+  manufacturer: string | null;
+  manufactured_date: string | null;
+  manufacture_date_precision: DatePrecision | null;
+  attribute_values: Record<string, string | number>;
+  notice_values: Record<string, string | number>;
+  quality_assurance: string;
+  description_doc: DescriptionDocNode;
+  certification_type: string;
+  certification_number: string | null;
+  gallery_image_ids: string[];
+}
+
+export interface SaleRegistrationPayload {
+  unit_price: number;
+  supply_quantity: number;
+  per_member_limit: number;
+  starts_at: string;
+  ends_at: string;
+  delivery_fee: number;
+  dispatch_notice: string;
+}
+
+export interface ProductSaleRegisterRequest {
+  product: ProductRegistrationPayload;
+  sale: SaleRegistrationPayload;
+}
+
+export interface ProductSaleReplaceRequest extends ProductSaleRegisterRequest {
+  product_version: number;
+  sale_version: number;
+}
+
+export interface SellerSalePublicSeller {
+  id: string;
+  display_name: string;
+  introduction?: string | null;
+  customer_phone?: string | null;
+  store_url?: string | null;
+}
+
+export interface SellerSaleFileImage {
+  id: string;
+  purpose: SellerFilePurpose;
+  mime_type: string;
+  byte_size: number;
+  content_url: string;
+  created_at: string;
+}
+
+export interface SellerSaleProductDetail {
+  id: string;
+  category_id: string;
+  name: string;
+  model_name?: string | null;
+  derivative_model?: string | null;
+  seller_sku?: string | null;
+  brand?: string | null;
+  manufacturer?: string | null;
+  manufactured_date?: string | null;
+  manufacture_date_precision?: DatePrecision | null;
+  attribute_values?: Record<string, unknown> | null;
+  notice_values?: Record<string, unknown> | null;
+  quality_assurance?: string | null;
+  description_doc: DescriptionDocNode;
+  certification_type: string;
+  certification_number?: string | null;
+  gallery_image_ids: string[];
+  gallery: SellerSaleFileImage[];
+}
+
+export interface SellerSaleRegistrationResponse {
+  id: string;
+  product_id: string;
+  title: string;
+  category_id: string;
+  seller: SellerSalePublicSeller;
+  representative_image: SellerSaleFileImage | null;
+  unit_price: number;
+  delivery_fee: number;
+  starts_at: string;
+  ends_at: string;
+  display_status: string;
+  remaining_quantity: number;
+  product: SellerSaleProductDetail;
+  per_member_limit: number;
+  dispatch_notice: string;
+  product_version: number;
+  sale_version: number;
+  supply_quantity: number;
+  held_quantity: number;
+  sold_quantity: number;
+  can_edit: boolean;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface SellerSaleEditSource {
+  id: string;
+  product_id: string;
+  title: string;
+  category_id: string;
+  seller: SellerSalePublicSeller;
+  representative_image: SellerSaleFileImage | null;
+  unit_price: number;
+  delivery_fee: number;
+  starts_at: string;
+  ends_at: string;
+  display_status: string;
+  remaining_quantity: number;
+  product: SellerSaleProductDetail;
+  per_member_limit: number;
+  dispatch_notice: string;
+  product_version?: number;
+  sale_version?: number;
+  supply_quantity?: number;
+  held_quantity?: number;
+  sold_quantity?: number;
+  can_edit?: boolean;
+}
+
+export interface StepReadinessItem {
+  stepId: RegistrationStepId;
+  stepNumber: number;
+  label: string;
+  complete: boolean;
+  summary: string;
+  errorMessage: string | null;
+}
+
+export type SubmitErrorRecoveryAction =
+  'edit-step' | 'reload-edit' | 'check-my-sales' | 'go-list' | 'go-login' | 'retry';
+
+export interface SubmitErrorState {
+  code: string;
+  title: string;
+  message: string;
+  targetStepId: RegistrationStepId | null;
+  targetStepLabel: string | null;
+  recoveryAction: SubmitErrorRecoveryAction;
+  uncertainResponse: boolean;
+  blockingCodes: string[];
+}
 
 export function createEmptyProductRegistrationDraft(): ProductRegistrationDraft {
   return {
@@ -396,6 +557,11 @@ export function createEmptyProductRegistrationDraft(): ProductRegistrationDraft 
     certification: {
       certificationType: '',
       certificationNumber: '',
+    },
+    delivery: {
+      deliveryFeeType: 'PAID',
+      deliveryFee: '',
+      dispatchNotice: '',
     },
   };
 }
