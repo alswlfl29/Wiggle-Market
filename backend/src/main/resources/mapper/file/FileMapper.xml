@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+    PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+    "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ssafy.market.file.mapper.FileMapper">
+
+  <resultMap id="StoredFileRecordResultMap" type="com.ssafy.market.file.domain.StoredFileRecord">
+    <constructor>
+      <idArg column="id" javaType="_long" />
+      <arg column="owner_id" javaType="_long" />
+      <arg column="purpose" javaType="java.lang.String" />
+      <arg column="storage_key" javaType="java.lang.String" />
+      <arg column="mime_type" javaType="java.lang.String" />
+      <arg column="byte_size" javaType="_long" />
+      <arg column="created_at" javaType="java.time.LocalDateTime" />
+    </constructor>
+  </resultMap>
+
+  <insert
+      id="insertFile"
+      parameterType="com.ssafy.market.file.domain.FileInsertCommand"
+      useGeneratedKeys="true"
+      keyProperty="id"
+      keyColumn="id">
+    INSERT INTO files (
+      owner_id,
+      purpose,
+      storage_key,
+      mime_type,
+      byte_size
+    ) VALUES (
+      #{ownerId},
+      #{purpose},
+      #{storageKey},
+      #{mimeType},
+      #{byteSize}
+    )
+  </insert>
+
+  <select id="findById" resultMap="StoredFileRecordResultMap">
+    SELECT
+      id,
+      owner_id,
+      purpose,
+      storage_key,
+      mime_type,
+      byte_size,
+      created_at
+    FROM files
+    WHERE id = #{fileId}
+  </select>
+
+  <select id="existsPublicTradePostImage" resultType="boolean">
+    SELECT EXISTS (
+      SELECT 1
+      FROM trade_post_images tpi
+      INNER JOIN trade_posts tp
+        ON tp.id = tpi.post_id
+      WHERE tpi.file_id = #{fileId}
+        AND tp.deleted_at IS NULL
+    )
+  </select>
+
+  <select id="existsPublicProductImage" resultType="boolean">
+    SELECT EXISTS (
+      SELECT 1
+      FROM product_images pi
+      INNER JOIN sales s
+        ON s.product_id = pi.product_id
+      WHERE pi.file_id = #{fileId}
+      UNION ALL
+      SELECT 1
+      FROM product_description_images pdi
+      INNER JOIN sales s
+        ON s.product_id = pdi.product_id
+      WHERE pdi.file_id = #{fileId}
+    )
+  </select>
+
+  <select id="findBuyerOrderSnapshotCandidates" resultType="java.lang.String">
+    SELECT CAST(product_snapshot AS CHAR) AS product_snapshot
+    FROM orders
+    WHERE buyer_id = #{buyerId}
+      AND CAST(product_snapshot AS CHAR) LIKE #{fileIdPattern}
+    ORDER BY id DESC
+  </select>
+
+</mapper>
