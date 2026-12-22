@@ -105,6 +105,15 @@ DB 쓰기 검증이 허용된 환경에서 `frontend/` 의존성과 Chromium을 
 - 2026-12-22: `./mvnw -Dtest=ProductSaleHttpExternalIT -Dproduct152.http.write=true -Dspring.config.import=optional:file:<기존 .env>[.properties] test`로 실제 임베디드 HTTP 서버(Tomcat 무작위 포트)·MySQL 8.4.13·SafetyKorea 인증/국내외 리콜 실호출 3개 통과. 무인증 401·구매자 403·CSRF 누락 403, PRODUCT-02 검사(인증 SUCCESS/MATCH, 리콜 EMPTY), 등록 201, 올바른 version 수정 200(양쪽 version 2), 오래된 version 409(기존값 보존)를 확인했다. 검증용 회원·품목·상품·판매·파일만 만들고 종료 시 모두 삭제했다(잔여 0).
 - 한계: 네이버 OAuth 로그인은 대화형이라 실호출하지 않았고, 세션 쿠키는 앱의 토큰 서비스로 검증용 회원에게 발급했다. 공개된 실제 인증번호·모델명(`product152.cert`/`product152.model`로 변경 가능)을 조회에 사용했고 데이터는 저장하지 않았다. `ProductSaleHttpExternalIT`도 기본 `verify`에서는 실행되지 않는다.
 
+### 쪽지 전송·이력·화면 반영 순번 (#120)
+
+- 계약은 [message-contract.md](API/쪽지/message-contract.md)와 기존 MSG-04~06을 따른다.
+- 2026-12-23 · JDK 21.0.13.1: `./mvnw -Dtest=MessageServiceTest,MessageControllerMockMvcTest,ConversationServiceTest,ConversationControllerMockMvcTest test` 45개 통과. 실제 서비스와 Mapper 대역으로 인증/역할/CSRF·404·UUID 중복/충돌·문자열 타입·서버 전용 필드 거부·Unicode 길이·커서·seen 단조증가를 확인했다.
+- 최종 전체 검증: `./mvnw verify` 495개 통과(실패·오류·건너뜀 0), Spotless 검사와 실행 JAR 빌드 성공.
+- 실제 MySQL: `./mvnw -Dtest=MessageMapperReadOnlyIT,MessageMySqlConcurrencyIT -Dmessage.mysql.write.enabled=true test` 3개 통과. worktree에서는 기존 로컬 `.env`를 `-Dspring.config.import=optional:file:<기존 .env 절대 경로>[.properties]`로 참조한다. 읽기 검증 2개는 쓰기 없이 조회 SQL과 합성 CTE로 새 쪽지 집계 제외 조건을 확인한다. 쓰기 검증은 기본 `verify`에 포함되지 않으며 실행마다 데이터 쓰기 승인 범위를 확인한다.
+- 승인된 합성 데이터로 동일 UUID 8개 동시 요청의 단일 저장, 다른 UUID 8개 동시 전송, 다른 본문/다른 대화 UUID 경합, 발신자별 UUID 독립성, 기존 SYSTEM Mapper와 USER 동시 저장, 연속 순번/최근 시각, 트랜잭션 롤백, 페이지 전체 복구/빈 after, seen 역순·범위·SYSTEM/내발신 제외, 65536 코드 포인트 본문, 비참여자 거부, 완료/삭제 글의 기존 대화 전송을 실제 서비스·MyBatis·DB에서 확인했다.
+- 생성한 회원 3명·카테고리/지역 각 1개·거래글/대화 각 2개·예약 1개와 쪽지만 ID로 삭제했고 검증용 회원 잔여 0을 확인했다. 기존 데이터·스키마는 변경하지 않으며 사용한 자동 증가 번호의 빈 구간은 남는다. 실제 HTTP 네트워크/SSE 구독은 이 검증 범위에 포함하지 않는다.
+
 ### CI와 사람 검토
 
 로컬 설치·검증이 재현되면 같은 런타임·잠금 파일·명령으로 `.github/workflows/ci.yml`을 구성하고 PR·기본 브랜치 업로드 시 검증합니다. 빈 검사로 통과 처리하지 않으며 의도적인 실패가 감지되는지 확인한 뒤 필수 체크를 설정합니다.
