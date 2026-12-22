@@ -10,7 +10,6 @@ import {
   useAuthSession,
 } from '../features/auth/composables/useAuthSession';
 import type { SelectedAddress, SellerSelfProfile } from '../features/auth/types';
-import type { AddressSearchProvider } from '../features/auth/utils/addressSearch';
 import {
   isValidEmail,
   isValidKoreanPhone,
@@ -18,12 +17,6 @@ import {
   resolveReturnToForRole,
 } from '../features/auth/utils/returnTo';
 import { isApiError } from '../types/apiError';
-
-export interface SellerSignupViewProps {
-  addressSearchProvider?: AddressSearchProvider;
-}
-
-defineProps<SellerSignupViewProps>();
 
 type SellerSignupStep = 1 | 2 | 3 | 4;
 
@@ -1062,11 +1055,10 @@ function handleGoFirstProductCreate() {
 
     <RegionSearchSheet
       v-model:open="addressSheetOpen"
-      :search-provider="addressSearchProvider"
       sheet-title="판매자 주소 검색"
       heading="판매자 주소를 찾아주세요"
       guide-description="도로명 주소를 선택하면 우편번호와 지역 정보가 함께 입력돼요."
-      confirm-label="이 주소 선택"
+      require-postal-code
       @select-address="handleSelectAddress"
     />
   </section>

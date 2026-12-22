@@ -10,7 +10,6 @@ import {
   useAuthSession,
 } from '../features/auth/composables/useAuthSession';
 import type { SelectedRegion } from '../features/auth/types';
-import type { AddressSearchProvider } from '../features/auth/utils/addressSearch';
 import {
   isValidEmail,
   isValidKoreanPhone,
@@ -18,12 +17,6 @@ import {
   resolveReturnToForRole,
 } from '../features/auth/utils/returnTo';
 import { isApiError } from '../types/apiError';
-
-export interface MemberSignupViewProps {
-  addressSearchProvider?: AddressSearchProvider;
-}
-
-defineProps<MemberSignupViewProps>();
 
 const router = useRouter();
 const { signupContext } = useAuthSession();
@@ -505,11 +498,7 @@ function handleRestartLogin() {
       </div>
     </form>
 
-    <RegionSearchSheet
-      v-model:open="regionSheetOpen"
-      :search-provider="addressSearchProvider"
-      @select="handleSelectRegion"
-    />
+    <RegionSearchSheet v-model:open="regionSheetOpen" @select="handleSelectRegion" />
   </section>
 </template>
 

@@ -1,5 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import { signupSeller } from '../features/auth/api/authApi';
 import {
@@ -7,6 +7,7 @@ import {
   setSignupContextFromExchange,
   useAuthSession,
 } from '../features/auth/composables/useAuthSession';
+import type { KakaoPostcodeOptions } from '../features/auth/utils/addressSearch';
 import { ApiError } from '../types/apiError';
 import SellerSignupView from './SellerSignupView.vue';
 
@@ -15,6 +16,36 @@ vi.mock('../features/auth/api/authApi', () => ({
 }));
 
 const mockedSignupSeller = vi.mocked(signupSeller);
+
+function stubYeoksamPostcode() {
+  class MockPostcode {
+    private readonly options: KakaoPostcodeOptions;
+    constructor(options: KakaoPostcodeOptions) {
+      this.options = options;
+    }
+    open = vi.fn();
+    embed = (host: HTMLElement) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.dataset.testid = 'mock-kakao-yeoksam';
+      button.textContent = '서울특별시 강남구 테헤란로 212';
+      button.addEventListener('click', () => {
+        this.options.oncomplete({
+          roadAddress: '서울특별시 강남구 테헤란로 212',
+          jibunAddress: '서울특별시 강남구 역삼동 718-5',
+          zonecode: '06220',
+          sido: '서울특별시',
+          sigungu: '강남구',
+          bname: '역삼동',
+          bcode: '1168010100',
+          sigunguCode: '11680',
+        });
+      });
+      host.append(button);
+    };
+  }
+  window.kakao = { Postcode: MockPostcode };
+}
 
 async function mountSellerSignup() {
   const router = createRouter({
@@ -59,12 +90,7 @@ function seedSellerContext(overrides?: { email?: string | null; missingFields?: 
 async function selectYeoksamAddress(wrapper: ReturnType<typeof mount>) {
   await wrapper.get('[data-testid="seller-address-search-button"]').trigger('click');
   await flushPromises();
-  const input = wrapper.get('[data-testid="region-search-input"] input');
-  await input.setValue('테헤란로 212');
-  await wrapper.get('[data-testid="region-search-submit"]').trigger('click');
-  await flushPromises();
-  await wrapper.get('[data-testid="region-result-addr-1168010100-1"]').trigger('click');
-  await wrapper.get('[data-testid="region-search-confirm"]').trigger('click');
+  await wrapper.get('[data-testid="mock-kakao-yeoksam"]').trigger('click');
   await flushPromises();
 }
 
@@ -72,6 +98,12 @@ describe('SellerSignupView', () => {
   beforeEach(() => {
     clearAuthSession();
     vi.clearAllMocks();
+    stubYeoksamPostcode();
+  });
+
+  afterEach(() => {
+    delete window.kakao;
+    delete window.daum;
   });
 
   it('shows empty state when seller signup context is missing', async () => {
