@@ -216,9 +216,21 @@ export default createRouter({
     {
       path: '/seller/sales/:saleId/questions',
       name: 'seller-sale-questions',
-      component: () => import('../views/SellerSaleEntryView.vue'),
+      component: () => import('../views/SellerSaleQuestionsView.vue'),
       meta: {
         title: '이 판매글의 Q&A',
+        showBack: true,
+        backTo: '/seller/questions',
+        preferHistoryBack: true,
+        showBottomNav: false,
+      },
+    },
+    {
+      path: '/seller/sales/:saleId/questions/:questionId',
+      name: 'seller-sale-question-detail',
+      component: () => import('../views/SellerQuestionDetailView.vue'),
+      meta: {
+        title: 'Q&A 답변',
         showBack: true,
         backTo: '/seller/questions',
         preferHistoryBack: true,

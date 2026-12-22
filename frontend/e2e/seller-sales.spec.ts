@@ -45,7 +45,7 @@ async function mockSales(page: Page) {
               counts:
                 match[2] === 'orders'
                   ? { all: 0, payment_pending: 0, paid: 0, failed: 0, expired: 0, cancelled: 0 }
-                  : { all: 0 },
+                  : { all: 0, waiting: 0, answered: 0 },
               items: [],
               page: 1,
               size: 1,
@@ -105,7 +105,7 @@ test('same names retain sale IDs, separate counts, combined question filters and
   await selected.click();
   await expect(page).toHaveURL(/\/seller\/sales\/821\/questions/);
   await expect(page.getByText('판매글 번호 821', { exact: true })).toBeVisible();
-  await expect(page.getByText('이 판매글의 문의가 아직 없어요', { exact: true })).toBeVisible();
+  await expect(page.getByText('아직 문의가 없어요', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: '뒤로 가기', exact: true }).click();
   await expect(page).toHaveURL(listUrl);
   await expect(page.locator('[data-sale-id]')).toHaveCount(21);
