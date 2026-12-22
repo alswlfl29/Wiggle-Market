@@ -1,0 +1,166 @@
+import { flushPromises, mount } from '@vue/test-utils';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { KakaoPostcodeData, KakaoPostcodeOptions } from '../utils/addressSearch';
+import { KAKAO_POSTCODE_SCRIPT_URL } from '../utils/addressSearch';
+import RegionSearchSheet from './RegionSearchSheet.vue';
+
+function stubKakaoPostcode(sample: KakaoPostcodeData, namespace: 'kakao' | 'daum' = 'kakao') {
+  const embedSpy = vi.fn((host: HTMLElement) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.dataset.testid = 'mock-kakao-select';
+    button.textContent = sample.roadAddress || '주소 선택';
+    button.addEventListener('click', () => {
+      lastOptions?.oncomplete(sample);
+    });
+    host.append(button);
+  });
+
+  let lastOptions: KakaoPostcodeOptions | null = null;
+  class MockPostcode {
+    constructor(options: KakaoPostcodeOptions) {
+      lastOptions = options;
+    }
+    open = vi.fn();
+    embed = embedSpy;
+  }
+
+  if (namespace === 'kakao') {
+    window.kakao = { Postcode: MockPostcode };
+  } else {
+    window.daum = { Postcode: MockPostcode };
+  }
+
+  return { embedSpy };
+}
+
+describe('RegionSearchSheet (Kakao Postcode embed)', () => {
+  afterEach(() => {
+    delete window.kakao;
+    delete window.daum;
+    document
+      .querySelectorAll(`script[src="${KAKAO_POSTCODE_SCRIPT_URL}"]`)
+      .forEach((node) => node.remove());
+    vi.restoreAllMocks();
+  });
+
+  it('embeds window.kakao.Postcode on open and emits select and selectAddress on completion', async () => {
+    const { embedSpy } = stubKakaoPostcode({
+      roadAddress: '서울특별시 강남구 테헤란로 212',
+      jibunAddress: '서울특별시 강남구 역삼동 718-5',
+      zonecode: '06220',
+      sido: '서울특별시',
+      sigungu: '강남구',
+      bname: '역삼동',
+      bcode: '1168010100',
+      sigunguCode: '11680',
+    });
+
+    const wrapper = mount(RegionSearchSheet, {
+      props: { open: true },
+      global: { stubs: { Teleport: true } },
+    });
+
+    await flushPromises();
+    expect(embedSpy).toHaveBeenCalledTimes(1);
+
+    await wrapper.get('[data-testid="mock-kakao-select"]').trigger('click');
+    await flushPromises();
+
+    expect(wrapper.emitted('select')?.[0]).toEqual([
+      {
+        regionCode: '1168010100',
+        regionLevel: 'DONG',
+        displayName: '서울특별시 강남구 역삼동',
+        sido: '서울특별시',
+        sigungu: '강남구',
+        dong: '역삼동',
+      },
+    ]);
+    expect(wrapper.emitted('selectAddress')?.[0]).toEqual([
+      {
+        regionCode: '1168010100',
+        regionLevel: 'DONG',
+        displayName: '서울특별시 강남구 역삼동',
+        sido: '서울특별시',
+        sigungu: '강남구',
+        dong: '역삼동',
+        postalCode: '06220',
+        roadAddress: '서울특별시 강남구 테헤란로 212',
+      },
+    ]);
+    expect(wrapper.emitted('update:open')?.[0]).toEqual([false]);
+  });
+
+  it('shows an error when selected address lacks required postal code', async () => {
+    stubKakaoPostcode({
+      roadAddress: '서울특별시 강남구 테헤란로 212',
+      zonecode: '',
+      sido: '서울특별시',
+      sigungu: '강남구',
+      bname: '역삼동',
+      bcode: '1168010100',
+      sigunguCode: '11680',
+    });
+
+    const wrapper = mount(RegionSearchSheet, {
+      props: { open: true, requirePostalCode: true },
+      global: { stubs: { Teleport: true } },
+    });
+
+    await flushPromises();
+    await wrapper.get('[data-testid="mock-kakao-select"]').trigger('click');
+
+    expect(wrapper.get('[data-testid="region-search-error"]').text()).toContain(
+      '도로명 주소와 우편번호가 있는 검색 결과를 선택해 주세요.',
+    );
+    expect(wrapper.emitted('selectAddress')).toBeUndefined();
+  });
+
+  it('allows retry after script load failure', async () => {
+    const wrapper = mount(RegionSearchSheet, {
+      props: { open: true },
+      global: { stubs: { Teleport: true } },
+    });
+
+    await flushPromises();
+    const firstScript = document.querySelector<HTMLScriptElement>(
+      `script[src="${KAKAO_POSTCODE_SCRIPT_URL}"]`,
+    );
+    firstScript?.onerror?.(new Event('error'));
+    await flushPromises();
+
+    expect(wrapper.find('[data-testid="region-search-error"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="region-search-retry"]').exists()).toBe(true);
+
+    await wrapper.get('[data-testid="region-search-retry"]').trigger('click');
+    await flushPromises();
+    const retryScript = document.querySelector<HTMLScriptElement>(
+      `script[src="${KAKAO_POSTCODE_SCRIPT_URL}"]`,
+    );
+
+    stubKakaoPostcode({
+      roadAddress: '경기도 성남시 분당구 판교역로 166',
+      zonecode: '13529',
+      sido: '경기도',
+      sigungu: '성남시 분당구',
+      bname: '백현동',
+      bcode: '4113510900',
+      sigunguCode: '41135',
+    });
+    retryScript?.onload?.(new Event('load'));
+    await flushPromises();
+
+    await wrapper.get('[data-testid="mock-kakao-select"]').trigger('click');
+    expect(wrapper.emitted('select')?.[0]).toEqual([
+      {
+        regionCode: '4113510900',
+        regionLevel: 'DONG',
+        displayName: '경기도 성남시 분당구 백현동',
+        sido: '경기도',
+        sigungu: '성남시 분당구',
+        dong: '백현동',
+      },
+    ]);
+  });
+});

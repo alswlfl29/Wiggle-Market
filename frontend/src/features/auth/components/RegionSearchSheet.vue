@@ -1,30 +1,24 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
-import { UiBottomSheet, UiButton, UiSearchField } from '../../../components/ui';
-import type { AddressSearchResultItem, SelectedAddress, SelectedRegion } from '../types';
+import { nextTick, onBeforeUnmount, ref, watch } from 'vue';
+import { UiButton } from '../../../components/ui';
+import { lockBodyScroll } from '../../../components/ui/overlay';
+import type { SelectedAddress, SelectedRegion } from '../types';
 import {
-  defaultAddressSearchProvider,
-  isKakaoPostcodeAvailable,
+  loadKakaoPostcodeScript,
   mapKakaoPostcodeToAddressItem,
-  type AddressSearchProvider,
+  type KakaoPostcodeData,
 } from '../utils/addressSearch';
 import { extractSelectedRegionFromAddress } from '../utils/returnTo';
 
 export interface RegionSearchSheetProps {
   open: boolean;
-  searchProvider?: AddressSearchProvider;
   sheetTitle?: string;
-  heading?: string;
-  guideDescription?: string;
-  confirmLabel?: string;
+  requirePostalCode?: boolean;
 }
 
 const props = withDefaults(defineProps<RegionSearchSheetProps>(), {
-  searchProvider: undefined,
   sheetTitle: '활동지역 검색',
-  heading: '활동지역을 찾아주세요',
-  guideDescription: '선택한 주소의 동 단위 지역을 활동지역으로 사용해요.',
-  confirmLabel: '이 활동지역 선택',
+  requirePostalCode: false,
 });
 
 const emit = defineEmits<{
@@ -33,267 +27,267 @@ const emit = defineEmits<{
   selectAddress: [address: SelectedAddress];
 }>();
 
-const query = ref('');
-const hasSearched = ref(false);
-const searching = ref(false);
+const postcodeHost = ref<HTMLElement | null>(null);
+const loading = ref(false);
+const loadFailed = ref(false);
 const searchError = ref<string | null>(null);
-const results = ref<AddressSearchResultItem[]>([]);
-const selectedItemId = ref<string | null>(null);
+let generation = 0;
+let releaseScrollLock: (() => void) | null = null;
 
-const kakaoAvailable = computed(() => isKakaoPostcodeAvailable());
-
-const selectedItem = computed(
-  () => results.value.find((item) => item.id === selectedItemId.value) ?? null,
-);
-
-const selectedRegionPreview = computed(() =>
-  selectedItem.value ? extractSelectedRegionFromAddress(selectedItem.value) : null,
-);
-
-const canConfirm = computed(() => selectedRegionPreview.value !== null && !searching.value);
-
-watch(
-  () => props.open,
-  (isOpen) => {
-    if (!isOpen) {
-      query.value = '';
-      hasSearched.value = false;
-      searching.value = false;
-      searchError.value = null;
-      results.value = [];
-      selectedItemId.value = null;
-    }
-  },
-);
-
-async function runSearch(rawKeyword?: string) {
-  const keyword = (rawKeyword ?? query.value).trim();
-  query.value = keyword;
-
-  if (!keyword) {
-    searchError.value = '도로명, 건물명 또는 지번을 입력해 주세요.';
-    return;
-  }
-
-  searching.value = true;
-  searchError.value = null;
-  hasSearched.value = true;
-  selectedItemId.value = null;
-
-  try {
-    const provider = props.searchProvider ?? defaultAddressSearchProvider;
-    const found = await provider(keyword);
-    results.value = found;
-  } catch {
-    results.value = [];
-    searchError.value = '주소를 검색하지 못했어요. 잠시 후 다시 시도해 주세요.';
-  } finally {
-    searching.value = false;
+function handleKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape' && props.open) {
+    event.preventDefault();
+    emit('update:open', false);
   }
 }
 
-function handleOpenKakaoPostcode() {
-  if (typeof window === 'undefined' || !window.daum?.Postcode) {
+function attachLayerListeners() {
+  if (typeof document === 'undefined') {
     return;
   }
-  const postcode = new window.daum.Postcode({
-    oncomplete(data) {
-      const mapped = mapKakaoPostcodeToAddressItem(data);
-      const region = extractSelectedRegionFromAddress(mapped);
-      if (!region) {
-        searchError.value = '선택한 주소에서 활동지역 정보를 확인할 수 없어요.';
-        return;
-      }
-      emit('select', region);
-      emit('selectAddress', {
-        ...region,
-        postalCode: mapped.zonecode,
-        roadAddress: mapped.roadAddress,
-      });
-      emit('update:open', false);
-    },
-  });
-  postcode.open();
+  if (!releaseScrollLock) {
+    releaseScrollLock = lockBodyScroll();
+  }
+  document.addEventListener('keydown', handleKeydown);
 }
 
-function handleSelectItem(item: AddressSearchResultItem) {
-  selectedItemId.value = item.id;
-  searchError.value = null;
+function detachLayerListeners() {
+  if (typeof document !== 'undefined') {
+    document.removeEventListener('keydown', handleKeydown);
+  }
+  if (releaseScrollLock) {
+    releaseScrollLock();
+    releaseScrollLock = null;
+  }
 }
 
-function handleConfirmSelection() {
-  if (!selectedRegionPreview.value || !selectedItem.value) {
+function handlePostcodeComplete(data: KakaoPostcodeData, current: number) {
+  if (current !== generation || !props.open) {
     return;
   }
-  emit('select', selectedRegionPreview.value);
+  const mapped = mapKakaoPostcodeToAddressItem(data);
+  const region = extractSelectedRegionFromAddress(mapped);
+  if (!region) {
+    searchError.value =
+      '선택한 주소에서 활동지역 정보를 확인할 수 없어요. 다른 주소를 선택해 주세요.';
+    return;
+  }
+  if (props.requirePostalCode && (!mapped.roadAddress || !/^\d{5}$/.test(mapped.zonecode))) {
+    searchError.value = '도로명 주소와 우편번호가 있는 검색 결과를 선택해 주세요.';
+    return;
+  }
+
+  emit('select', region);
   emit('selectAddress', {
-    ...selectedRegionPreview.value,
-    postalCode: selectedItem.value.zonecode,
-    roadAddress: selectedItem.value.roadAddress,
+    ...region,
+    postalCode: mapped.zonecode,
+    roadAddress: mapped.roadAddress,
   });
   emit('update:open', false);
 }
 
-function handleOpenChange(nextOpen: boolean) {
-  emit('update:open', nextOpen);
+async function mountKakaoPostcode() {
+  const current = ++generation;
+  loading.value = true;
+  loadFailed.value = false;
+  searchError.value = null;
+
+  try {
+    const Postcode = await loadKakaoPostcodeScript();
+    if (current !== generation || !props.open) {
+      return;
+    }
+    loading.value = false;
+    await nextTick();
+    if (current !== generation || !props.open || !postcodeHost.value) {
+      return;
+    }
+
+    postcodeHost.value.replaceChildren();
+    new Postcode({
+      oncomplete(data: KakaoPostcodeData) {
+        handlePostcodeComplete(data, current);
+      },
+      width: '100%',
+      height: '100%',
+    }).embed(postcodeHost.value, { autoClose: false });
+
+    const embeddedFrame = postcodeHost.value.querySelector<HTMLIFrameElement>('iframe');
+    embeddedFrame?.focus();
+  } catch {
+    if (current === generation) {
+      loadFailed.value = true;
+      searchError.value =
+        '카카오 주소 검색을 불러오지 못했어요. 네트워크를 확인하고 다시 시도해 주세요.';
+    }
+  } finally {
+    if (current === generation) {
+      loading.value = false;
+    }
+  }
+}
+
+watch(
+  () => props.open,
+  (isOpen) => {
+    if (isOpen) {
+      attachLayerListeners();
+      void mountKakaoPostcode();
+    } else {
+      generation++;
+      detachLayerListeners();
+      loading.value = false;
+      loadFailed.value = false;
+      searchError.value = null;
+      postcodeHost.value?.replaceChildren();
+    }
+  },
+  { immediate: true, flush: 'post' },
+);
+
+onBeforeUnmount(() => {
+  generation++;
+  detachLayerListeners();
+});
+
+function handleClose() {
+  emit('update:open', false);
 }
 </script>
 
 <template>
-  <UiBottomSheet
-    :open="open"
-    :title="sheetTitle"
-    height="full"
-    :close-label="`${sheetTitle} 닫기`"
-    @update:open="handleOpenChange"
-  >
-    <div class="wm-region-search" data-testid="region-search-sheet">
-      <div class="wm-region-search__intro">
-        <h3 class="wm-region-search__heading">{{ heading }}</h3>
-        <p class="wm-region-search__desc">도로명, 건물명 또는 지번을 입력해 주세요.</p>
-      </div>
+  <Teleport to="body">
+    <div
+      v-if="open"
+      class="wm-postcode-layer"
+      role="dialog"
+      aria-modal="true"
+      :aria-label="sheetTitle"
+      data-testid="region-search-sheet"
+      @click.self="handleClose"
+    >
+      <div class="wm-postcode-layer__panel">
+        <header class="wm-postcode-layer__header">
+          <h2 class="wm-postcode-layer__title">{{ sheetTitle }}</h2>
+          <button
+            type="button"
+            class="wm-postcode-layer__close"
+            :aria-label="`${sheetTitle} 닫기`"
+            @click="handleClose"
+          >
+            ✕
+          </button>
+        </header>
 
-      <div class="wm-region-search__controls">
-        <UiSearchField
-          v-model="query"
-          placeholder="예: 테헤란로 212"
-          aria-label="활동지역 주소 검색"
-          :prevent-duplicate-submit="false"
-          data-testid="region-search-input"
-          @search="runSearch"
-        />
-
-        <UiButton
-          tone="brand"
-          variant="solid"
-          size="large"
-          block
-          :loading="searching"
-          data-testid="region-search-submit"
-          @click="runSearch()"
+        <p
+          v-if="loading"
+          class="wm-postcode-layer__status"
+          role="status"
+          data-testid="region-search-loading"
         >
-          주소 검색
-        </UiButton>
-
-        <UiButton
-          v-if="kakaoAvailable"
-          tone="neutral"
-          variant="outlined"
-          size="small"
-          block
-          data-testid="region-search-kakao"
-          @click="handleOpenKakaoPostcode"
-        >
-          카카오 주소 검색으로 찾기
-        </UiButton>
-      </div>
-
-      <p
-        v-if="searchError"
-        class="wm-region-search__error"
-        role="alert"
-        data-testid="region-search-error"
-      >
-        {{ searchError }}
-      </p>
-
-      <div v-if="!hasSearched" class="wm-region-search__guide" data-testid="region-search-guide">
-        <p class="wm-region-search__guide-title">주소를 검색해 주세요</p>
-        <p class="wm-region-search__guide-desc">
-          {{ guideDescription }}
-        </p>
-      </div>
-
-      <div
-        v-else-if="!searching && results.length === 0 && !searchError"
-        class="wm-region-search__guide"
-        data-testid="region-search-empty"
-      >
-        <p class="wm-region-search__guide-title">검색 결과가 없어요</p>
-        <p class="wm-region-search__guide-desc">
-          도로명, 건물명 또는 동 이름으로 다시 검색해 주세요.
-        </p>
-      </div>
-
-      <div v-else-if="results.length > 0" class="wm-region-search__results">
-        <p class="wm-region-search__count" data-testid="region-search-count">
-          검색 결과 {{ results.length }}건
+          카카오 주소 검색을 불러오고 있어요.
         </p>
 
-        <ul class="wm-region-search__list" role="listbox" aria-label="주소 검색 결과">
-          <li v-for="item in results" :key="item.id">
-            <button
-              type="button"
-              class="wm-region-search__item"
-              :class="{ 'wm-region-search__item--selected': selectedItemId === item.id }"
-              role="option"
-              :aria-selected="selectedItemId === item.id ? 'true' : 'false'"
-              :data-testid="`region-result-${item.id}`"
-              @click="handleSelectItem(item)"
-            >
-              <span class="wm-region-search__road">{{ item.roadAddress }}</span>
-              <span class="wm-region-search__meta">{{ item.zonecode }}</span>
-              <span class="wm-region-search__meta">
-                지번: {{ item.bname || item.sigungu }}
-                <template v-if="item.jibunAddress"> ({{ item.jibunAddress }})</template>
-              </span>
-            </button>
-          </li>
-        </ul>
+        <div v-if="searchError" class="wm-postcode-layer__error-box">
+          <p class="wm-postcode-layer__error" role="alert" data-testid="region-search-error">
+            {{ searchError }}
+          </p>
+          <UiButton
+            v-if="loadFailed"
+            tone="brand"
+            variant="outlined"
+            size="small"
+            block
+            data-testid="region-search-retry"
+            @click="mountKakaoPostcode"
+          >
+            다시 불러오기
+          </UiButton>
+        </div>
+
+        <div ref="postcodeHost" class="wm-postcode-layer__host" data-testid="region-search-host" />
       </div>
     </div>
-
-    <template #footer>
-      <UiButton
-        tone="brand"
-        variant="solid"
-        size="large"
-        block
-        :disabled="!canConfirm"
-        data-testid="region-search-confirm"
-        @click="handleConfirmSelection"
-      >
-        {{ selectedRegionPreview ? confirmLabel : '주소 선택' }}
-      </UiButton>
-    </template>
-  </UiBottomSheet>
+  </Teleport>
 </template>
 
 <style scoped>
-.wm-region-search {
+.wm-postcode-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  isolation: isolate;
   display: flex;
-  flex-direction: column;
-  gap: var(--wm-space-4);
+  align-items: center;
+  justify-content: center;
+  padding: var(--wm-space-4);
+  background-color: var(--wm-color-overlay);
 }
 
-.wm-region-search__intro {
+.wm-postcode-layer__panel {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex-direction: column;
-  gap: var(--wm-space-1);
+  width: min(500px, 100%);
+  height: min(640px, calc(100dvh - 32px));
+  border-radius: 16px;
+  background-color: var(--wm-color-white);
+  box-shadow: var(--wm-shadow-sheet);
+  overflow: hidden;
+  pointer-events: auto;
 }
 
-.wm-region-search__heading {
+.wm-postcode-layer__header {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--wm-space-3) var(--wm-space-4);
+  border-bottom: 1px solid var(--wm-color-line);
+  background-color: var(--wm-color-white);
+  flex-shrink: 0;
+}
+
+.wm-postcode-layer__title {
   margin: 0;
-  font-size: var(--wm-text-h1-size);
-  line-height: var(--wm-text-h1-line);
+  font-size: var(--wm-text-h2-size);
+  line-height: var(--wm-text-h2-line);
   font-weight: 700;
   color: var(--wm-color-ink);
 }
 
-.wm-region-search__desc {
+.wm-postcode-layer__close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: var(--wm-radius-md);
+  background: transparent;
+  color: var(--wm-color-ink);
+  font-size: 18px;
+  cursor: pointer;
+}
+
+.wm-postcode-layer__status {
   margin: 0;
+  padding: var(--wm-space-3) var(--wm-space-4);
   font-size: var(--wm-text-label-size);
   line-height: var(--wm-text-label-line);
   color: var(--wm-color-sub);
 }
 
-.wm-region-search__controls {
+.wm-postcode-layer__error-box {
   display: flex;
   flex-direction: column;
-  gap: var(--wm-space-3);
+  gap: var(--wm-space-2);
+  padding: var(--wm-space-3) var(--wm-space-4);
 }
 
-.wm-region-search__error {
+.wm-postcode-layer__error {
   margin: 0;
   padding: var(--wm-space-3);
   border-radius: var(--wm-radius-md);
@@ -303,92 +297,39 @@ function handleOpenChange(nextOpen: boolean) {
   line-height: var(--wm-text-label-line);
 }
 
-.wm-region-search__guide {
-  display: flex;
-  flex-direction: column;
-  gap: var(--wm-space-1);
-  padding-top: var(--wm-space-2);
-}
-
-.wm-region-search__guide-title {
-  margin: 0;
-  font-size: var(--wm-text-body-size);
-  line-height: var(--wm-text-body-line);
-  font-weight: 700;
-  color: var(--wm-color-ink);
-}
-
-.wm-region-search__guide-desc {
-  margin: 0;
-  font-size: var(--wm-text-label-size);
-  line-height: var(--wm-text-label-line);
-  color: var(--wm-color-sub);
-}
-
-.wm-region-search__results {
-  display: flex;
-  flex-direction: column;
-  gap: var(--wm-space-2);
-}
-
-.wm-region-search__count {
-  margin: 0;
-  font-size: var(--wm-text-body-size);
-  line-height: var(--wm-text-body-line);
-  font-weight: 700;
-  color: var(--wm-color-ink);
-}
-
-.wm-region-search__list {
-  display: flex;
-  flex-direction: column;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.wm-region-search__item {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--wm-space-1);
+.wm-postcode-layer__host {
+  position: relative;
+  z-index: 10;
   width: 100%;
-  padding: var(--wm-space-3);
-  border: 1px solid transparent;
-  border-bottom-color: var(--wm-color-line);
-  border-radius: var(--wm-radius-md);
-  background: transparent;
-  text-align: left;
-  cursor: pointer;
-  transition:
-    background-color var(--wm-transition-fast),
-    border-color var(--wm-transition-fast);
+  min-width: 0;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  pointer-events: auto;
+  touch-action: auto;
 }
 
-.wm-region-search__item:hover {
-  background-color: var(--wm-color-soft);
+.wm-postcode-layer__host :deep(iframe) {
+  z-index: 10;
+  pointer-events: auto;
 }
 
-.wm-region-search__item:focus-visible {
-  outline: var(--wm-focus-width) solid var(--wm-color-focus-ring);
-  outline-offset: var(--wm-focus-offset);
-}
+@media (max-width: 639px) {
+  .wm-postcode-layer {
+    align-items: stretch;
+    padding: 0;
+  }
 
-.wm-region-search__item--selected {
-  border-color: var(--wm-color-brand-primary);
-  background-color: var(--wm-color-brand-surface);
-}
-
-.wm-region-search__road {
-  font-size: var(--wm-text-body-size);
-  line-height: var(--wm-text-body-line);
-  font-weight: 700;
-  color: var(--wm-color-ink);
-}
-
-.wm-region-search__meta {
-  font-size: var(--wm-text-label-size);
-  line-height: var(--wm-text-label-line);
-  color: var(--wm-color-sub);
+  .wm-postcode-layer__panel {
+    width: 100%;
+    max-width: 100%;
+    height: 100dvh;
+    max-height: 100dvh;
+    border-radius: 0;
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
 }
 </style>

@@ -1,5 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import { signupMember } from '../features/auth/api/authApi';
 import {
@@ -7,6 +7,7 @@ import {
   setSignupContextFromExchange,
   useAuthSession,
 } from '../features/auth/composables/useAuthSession';
+import type { KakaoPostcodeOptions } from '../features/auth/utils/addressSearch';
 import { ApiError } from '../types/apiError';
 import MemberSignupView from './MemberSignupView.vue';
 
@@ -15,6 +16,36 @@ vi.mock('../features/auth/api/authApi', () => ({
 }));
 
 const mockedSignupMember = vi.mocked(signupMember);
+
+function stubYeoksamPostcode() {
+  class MockPostcode {
+    private readonly options: KakaoPostcodeOptions;
+    constructor(options: KakaoPostcodeOptions) {
+      this.options = options;
+    }
+    open = vi.fn();
+    embed = (host: HTMLElement) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.dataset.testid = 'mock-kakao-yeoksam';
+      button.textContent = '서울특별시 강남구 테헤란로 212';
+      button.addEventListener('click', () => {
+        this.options.oncomplete({
+          roadAddress: '서울특별시 강남구 테헤란로 212',
+          jibunAddress: '서울특별시 강남구 역삼동 718-5',
+          zonecode: '06220',
+          sido: '서울특별시',
+          sigungu: '강남구',
+          bname: '역삼동',
+          bcode: '1168010100',
+          sigunguCode: '11680',
+        });
+      });
+      host.append(button);
+    };
+  }
+  window.kakao = { Postcode: MockPostcode };
+}
 
 async function mountSignupView() {
   const router = createRouter({
@@ -44,6 +75,12 @@ describe('MemberSignupView (A02)', () => {
   beforeEach(() => {
     clearAuthSession();
     vi.clearAllMocks();
+    stubYeoksamPostcode();
+  });
+
+  afterEach(() => {
+    delete window.kakao;
+    delete window.daum;
   });
 
   it('shows re-authentication guidance when signup context is absent', async () => {
@@ -93,14 +130,10 @@ describe('MemberSignupView (A02)', () => {
     await emailInput.setValue('filled@example.com');
     await wrapper.get('input[name="nickname"]').setValue('육아친구');
 
-    // 활동지역 검색 -> 선택
+    // 활동지역 검색 -> 카카오 우편번호 임베드에서 선택
     await wrapper.get('[data-testid="signup-region-search-button"]').trigger('click');
-    await wrapper.get('[data-testid="region-search-input"] input').setValue('테헤란로 212');
-    await wrapper.get('[data-testid="region-search-submit"]').trigger('click');
     await flushPromises();
-
-    await wrapper.get('[data-testid="region-result-addr-1168010100-1"]').trigger('click');
-    await wrapper.get('[data-testid="region-search-confirm"]').trigger('click');
+    await wrapper.get('[data-testid="mock-kakao-yeoksam"]').trigger('click');
     await flushPromises();
 
     expect((wrapper.get('input[name="region"]').element as HTMLInputElement).value).toBe(
@@ -156,11 +189,8 @@ describe('MemberSignupView (A02)', () => {
 
     await wrapper.get('input[name="nickname"]').setValue('중복닉네임');
     await wrapper.get('[data-testid="signup-region-search-button"]').trigger('click');
-    await wrapper.get('[data-testid="region-search-input"] input').setValue('테헤란로 212');
-    await wrapper.get('[data-testid="region-search-submit"]').trigger('click');
     await flushPromises();
-    await wrapper.get('[data-testid="region-result-addr-1168010100-1"]').trigger('click');
-    await wrapper.get('[data-testid="region-search-confirm"]').trigger('click');
+    await wrapper.get('[data-testid="mock-kakao-yeoksam"]').trigger('click');
     await flushPromises();
     await wrapper.get('input[name="terms_agreed"]').setValue(true);
     await wrapper.get('input[name="privacy_agreed"]').setValue(true);

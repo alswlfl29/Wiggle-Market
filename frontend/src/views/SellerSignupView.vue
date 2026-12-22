@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue';
+import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { UiButton, UiCheckbox, UiStateView, UiTextField } from '../components/ui';
 import { signupSeller } from '../features/auth/api/authApi';
@@ -10,7 +10,7 @@ import {
   useAuthSession,
 } from '../features/auth/composables/useAuthSession';
 import type { SelectedAddress, SellerSelfProfile } from '../features/auth/types';
-import type { AddressSearchProvider } from '../features/auth/utils/addressSearch';
+import { loadKakaoPostcodeScript } from '../features/auth/utils/addressSearch';
 import {
   isValidEmail,
   isValidKoreanPhone,
@@ -18,12 +18,6 @@ import {
   resolveReturnToForRole,
 } from '../features/auth/utils/returnTo';
 import { isApiError } from '../types/apiError';
-
-export interface SellerSignupViewProps {
-  addressSearchProvider?: AddressSearchProvider;
-}
-
-defineProps<SellerSignupViewProps>();
 
 type SellerSignupStep = 1 | 2 | 3 | 4;
 
@@ -95,6 +89,10 @@ const form = reactive({
 const selectedAddress = ref<SelectedAddress | null>(null);
 const addressSheetOpen = ref(false);
 const submitting = ref(false);
+
+onMounted(() => {
+  void loadKakaoPostcodeScript().catch(() => {});
+});
 
 const bannerError = ref<{
   code: string;
@@ -1062,11 +1060,8 @@ function handleGoFirstProductCreate() {
 
     <RegionSearchSheet
       v-model:open="addressSheetOpen"
-      :search-provider="addressSearchProvider"
       sheet-title="판매자 주소 검색"
-      heading="판매자 주소를 찾아주세요"
-      guide-description="도로명 주소를 선택하면 우편번호와 지역 정보가 함께 입력돼요."
-      confirm-label="이 주소 선택"
+      require-postal-code
       @select-address="handleSelectAddress"
     />
   </section>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue';
+import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { UiButton, UiCheckbox, UiStateView, UiTextField } from '../components/ui';
 import { signupMember } from '../features/auth/api/authApi';
@@ -10,7 +10,7 @@ import {
   useAuthSession,
 } from '../features/auth/composables/useAuthSession';
 import type { SelectedRegion } from '../features/auth/types';
-import type { AddressSearchProvider } from '../features/auth/utils/addressSearch';
+import { loadKakaoPostcodeScript } from '../features/auth/utils/addressSearch';
 import {
   isValidEmail,
   isValidKoreanPhone,
@@ -18,12 +18,6 @@ import {
   resolveReturnToForRole,
 } from '../features/auth/utils/returnTo';
 import { isApiError } from '../types/apiError';
-
-export interface MemberSignupViewProps {
-  addressSearchProvider?: AddressSearchProvider;
-}
-
-defineProps<MemberSignupViewProps>();
 
 const router = useRouter();
 const { signupContext } = useAuthSession();
@@ -74,6 +68,10 @@ const form = reactive({
 const selectedRegion = ref<SelectedRegion | null>(null);
 const regionSheetOpen = ref(false);
 const submitting = ref(false);
+
+onMounted(() => {
+  void loadKakaoPostcodeScript().catch(() => {});
+});
 
 const bannerError = ref<{
   code: string;
@@ -505,11 +503,7 @@ function handleRestartLogin() {
       </div>
     </form>
 
-    <RegionSearchSheet
-      v-model:open="regionSheetOpen"
-      :search-provider="addressSearchProvider"
-      @select="handleSelectRegion"
-    />
+    <RegionSearchSheet v-model:open="regionSheetOpen" @select="handleSelectRegion" />
   </section>
 </template>
 

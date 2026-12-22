@@ -1,162 +1,143 @@
-import type { AddressSearchResultItem } from '../types';
+import type { AddressSearchResultItem, SelectedAddress } from '../types';
+import { extractSelectedRegionFromAddress } from './returnTo';
+
+export const KAKAO_POSTCODE_SCRIPT_URL =
+  'https://t1.kakaocdn.net/mapjsapi/bundle/postcode/prod/postcode.v2.js';
 
 export interface KakaoPostcodeData {
+  address?: string;
   roadAddress?: string;
+  autoRoadAddress?: string;
   jibunAddress?: string;
   autoJibunAddress?: string;
+  userSelectedType?: 'R' | 'J' | string;
   zonecode?: string;
   sido?: string;
   sigungu?: string;
   bname?: string;
+  bname1?: string;
   bcode?: string;
   sigunguCode?: string;
+  buildingName?: string;
+  apartment?: 'Y' | 'N' | string;
+}
+
+export interface KakaoPostcodeOptions {
+  oncomplete: (data: KakaoPostcodeData) => void;
+  onclose?: (state: string) => void;
+  onresize?: (size: { width: number; height: number }) => void;
+  width?: string | number;
+  height?: string | number;
+}
+
+export interface KakaoPostcodeInstance {
+  open: (options?: { q?: string; popupTitle?: string; autoClose?: boolean }) => void;
+  embed: (element: HTMLElement, options?: { q?: string; autoClose?: boolean }) => void;
+}
+
+export type KakaoPostcodeConstructor = new (options: KakaoPostcodeOptions) => KakaoPostcodeInstance;
+
+export interface KakaoPostcodeNamespace {
+  Postcode: KakaoPostcodeConstructor;
+}
+
+export interface OpenKakaoPostcodeOptions {
+  popupTitle?: string;
+  requirePostalCode?: boolean;
+  onSelect: (address: SelectedAddress) => void;
+  onError?: (message: string) => void;
 }
 
 declare global {
   interface Window {
-    daum?: {
-      Postcode: new (options: {
-        oncomplete: (data: KakaoPostcodeData) => void;
-        onclose?: (state: string) => void;
-        width?: string | number;
-        height?: string | number;
-      }) => {
-        open: () => void;
-        embed: (element: HTMLElement) => void;
-      };
-    };
+    kakao?: KakaoPostcodeNamespace;
+    daum?: KakaoPostcodeNamespace;
   }
 }
 
-const BUILTIN_ADDRESS_DIRECTORY: readonly AddressSearchResultItem[] = [
-  {
-    id: 'addr-1168010100-1',
-    roadAddress: '서울특별시 강남구 테헤란로 212',
-    jibunAddress: '서울특별시 강남구 역삼동 718-5',
-    zonecode: '06220',
-    sido: '서울특별시',
-    sigungu: '강남구',
-    bname: '역삼동',
-    bcode: '1168010100',
-    sigunguCode: '11680',
-  },
-  {
-    id: 'addr-1168010100-2',
-    roadAddress: '서울특별시 강남구 테헤란로 212길',
-    jibunAddress: '서울특별시 강남구 역삼동',
-    zonecode: '06221',
-    sido: '서울특별시',
-    sigungu: '강남구',
-    bname: '역삼동',
-    bcode: '1168010100',
-    sigunguCode: '11680',
-  },
-  {
-    id: 'addr-1168010500-1',
-    roadAddress: '서울특별시 강남구 영동대로 513',
-    jibunAddress: '서울특별시 강남구 삼성동 159',
-    zonecode: '06164',
-    sido: '서울특별시',
-    sigungu: '강남구',
-    bname: '삼성동',
-    bcode: '1168010500',
-    sigunguCode: '11680',
-  },
-  {
-    id: 'addr-1165010800-1',
-    roadAddress: '서울특별시 서초구 서초대로 396',
-    jibunAddress: '서울특별시 서초구 서초동 1318-2',
-    zonecode: '06619',
-    sido: '서울특별시',
-    sigungu: '서초구',
-    bname: '서초동',
-    bcode: '1165010800',
-    sigunguCode: '11650',
-  },
-  {
-    id: 'addr-1171010100-1',
-    roadAddress: '서울특별시 송파구 올림픽로 300',
-    jibunAddress: '서울특별시 송파구 신천동 29',
-    zonecode: '05551',
-    sido: '서울특별시',
-    sigungu: '송파구',
-    bname: '신천동',
-    bcode: '1171010100',
-    sigunguCode: '11710',
-  },
-  {
-    id: 'addr-1144012000-1',
-    roadAddress: '서울특별시 마포구 양화로 160',
-    jibunAddress: '서울특별시 마포구 동교동 165-4',
-    zonecode: '04050',
-    sido: '서울특별시',
-    sigungu: '마포구',
-    bname: '동교동',
-    bcode: '1144012000',
-    sigunguCode: '11440',
-  },
-  {
-    id: 'addr-4113510900-1',
-    roadAddress: '경기도 성남시 분당구 판교역로 166',
-    jibunAddress: '경기도 성남시 분당구 백현동 532',
-    zonecode: '13529',
-    sido: '경기도',
-    sigungu: '성남시 분당구',
-    bname: '백현동',
-    bcode: '4113510900',
-    sigunguCode: '41135',
-  },
-  {
-    id: 'addr-36110-1',
-    roadAddress: '세종특별자치시 한누리대로 2130',
-    jibunAddress: '세종특별자치시 보람동 626-5',
-    zonecode: '30151',
-    sido: '세종특별자치시',
-    sigungu: '세종특별자치시',
-    bname: '',
-    bcode: '',
-    sigunguCode: '36110',
-  },
-];
+let pendingScriptLoad: Promise<KakaoPostcodeConstructor> | null = null;
 
-export type AddressSearchProvider = (query: string) => Promise<AddressSearchResultItem[]>;
-
-export function defaultAddressSearchProvider(query: string): Promise<AddressSearchResultItem[]> {
-  const normalized = query.trim().toLowerCase();
-  if (!normalized) {
-    return Promise.resolve([]);
+export function getKakaoPostcodeConstructor(): KakaoPostcodeConstructor | null {
+  if (typeof window === 'undefined') {
+    return null;
   }
-
-  const tokens = normalized.split(/\s+/).filter(Boolean);
-  const matches = BUILTIN_ADDRESS_DIRECTORY.filter((item) => {
-    const haystack = [
-      item.roadAddress,
-      item.jibunAddress,
-      item.zonecode,
-      item.sido,
-      item.sigungu,
-      item.bname,
-    ]
-      .join(' ')
-      .toLowerCase();
-    return tokens.every((token) => haystack.includes(token));
-  });
-
-  return Promise.resolve(matches);
+  if (typeof window.kakao?.Postcode === 'function') {
+    return window.kakao.Postcode;
+  }
+  if (typeof window.daum?.Postcode === 'function') {
+    return window.daum.Postcode;
+  }
+  return null;
 }
 
 export function isKakaoPostcodeAvailable(): boolean {
-  return typeof window !== 'undefined' && Boolean(window.daum?.Postcode);
+  return getKakaoPostcodeConstructor() !== null;
+}
+
+export function loadKakaoPostcodeScript(timeoutMs = 15000): Promise<KakaoPostcodeConstructor> {
+  const existing = getKakaoPostcodeConstructor();
+  if (existing) {
+    return Promise.resolve(existing);
+  }
+
+  if (typeof window === 'undefined' || typeof document === 'undefined') {
+    return Promise.reject(new Error('KAKAO_POSTCODE_UNAVAILABLE'));
+  }
+
+  if (pendingScriptLoad) {
+    return pendingScriptLoad;
+  }
+
+  pendingScriptLoad = new Promise<KakaoPostcodeConstructor>((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = KAKAO_POSTCODE_SCRIPT_URL;
+    script.async = true;
+
+    const cleanup = () => {
+      pendingScriptLoad = null;
+    };
+
+    const timer = window.setTimeout(() => {
+      script.remove();
+      cleanup();
+      reject(new Error('KAKAO_POSTCODE_TIMEOUT'));
+    }, timeoutMs);
+
+    script.onload = () => {
+      window.clearTimeout(timer);
+      const constructor = getKakaoPostcodeConstructor();
+      cleanup();
+      if (constructor) {
+        resolve(constructor);
+      } else {
+        script.remove();
+        reject(new Error('KAKAO_POSTCODE_UNAVAILABLE'));
+      }
+    };
+
+    script.onerror = () => {
+      window.clearTimeout(timer);
+      script.remove();
+      cleanup();
+      reject(new Error('KAKAO_POSTCODE_LOAD_FAILED'));
+    };
+
+    document.head.append(script);
+  });
+
+  return pendingScriptLoad;
 }
 
 export function mapKakaoPostcodeToAddressItem(data: KakaoPostcodeData): AddressSearchResultItem {
-  const roadAddress = (data.roadAddress || '').trim();
+  const roadAddress = (data.roadAddress || data.autoRoadAddress || '').trim();
   const jibunAddress = (data.jibunAddress || data.autoJibunAddress || '').trim();
+  const fallbackAddress = (data.address || '').trim();
   const bcode = (data.bcode || '').trim();
   const sigunguCode = (data.sigunguCode || '').trim();
+
   return {
     id: `kakao-${bcode || sigunguCode || Date.now()}`,
-    roadAddress: roadAddress || jibunAddress,
+    roadAddress: roadAddress || fallbackAddress || jibunAddress,
     jibunAddress,
     zonecode: (data.zonecode || '').trim(),
     sido: (data.sido || '').trim(),
@@ -165,4 +146,48 @@ export function mapKakaoPostcodeToAddressItem(data: KakaoPostcodeData): AddressS
     bcode,
     sigunguCode,
   };
+}
+
+function launchKakaoPostcodePopup(
+  Postcode: KakaoPostcodeConstructor,
+  options: OpenKakaoPostcodeOptions,
+): void {
+  new Postcode({
+    oncomplete(data: KakaoPostcodeData) {
+      const mapped = mapKakaoPostcodeToAddressItem(data);
+      const region = extractSelectedRegionFromAddress(mapped);
+      if (!region) {
+        options.onError?.(
+          '선택한 주소에서 활동지역 정보를 확인할 수 없어요. 다른 주소를 선택해 주세요.',
+        );
+        return;
+      }
+      if (options.requirePostalCode && (!mapped.roadAddress || !/^\d{5}$/.test(mapped.zonecode))) {
+        options.onError?.('도로명 주소와 우편번호가 있는 검색 결과를 선택해 주세요.');
+        return;
+      }
+      options.onSelect({
+        ...region,
+        postalCode: mapped.zonecode,
+        roadAddress: mapped.roadAddress,
+      });
+    },
+  }).open(options.popupTitle ? { popupTitle: options.popupTitle } : undefined);
+}
+
+export async function openKakaoPostcodePopup(options: OpenKakaoPostcodeOptions): Promise<void> {
+  const existing = getKakaoPostcodeConstructor();
+  if (existing) {
+    launchKakaoPostcodePopup(existing, options);
+    return;
+  }
+
+  try {
+    const Postcode = await loadKakaoPostcodeScript();
+    launchKakaoPostcodePopup(Postcode, options);
+  } catch {
+    options.onError?.(
+      '카카오 주소 검색을 불러오지 못했어요. 네트워크를 확인하고 다시 시도해 주세요.',
+    );
+  }
 }
