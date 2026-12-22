@@ -2,6 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import { http } from '../lib/http';
+import * as sellerProfileApi from '../features/seller/api/sellerProfileApi';
 import * as checkApi from '../features/sellerProducts/api/sellerProductCheckApi';
 import * as fileApi from '../features/sellerProducts/api/sellerFileApi';
 import * as metaApi from '../features/sellerProducts/api/sellerProductMetaApi';
@@ -339,6 +340,20 @@ describe('SellerProductCreateView', () => {
     vi.setSystemTime(new Date('2026-12-22T10:00:00'));
     uploadSeq = 500;
 
+    vi.spyOn(sellerProfileApi, 'fetchMySellerProfile').mockResolvedValue({
+      id: '2',
+      display_name: '봄봄키즈',
+      customer_phone: '02-0000-0000',
+      introduction: '육아용품 전문',
+      store_url: null,
+      legal_name: '김대표',
+      birth_date_masked: null,
+      postal_code: '06000',
+      road_address: '서울 강남구 테헤란로 1',
+      detail_address: null,
+      created_at: '2026-12-01T00:00:00Z',
+      updated_at: '2026-12-01T00:00:00Z',
+    });
     vi.spyOn(metaApi, 'fetchCategories').mockResolvedValue(MOCK_CATEGORIES);
     vi.spyOn(metaApi, 'fetchCategoryRegistrationPolicy').mockImplementation(async (categoryId) => {
       if (categoryId === '101') return STROLLER_POLICY;
