@@ -165,7 +165,7 @@ test.describe('A01/A02 login, auth callback, and member signup flow (390x844)', 
       route.fulfill({
         status: 200,
         contentType: 'application/javascript',
-        body: `window.__postcodeCalls = 0; window.kakao = { Postcode: class { constructor(options) { this.options = options; } open() { window.__postcodeCalls += 1; if (window.__postcodeCalls === 1) { this.options.oncomplete({ roadAddress: '서울특별시 강남구 테헤란로 212', jibunAddress: '서울특별시 강남구 역삼동 718-5', zonecode: '06220', sido: '서울특별시', sigungu: '강남구', bname: '역삼동', bcode: '1168010100', sigunguCode: '11680' }); } } } };`,
+        body: `window.kakao = { Postcode: class { constructor(options) { this.options = options; } embed(el) { const b = document.createElement('button'); b.type = 'button'; b.dataset.testid = 'mock-kakao-yeoksam'; b.textContent = '서울특별시 강남구 테헤란로 212'; b.onclick = () => this.options.oncomplete({ roadAddress: '서울특별시 강남구 테헤란로 212', jibunAddress: '서울특별시 강남구 역삼동 718-5', zonecode: '06220', sido: '서울특별시', sigungu: '강남구', bname: '역삼동', bcode: '1168010100', sigunguCode: '11680' }); el.append(b); } } };`,
       }),
     );
 
@@ -181,13 +181,16 @@ test.describe('A01/A02 login, auth callback, and member signup flow (390x844)', 
     await page.locator('input[name="email"]').fill('newbie@example.com');
     await page.locator('input[name="nickname"]').fill('꼬물맘');
 
-    // 활동지역 검색 및 선택 (카카오 우편번호 팝업 직접 오픈)
+    // 활동지역 검색 및 선택 (카카오 우편번호 임베드)
     await page.getByTestId('signup-region-search-button').click();
+    await expect(page.getByTestId('region-search-sheet')).toBeVisible();
+    await page.getByTestId('mock-kakao-yeoksam').click();
 
     await expect(page.locator('input[name="region"]')).toHaveValue('서울특별시 강남구 역삼동');
 
-    // 재검색 팝업 취소 시 기존 선택 유지
+    // 재검색 취소 시 기존 선택 유지
     await page.getByTestId('signup-region-search-button').click();
+    await page.getByRole('button', { name: '활동지역 검색 닫기' }).click();
     await expect(page.locator('input[name="region"]')).toHaveValue('서울특별시 강남구 역삼동');
 
     // 주소 선택 직후 /api/v1/regions 미호출 확인
@@ -305,7 +308,7 @@ test.describe('A01/A02 login, auth callback, and member signup flow (390x844)', 
       route.fulfill({
         status: 200,
         contentType: 'application/javascript',
-        body: `window.kakao = { Postcode: class { constructor(options) { this.options = options; } open() { this.options.oncomplete({ roadAddress: '서울특별시 강남구 테헤란로 212', jibunAddress: '서울특별시 강남구 역삼동 718-5', zonecode: '06220', sido: '서울특별시', sigungu: '강남구', bname: '역삼동', bcode: '1168010100', sigunguCode: '11680' }); } } };`,
+        body: `window.kakao = { Postcode: class { constructor(options) { this.options = options; } embed(el) { const b = document.createElement('button'); b.type = 'button'; b.dataset.testid = 'mock-kakao-yeoksam'; b.textContent = '서울특별시 강남구 테헤란로 212'; b.onclick = () => this.options.oncomplete({ roadAddress: '서울특별시 강남구 테헤란로 212', jibunAddress: '서울특별시 강남구 역삼동 718-5', zonecode: '06220', sido: '서울특별시', sigungu: '강남구', bname: '역삼동', bcode: '1168010100', sigunguCode: '11680' }); el.append(b); } } };`,
       }),
     );
 
@@ -314,6 +317,7 @@ test.describe('A01/A02 login, auth callback, and member signup flow (390x844)', 
 
     await page.locator('input[name="nickname"]').fill('중복닉네임');
     await page.getByTestId('signup-region-search-button').click();
+    await page.getByTestId('mock-kakao-yeoksam').click();
     await page.getByTestId('signup-agree-all').click();
 
     // 1) 중복 오류 -> 입력 유지 + 닉네임 인라인 오류

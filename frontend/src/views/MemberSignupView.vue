@@ -3,16 +3,14 @@ import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { UiButton, UiCheckbox, UiStateView, UiTextField } from '../components/ui';
 import { signupMember } from '../features/auth/api/authApi';
+import RegionSearchSheet from '../features/auth/components/RegionSearchSheet.vue';
 import {
   clearSignupContext,
   setAuthenticatedMember,
   useAuthSession,
 } from '../features/auth/composables/useAuthSession';
 import type { SelectedRegion } from '../features/auth/types';
-import {
-  loadKakaoPostcodeScript,
-  openKakaoPostcodePopup,
-} from '../features/auth/utils/addressSearch';
+import { loadKakaoPostcodeScript } from '../features/auth/utils/addressSearch';
 import {
   isValidEmail,
   isValidKoreanPhone,
@@ -68,7 +66,7 @@ const form = reactive({
 });
 
 const selectedRegion = ref<SelectedRegion | null>(null);
-const openingRegionSearch = ref(false);
+const regionSheetOpen = ref(false);
 const submitting = ref(false);
 
 onMounted(() => {
@@ -226,22 +224,8 @@ function applyApiFieldErrors(
   return mappedAny;
 }
 
-async function handleOpenRegionSearch() {
-  if (openingRegionSearch.value) {
-    return;
-  }
-  openingRegionSearch.value = true;
-  try {
-    await openKakaoPostcodePopup({
-      popupTitle: '활동지역 검색',
-      onSelect: handleSelectRegion,
-      onError(message) {
-        fieldErrors.region = message;
-      },
-    });
-  } finally {
-    openingRegionSearch.value = false;
-  }
+function handleOpenRegionSearch() {
+  regionSheetOpen.value = true;
 }
 
 function handleSelectRegion(region: SelectedRegion) {
@@ -450,7 +434,6 @@ function handleRestartLogin() {
             variant="solid"
             size="large"
             block
-            :loading="openingRegionSearch"
             data-testid="signup-region-search-button"
             @click="handleOpenRegionSearch"
           >
@@ -519,6 +502,8 @@ function handleRestartLogin() {
         </UiButton>
       </div>
     </form>
+
+    <RegionSearchSheet v-model:open="regionSheetOpen" @select="handleSelectRegion" />
   </section>
 </template>
 

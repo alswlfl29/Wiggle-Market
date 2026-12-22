@@ -80,7 +80,7 @@ test.describe('A03 seller login, stepped signup, and completion flow (390x844)',
       route.fulfill({
         status: 200,
         contentType: 'application/javascript',
-        body: `window.kakao = { Postcode: class { constructor(options) { this.options = options; } open() { this.options.oncomplete({ roadAddress: '서울특별시 강남구 테헤란로 212', jibunAddress: '서울특별시 강남구 역삼동 718-5', zonecode: '06220', sido: '서울특별시', sigungu: '강남구', bname: '역삼동', bcode: '1168010100', sigunguCode: '11680' }); } } };`,
+        body: `window.kakao = { Postcode: class { constructor(options) { this.options = options; } embed(el) { const b = document.createElement('button'); b.type = 'button'; b.dataset.testid = 'mock-kakao-yeoksam'; b.textContent = '서울특별시 강남구 테헤란로 212'; b.onclick = () => this.options.oncomplete({ roadAddress: '서울특별시 강남구 테헤란로 212', jibunAddress: '서울특별시 강남구 역삼동 718-5', zonecode: '06220', sido: '서울특별시', sigungu: '강남구', bname: '역삼동', bcode: '1168010100', sigunguCode: '11680' }); el.append(b); } } };`,
       }),
     );
 
@@ -92,6 +92,7 @@ test.describe('A03 seller login, stepped signup, and completion flow (390x844)',
     await expect(page.locator('input[name="nickname"]')).toHaveCount(0);
     await page.locator('input[name="birth_date"]').fill('1990-05-12');
     await page.getByTestId('seller-address-search-button').click();
+    await page.getByTestId('mock-kakao-yeoksam').click();
     await page.locator('input[name="detail_address"]').fill('2층');
     await page.getByTestId('seller-step1-next-button').click();
 
@@ -219,7 +220,7 @@ test.describe('A03 seller login, stepped signup, and completion flow (390x844)',
       route.fulfill({
         status: 200,
         contentType: 'application/javascript',
-        body: `window.kakao = { Postcode: class { constructor(options) { this.options = options; } open() { this.options.oncomplete({ roadAddress: '서울특별시 강남구 테헤란로 212', jibunAddress: '서울특별시 강남구 역삼동 718-5', zonecode: '06220', sido: '서울특별시', sigungu: '강남구', bname: '역삼동', bcode: '1168010100', sigunguCode: '11680' }); } } };`,
+        body: `window.kakao = { Postcode: class { constructor(options) { this.options = options; } embed(el) { const b = document.createElement('button'); b.type = 'button'; b.dataset.testid = 'mock-kakao-yeoksam'; b.textContent = '서울특별시 강남구 테헤란로 212'; b.onclick = () => this.options.oncomplete({ roadAddress: '서울특별시 강남구 테헤란로 212', jibunAddress: '서울특별시 강남구 역삼동 718-5', zonecode: '06220', sido: '서울특별시', sigungu: '강남구', bname: '역삼동', bcode: '1168010100', sigunguCode: '11680' }); el.append(b); } } };`,
       }),
     );
 
@@ -227,6 +228,7 @@ test.describe('A03 seller login, stepped signup, and completion flow (390x844)',
     await expect(page).toHaveURL('/signup/seller');
 
     await page.getByTestId('seller-address-search-button').click();
+    await page.getByTestId('mock-kakao-yeoksam').click();
     await page.getByTestId('seller-step1-next-button').click();
 
     await page.locator('input[name="display_name"]').fill('봄봄키즈');

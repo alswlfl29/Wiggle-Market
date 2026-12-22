@@ -3,16 +3,14 @@ import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { UiButton, UiCheckbox, UiStateView, UiTextField } from '../components/ui';
 import { signupSeller } from '../features/auth/api/authApi';
+import RegionSearchSheet from '../features/auth/components/RegionSearchSheet.vue';
 import {
   clearSignupContext,
   setAuthenticatedMember,
   useAuthSession,
 } from '../features/auth/composables/useAuthSession';
 import type { SelectedAddress, SellerSelfProfile } from '../features/auth/types';
-import {
-  loadKakaoPostcodeScript,
-  openKakaoPostcodePopup,
-} from '../features/auth/utils/addressSearch';
+import { loadKakaoPostcodeScript } from '../features/auth/utils/addressSearch';
 import {
   isValidEmail,
   isValidKoreanPhone,
@@ -89,7 +87,7 @@ const form = reactive({
 });
 
 const selectedAddress = ref<SelectedAddress | null>(null);
-const openingAddressSearch = ref(false);
+const addressSheetOpen = ref(false);
 const submitting = ref(false);
 
 onMounted(() => {
@@ -420,23 +418,8 @@ function handleGoToStep(step: 1 | 2 | 3) {
   currentStep.value = step;
 }
 
-async function handleOpenAddressSearch() {
-  if (openingAddressSearch.value) {
-    return;
-  }
-  openingAddressSearch.value = true;
-  try {
-    await openKakaoPostcodePopup({
-      popupTitle: '판매자 주소 검색',
-      requirePostalCode: true,
-      onSelect: handleSelectAddress,
-      onError(message) {
-        fieldErrors.address = message;
-      },
-    });
-  } finally {
-    openingAddressSearch.value = false;
-  }
+function handleOpenAddressSearch() {
+  addressSheetOpen.value = true;
 }
 
 function handleSelectAddress(address: SelectedAddress) {
@@ -733,7 +716,6 @@ function handleGoFirstProductCreate() {
               variant="solid"
               size="large"
               block
-              :loading="openingAddressSearch"
               data-testid="seller-address-search-button"
               @click="handleOpenAddressSearch"
             >
@@ -1075,6 +1057,13 @@ function handleGoFirstProductCreate() {
         </div>
       </div>
     </div>
+
+    <RegionSearchSheet
+      v-model:open="addressSheetOpen"
+      sheet-title="판매자 주소 검색"
+      require-postal-code
+      @select-address="handleSelectAddress"
+    />
   </section>
 </template>
 
