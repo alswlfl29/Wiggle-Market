@@ -105,9 +105,25 @@ public class RegionService {
    */
   public ResolvedMemberRegion resolveForSellerRegistration(
       String rawRegionCode, String rawRegionLevel) {
+    return resolveForSeller(
+        rawRegionCode, rawRegionLevel, "seller.region_code", "seller.region_level");
+  }
+
+  /**
+   * SELLER-02 내 업체 프로필 수정용 지역 코드 매핑.
+   *
+   * <p>형식·필수 오류는 {@code 400 INVALID_INPUT}({@code region_code}/{@code region_level})으로, 미등록 코드 또는
+   * 단계 불일치는 SELLER-02 계약에 따라 {@code 422 REGION_MAPPING_FAILED}로 반환한다.
+   */
+  public ResolvedMemberRegion resolveForSellerProfileUpdate(
+      String rawRegionCode, String rawRegionLevel) {
+    return resolveForSeller(rawRegionCode, rawRegionLevel, "region_code", "region_level");
+  }
+
+  private ResolvedMemberRegion resolveForSeller(
+      String rawRegionCode, String rawRegionLevel, String codeField, String levelField) {
     ValidatedRegionInput input =
-        validateCodeAndLevel(
-            rawRegionCode, rawRegionLevel, "seller.region_code", "seller.region_level");
+        validateCodeAndLevel(rawRegionCode, rawRegionLevel, codeField, levelField);
     Region matched = findVerifiedRegionOrNull(input.code(), input.level());
     if (matched == null) {
       throw new ApiException(
@@ -115,9 +131,7 @@ public class RegionService {
           MetaErrorCode.REGION_MAPPING_FAILED.defaultMessage(),
           List.of(
               new FieldErrorItem(
-                  "seller.region_code",
-                  "REGION_MAPPING_FAILED",
-                  "등록되지 않은 지역 코드이거나 지역 단계가 일치하지 않습니다.")));
+                  codeField, "REGION_MAPPING_FAILED", "등록되지 않은 지역 코드이거나 지역 단계가 일치하지 않습니다.")));
     }
 
     return new ResolvedMemberRegion(matched.id(), matched.name());

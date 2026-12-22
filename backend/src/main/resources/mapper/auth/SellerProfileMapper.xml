@@ -50,4 +50,20 @@
     FROM seller_profiles
     WHERE member_id = #{memberId}
   </select>
+
+  <update id="updateSellerProfile">
+    UPDATE seller_profiles
+    SET
+      legal_name = #{legalName},
+      birth_date_enc = #{birthDateEnc},
+      postal_code = #{postalCode},
+      road_address_enc = #{roadAddressEnc},
+      detail_address_enc = #{detailAddressEnc},
+      display_name = #{displayName},
+      store_url = #{storeUrl},
+      introduction = #{introduction},
+      customer_phone = #{customerPhone},
+      updated_at = #{updatedAt}
+    WHERE member_id = #{memberId}
+  </update>
 </mapper>

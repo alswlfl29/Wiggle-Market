@@ -74,4 +74,10 @@
       #{region}
     )
   </insert>
+
+  <update id="updateRegion">
+    UPDATE members
+    SET region = #{region}
+    WHERE id = #{memberId}
+  </update>
 </mapper>
