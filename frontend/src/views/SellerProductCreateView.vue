@@ -4,11 +4,14 @@ import { useRouter } from 'vue-router';
 import { UiButton, UiStickyActionBar, UiTopNavigation } from '../components/ui';
 import BasicSaleStep from '../features/sellerProducts/components/BasicSaleStep.vue';
 import CategorySelectStep from '../features/sellerProducts/components/CategorySelectStep.vue';
+import CertificationInputStep from '../features/sellerProducts/components/CertificationInputStep.vue';
+import CertificationResultView from '../features/sellerProducts/components/CertificationResultView.vue';
 import ProductDetailsStep from '../features/sellerProducts/components/ProductDetailsStep.vue';
 import ProductNoticeStep from '../features/sellerProducts/components/ProductNoticeStep.vue';
 import RegistrationStepHeader from '../features/sellerProducts/components/RegistrationStepHeader.vue';
 import UpcomingStepPlaceholder from '../features/sellerProducts/components/UpcomingStepPlaceholder.vue';
 import { useProductRegistrationForm } from '../features/sellerProducts/composables/useProductRegistrationForm';
+import { classifyAssessmentOutcome } from '../features/sellerProducts/utils/certificationCheck';
 
 const router = useRouter();
 
@@ -29,14 +32,25 @@ const {
   draft,
   basicErrors,
   productErrors,
+  certificationErrors,
   noticeErrors,
   stepBannerError,
+  certificationSubView,
+  checkAssessment,
+  checkLoading,
+  checkRequestError,
+  checkInvalidatedNotice,
+  canProceedCertificationStep,
   loadCategories,
   selectCategory,
   updateBasicField,
   getDynamicFieldValue,
   updateDynamicField,
   updateCertificationField,
+  updateCertificationModelField,
+  openCertificationInput,
+  openCertificationResult,
+  runProductCheck,
   goNext,
   goPrevious,
   goToStep,
@@ -44,6 +58,46 @@ const {
 
 const isFirstStep = computed(() => currentStepIndex.value === 0);
 const isLastStep = computed(() => currentStep.value.id === 'review');
+const isCertificationStep = computed(() => currentStep.value.id === 'certification');
+const isCertificationResultView = computed(
+  () => isCertificationStep.value && certificationSubView.value === 'result',
+);
+
+const certOutcome = computed(() =>
+  isCertificationResultView.value
+    ? classifyAssessmentOutcome(checkAssessment.value, checkRequestError.value)
+    : null,
+);
+
+const topNavTitle = computed(() => {
+  if (isCertificationResultView.value) {
+    return certOutcome.value?.topTitle ?? '인증 조회 결과';
+  }
+  return currentStep.value.topTitle;
+});
+
+const primaryButtonLabel = computed(() => {
+  if (isLastStep.value) {
+    return '최종 등록 (#153 연동 예정)';
+  }
+  if (isCertificationStep.value) {
+    if (isCertificationResultView.value) {
+      return certOutcome.value?.bottomCtaLabel ?? '조회 결과 확인 필요';
+    }
+    return '공식 인증·리콜 정보 조회';
+  }
+  return currentStep.value.nextButtonLabel;
+});
+
+const isPrimaryLoading = computed(() => {
+  if (currentStep.value.id === 'category') {
+    return policyLoading.value;
+  }
+  if (isCertificationStep.value) {
+    return checkLoading.value;
+  }
+  return false;
+});
 
 const isPrimaryDisabled = computed(() => {
   if (isLastStep.value) {
@@ -51,6 +105,12 @@ const isPrimaryDisabled = computed(() => {
   }
   if (currentStep.value.id === 'category') {
     return !canProceedCategoryStep.value;
+  }
+  if (isCertificationStep.value) {
+    if (isCertificationResultView.value) {
+      return !canProceedCertificationStep.value;
+    }
+    return !policyReadiness.value.ready || checkLoading.value;
   }
   return !policyReadiness.value.ready;
 });
@@ -67,7 +127,11 @@ function handleRetryPolicy() {
   }
 }
 
-function handleNext() {
+function handlePrimaryAction() {
+  if (isCertificationStep.value && !isCertificationResultView.value) {
+    void runProductCheck();
+    return;
+  }
   goNext();
 }
 
@@ -80,7 +144,7 @@ onMounted(() => {
   <div class="wm-seller-product-create">
     <div class="wm-seller-product-create__top">
       <UiTopNavigation
-        :title="currentStep.topTitle"
+        :title="topNavTitle"
         :show-back="true"
         back-label="이전 단계로 이동"
         @back="handleTopBack"
@@ -89,6 +153,7 @@ onMounted(() => {
 
     <div class="wm-seller-product-create__body">
       <RegistrationStepHeader
+        v-if="!isCertificationResultView"
         :step-number="currentStep.stepNumber"
         :total-steps="totalSteps"
         :progress-label="currentStep.progressLabel"
@@ -137,6 +202,36 @@ onMounted(() => {
         @go-to-category="goToStep('category')"
       />
 
+      <template v-else-if="currentStep.id === 'certification'">
+        <CertificationResultView
+          v-if="isCertificationResultView"
+          :assessment="checkAssessment"
+          :request-error="checkRequestError"
+          :loading="checkLoading"
+          :selected-category-label="selectedCategoryPath?.fullLabel ?? null"
+          :draft="draft"
+          @retry="runProductCheck"
+          @edit-certification="openCertificationInput"
+          @edit-details="goToStep('details')"
+        />
+
+        <CertificationInputStep
+          v-else
+          :policy="policy"
+          :draft="draft"
+          :errors="certificationErrors"
+          :selected-category-label="selectedCategoryPath?.fullLabel ?? null"
+          :loading="checkLoading"
+          :invalidated-notice="checkInvalidatedNotice"
+          :last-assessment="checkAssessment"
+          :last-request-error="checkRequestError"
+          @update-certification="updateCertificationField"
+          @update-model-field="updateCertificationModelField"
+          @go-to-details="goToStep('details')"
+          @view-last-result="openCertificationResult"
+        />
+      </template>
+
       <ProductNoticeStep
         v-else-if="currentStep.id === 'notice'"
         :policy="policy"
@@ -154,14 +249,13 @@ onMounted(() => {
         :policy-block-reason="policyReadiness.reason"
         :selected-category-label="selectedCategoryPath?.fullLabel ?? null"
         :draft="draft"
-        @update-certification="updateCertificationField"
       />
     </div>
 
     <UiStickyActionBar :with-bottom-nav="false">
       <div class="wm-seller-product-create__actions">
         <UiButton
-          v-if="!isFirstStep"
+          v-if="!isFirstStep && !isCertificationResultView"
           type="button"
           variant="outlined"
           tone="neutral"
@@ -177,12 +271,12 @@ onMounted(() => {
           tone="brand"
           size="large"
           full-width
-          :loading="currentStep.id === 'category' && policyLoading"
+          :loading="isPrimaryLoading"
           :disabled="isPrimaryDisabled"
           data-testid="step-next-button"
-          @click="handleNext"
+          @click="handlePrimaryAction"
         >
-          {{ isLastStep ? '최종 등록 (#153 연동 예정)' : currentStep.nextButtonLabel }}
+          {{ primaryButtonLabel }}
         </UiButton>
       </div>
     </UiStickyActionBar>

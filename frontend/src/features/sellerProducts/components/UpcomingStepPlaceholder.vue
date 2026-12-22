@@ -1,15 +1,10 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { UiBadge, UiSelect, UiTextField, type UiSelectOption } from '../../../components/ui';
-import type {
-  CertificationDraft,
-  ProductRegistrationDraft,
-  RegistrationPolicy,
-  RegistrationStepId,
-} from '../types';
+import { UiBadge } from '../../../components/ui';
+import type { ProductRegistrationDraft, RegistrationPolicy, RegistrationStepId } from '../types';
 
 export interface UpcomingStepPlaceholderProps {
-  stepId: Extract<RegistrationStepId, 'images' | 'description' | 'certification' | 'review'>;
+  stepId: Extract<RegistrationStepId, 'images' | 'description' | 'review'>;
   policy: RegistrationPolicy | null;
   policyReady: boolean;
   policyBlockReason: string | null;
@@ -18,31 +13,6 @@ export interface UpcomingStepPlaceholderProps {
 }
 
 const props = defineProps<UpcomingStepPlaceholderProps>();
-
-const emit = defineEmits<{
-  updateCertification: [key: keyof CertificationDraft, value: string];
-}>();
-
-const certificationOptions = computed<UiSelectOption[]>(() => {
-  if (!props.policy) {
-    return [];
-  }
-  return props.policy.certification_types.map((item) => ({
-    label: item.certification_type,
-    value: item.certification_type,
-  }));
-});
-
-const selectedCertificationPolicy = computed(() => {
-  if (!props.policy || !props.draft.certification.certificationType) {
-    return null;
-  }
-  return (
-    props.policy.certification_types.find(
-      (item) => item.certification_type === props.draft.certification.certificationType,
-    ) ?? null
-  );
-});
 
 const formattedUnitPrice = computed(() => {
   const raw = props.draft.basic.unitPrice.trim();
@@ -75,39 +45,6 @@ const formattedUnitPrice = computed(() => {
           Tiptap 상세설명 편집기와 모바일 미리보기는 다음 작업(#143)에서 연결돼요. 다음 버튼을 눌러
           5단계 상품 주요정보 동적 양식을 계속 작성할 수 있어요.
         </p>
-      </div>
-    </template>
-
-    <template v-else-if="stepId === 'certification'">
-      <div class="wm-upcoming-card">
-        <UiBadge tone="neutral" size="small">사전 검사 연동 예정 · #142</UiBadge>
-        <h2 class="wm-upcoming-card__title">인증정보 입력</h2>
-        <p class="wm-upcoming-card__desc">
-          공식 인증·국내외 리콜 사전 검사 화면은 다음 작업(#142)에서 연결돼요. 아래에서 인증 유형과
-          번호를 미리 입력해 두면 7단계 상품정보제공고시에 자동으로 반영됩니다.
-        </p>
-      </div>
-
-      <div v-if="policy && policy.certification_types.length > 0" class="wm-cert-fields">
-        <UiSelect
-          id="wm-cert-type"
-          :model-value="draft.certification.certificationType"
-          label="인증 유형"
-          placeholder="인증 유형을 선택해 주세요"
-          :options="certificationOptions"
-          :hint="selectedCertificationPolicy?.guidance"
-          @update:model-value="emit('updateCertification', 'certificationType', $event)"
-        />
-
-        <UiTextField
-          id="wm-cert-number"
-          :model-value="draft.certification.certificationNumber"
-          label="인증·신고번호"
-          placeholder="인증번호를 입력해 주세요"
-          :required="selectedCertificationPolicy?.number_required ?? false"
-          clearable
-          @update:model-value="emit('updateCertification', 'certificationNumber', $event)"
-        />
       </div>
     </template>
 
@@ -206,12 +143,6 @@ const formattedUnitPrice = computed(() => {
   font-size: var(--wm-text-label-size);
   line-height: var(--wm-text-label-line);
   color: var(--wm-color-sub);
-}
-
-.wm-cert-fields {
-  display: flex;
-  flex-direction: column;
-  gap: var(--wm-space-4);
 }
 
 .wm-summary-list {

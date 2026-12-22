@@ -187,6 +187,161 @@ export interface PolicyReconcileSummary {
   resetCertification: boolean;
 }
 
+export type CheckResultStatus = 'SUCCESS' | 'EMPTY' | 'UNSUPPORTED' | 'ERROR';
+export type CheckMatchStatus = 'MATCH' | 'MISMATCH' | 'INDETERMINATE' | 'NOT_APPLICABLE';
+export type CheckDifferenceSeverity = 'BLOCKING' | 'MINOR';
+
+export interface ProductCheckQueryCondition {
+  key: string;
+  value: string;
+}
+
+export interface ProductCheckSource {
+  provider: string;
+  api_id: string;
+  endpoint?: string | null;
+  display_name: string;
+  query_conditions?: ProductCheckQueryCondition[];
+  external_result_code?: string | null;
+}
+
+export interface CertificationOfficialRecord {
+  record_id?: string | null;
+  certification_number: string | null;
+  first_certification_number?: string | null;
+  certification_division?: string | null;
+  certification_status_raw?: string | null;
+  certification_status?: 'VALID' | 'INVALID' | 'UNKNOWN' | string | null;
+  certification_organ?: string | null;
+  certified_on?: string | null;
+  registered_on?: string | null;
+  product_name?: string | null;
+  brand_name?: string | null;
+  model_name?: string | null;
+  derivation_models?: string[];
+  category_name?: string | null;
+  import_division?: string | null;
+  manufacturer?: string | null;
+  manufacturer_country?: string | null;
+  importer?: string | null;
+  image_urls?: string[];
+}
+
+export interface DomesticRecallOfficialRecord {
+  record_id?: string | null;
+  scope?: 'DOMESTIC' | string | null;
+  product_name?: string | null;
+  brand_name?: string | null;
+  model_names?: string[];
+  model_name_raw?: string | null;
+  certification_numbers?: string[];
+  category_name?: string | null;
+  recall_type?: string | null;
+  recall_means?: string | null;
+  company_division?: string | null;
+  company_name?: string | null;
+  manufacturer?: string | null;
+  making_country?: string | null;
+  published_on?: string | null;
+  hazard_summary?: string | null;
+  accident_info?: string | null;
+  consumer_action?: string | null;
+}
+
+export interface ForeignRecallOfficialRecord {
+  record_id?: string | null;
+  scope?: 'FOREIGN' | string | null;
+  product_name?: string | null;
+  brand_name?: string | null;
+  model_names?: string[];
+  model_name_raw?: string | null;
+  manufacturer?: string | null;
+  making_country?: string | null;
+  recall_type?: string | null;
+  recall_means?: string | null;
+  published_country?: string | null;
+  published_organ?: string | null;
+  published_on?: string | null;
+  registered_on?: string | null;
+  hazard_summary?: string | null;
+  accident_info?: string | null;
+  consumer_action?: string | null;
+  product_description?: string | null;
+  reference_url?: string | null;
+  image_urls?: string[];
+}
+
+export interface CheckDifference {
+  field: string;
+  severity: CheckDifferenceSeverity | string;
+  blocking: boolean;
+  seller_value: string | null;
+  official_value: string | null;
+  reason_code: string;
+  message: string;
+}
+
+export interface ProductCertificationCheck {
+  check_kind: 'CERTIFICATION';
+  result_status: CheckResultStatus;
+  match_status: CheckMatchStatus;
+  checked_at: string | null;
+  restriction_found: boolean | null;
+  source: ProductCheckSource | null;
+  official_records: CertificationOfficialRecord[];
+  differences: CheckDifference[];
+}
+
+export interface ProductRecallScopeCheck<T> {
+  result_status: CheckResultStatus;
+  match_status: CheckMatchStatus;
+  restriction_found: boolean | null;
+  checked_at: string | null;
+  source: ProductCheckSource | null;
+  official_records: T[];
+  differences: CheckDifference[];
+}
+
+export interface ProductRecallCheck {
+  check_kind: 'RECALL';
+  result_status: CheckResultStatus;
+  match_status: CheckMatchStatus;
+  checked_at: string | null;
+  restriction_found: boolean | null;
+  domestic: ProductRecallScopeCheck<DomesticRecallOfficialRecord> | null;
+  foreign: ProductRecallScopeCheck<ForeignRecallOfficialRecord> | null;
+}
+
+export interface ProductCheckRequest {
+  category_id: string;
+  name: string;
+  model_name: string | null;
+  derivative_model: string | null;
+  manufacturer: string | null;
+  certification_type: string;
+  certification_number: string | null;
+}
+
+export interface ProductCheckInputs {
+  category_id: string;
+  name: string;
+  model_name: string | null;
+  derivative_model?: string | null;
+  manufacturer: string | null;
+  certification_type: string;
+  certification_number: string | null;
+}
+
+export interface ProductCheckAssessment {
+  inputs: ProductCheckInputs;
+  checks: Array<ProductCertificationCheck | ProductRecallCheck>;
+  registration_allowed: boolean;
+  blocking_codes: string[];
+  guidance: string[];
+}
+
+export type CertificationStepSubView = 'input' | 'result';
+
 export function createEmptyProductRegistrationDraft(): ProductRegistrationDraft {
   return {
     parentCategoryId: null,
