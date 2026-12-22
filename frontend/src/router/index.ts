@@ -19,7 +19,7 @@ export default createRouter({
     {
       path: '/ticketing',
       name: 'ticketing',
-      component: () => import('../views/RouteShellView.vue'),
+      component: () => import('../views/TicketingListView.vue'),
       meta: {
         title: '티켓팅',
         description: '오늘 오픈하는 육아용품 티켓팅 목록 영역입니다.',
@@ -38,6 +38,7 @@ export default createRouter({
         description: '상품 상세 정보와 하단 고정 구매 액션 영역입니다.',
         showBack: true,
         backTo: '/ticketing',
+        preferHistoryBack: true,
         showBottomNav: false,
         hasStickyAction: true,
         navKey: 'ticketing',
@@ -197,7 +198,7 @@ export default createRouter({
     {
       path: '/trades',
       name: 'trades',
-      component: () => import('../views/RouteShellView.vue'),
+      component: () => import('../views/TradeListView.vue'),
       meta: {
         title: '나눔·중고',
         description: '우리 동네 나눔·중고 거래 목록 영역입니다.',
@@ -229,6 +230,7 @@ export default createRouter({
         description: '우리 동네 나눔·중고 물품 상세 영역입니다.',
         showBack: true,
         backTo: '/trades',
+        preferHistoryBack: true,
         showBottomNav: false,
         navKey: 'trade',
       },
