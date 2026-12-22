@@ -69,6 +69,16 @@ DB 없는 골격 실행은 `SPRING_PROFILES_ACTIVE=bootstrap ./mvnw spring-boot:
 - F01/F06/F07은 `PRODUCT-01`로 본인 판매글을 조회한다. 상태 건수는 서버 응답을 사용하고 질문 필터는 서로 겹칠 수 있다. 검색·기간·필터는 URL, 복귀 페이지 수·스크롤·미제출 검색어는 일시 메모리로 유지하며 복귀 시 데이터를 다시 조회한다.
 - `/seller/sales/:saleId/orders`·`questions`는 `PRODUCT-06/08`로 소유권과 선택 판매글·건수를 확인하는 진입 화면이다. 주문 목록·상세(`PRODUCT-06/07`, #145)는 `/seller/sales/:saleId/orders[/:orderId]`에서 마스킹된 수령정보만 표시하며 업체 취소 액션은 없다. 질문 목록·답변은 #146에서 연결한다. 상품 등록·수정 폼은 기존 후속 이슈(#124·#153) 범위이며 이번에는 진입 경로와 수정 제한 안내를 제공한다.
 
+### 시작 전 상품·판매 통합 수정 (#152)
+
+- 2026-12-22 · JDK 21.0.13.1: `backend/`의 `./mvnw verify` 376개 통과(상품 등록·수정 서비스 31개, HTTP MockMvc 7개 포함). 양쪽 version 충돌·검사/잠금 대기 중 기존 시작 시각 경과·미래 시작일로 우회·주문 생성·기존 취소 주문·검사/파일/정책 변경·저장 실패 시 롤백 요청을 대역으로 확인했다.
+- `./mvnw -Dtest=ProductRegistrationMapperReadOnlyIT test`는 기존 로컬 `.env`를 `spring.config.import`로 참조해 실제 MySQL에서 1개 통과했다. SELECT 및 EXPLAIN으로 새 조회·잠금·조건부 수정·연관행 삭제 SQL의 바인딩/실행 계획을 확인했으며 데이터·스키마는 변경하지 않았다.
+- 사용자 승인 후 `./mvnw -Dtest=ProductSaleMySqlIT -Dproduct152.mysql.write=true test`를 기존 `.env`의 `spring.config.import` 참조로 실행했다. MySQL 8.4.13에서 13개 통과(실패·오류·건너뜀 0). 운영 상품 등록·수정/주문 생성 서비스·MyBatis·실제 트랜잭션을 사용하고 외부 인증·리콜 응답과 검사 시각만 대역으로 제어했다.
+- 두 편집 요청 중 한 건만 전체 커밋, products/sales 잠금 대기 중 시작 시각 경과, 주문 커밋 후 수정 거부(확보/판매 집계가 0으로 복원된 만료 주문 포함), 수정 커밋을 기다린 주문의 최신 가격·스냅샷 반영을 확인했다. 잠금 대기는 `performance_schema.data_lock_waits`에서 생성한 행 범위로 확인했다. 저장 후반의 실제 중복 키 오류 및 명시적 롤백 뒤 상품·판매·이미지·검사·양쪽 version·시각 전체 보존과 다른 연결에서 미커밋 변경이 보이지 않는 것도 확인했다.
+- 고유 실행 식별자의 검증용 회원·역할·업체·품목 정책·파일 메타데이터·상품·판매·확보·주문만 생성한다. 모든 테스트 스레드 종료 후 생성한 ID/판매자 범위만 정리하며, 관련 17개 테이블의 기존 행별 지문 보존·검증 데이터 잔여 0을 확인했다. 기존 행 원문/시크릿은 출력하지 않고 다른 작업 폴더·프로세스·DB 스키마·FK·AUTO_INCREMENT 설정을 변경하지 않는다. 사용한 자동 증가 번호의 빈 구간은 남는다.
+- 2026-12-22: `./mvnw -Dtest=ProductSaleHttpExternalIT -Dproduct152.http.write=true -Dspring.config.import=optional:file:<기존 .env>[.properties] test`로 실제 임베디드 HTTP 서버(Tomcat 무작위 포트)·MySQL 8.4.13·SafetyKorea 인증/국내외 리콜 실호출 3개 통과. 무인증 401·구매자 403·CSRF 누락 403, PRODUCT-02 검사(인증 SUCCESS/MATCH, 리콜 EMPTY), 등록 201, 올바른 version 수정 200(양쪽 version 2), 오래된 version 409(기존값 보존)를 확인했다. 검증용 회원·품목·상품·판매·파일만 만들고 종료 시 모두 삭제했다(잔여 0).
+- 한계: 네이버 OAuth 로그인은 대화형이라 실호출하지 않았고, 세션 쿠키는 앱의 토큰 서비스로 검증용 회원에게 발급했다. 공개된 실제 인증번호·모델명(`product152.cert`/`product152.model`로 변경 가능)을 조회에 사용했고 데이터는 저장하지 않았다. `ProductSaleHttpExternalIT`도 기본 `verify`에서는 실행되지 않는다.
+
 ### CI와 사람 검토
 
 로컬 설치·검증이 재현되면 같은 런타임·잠금 파일·명령으로 `.github/workflows/ci.yml`을 구성하고 PR·기본 브랜치 업로드 시 검증합니다. 빈 검사로 통과 처리하지 않으며 의도적인 실패가 감지되는지 확인한 뒤 필수 체크를 설정합니다.
