@@ -1,6 +1,8 @@
 import { flushPromises, mount } from '@vue/test-utils';
+import { nextTick } from 'vue';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { clearAuthSession } from '../features/auth/composables/useAuthSession';
 import type { OrderDetail, PaymentSession } from '../features/orders/types';
 import { ApiError } from '../types/apiError';
 import OrderPaymentView from './OrderPaymentView.vue';
@@ -223,11 +225,25 @@ describe('OrderPaymentView', () => {
       requires_result_check: true,
     };
     fetchOrderDetailMock.mockResolvedValueOnce({ order: unknownOrder, serverTime: SERVER_TIME });
+    recheckOrderPaymentResultMock.mockResolvedValueOnce({
+      data: {
+        order: unknownOrder,
+        result: 'CHECK_REQUIRED',
+        next_check_after_seconds: 5,
+      },
+      httpStatus: 202,
+      serverTime: SERVER_TIME,
+    });
 
     const unknownMount = await mountOrderPayment('/orders/902/payment');
     expect(fetchPaymentSessionMock).not.toHaveBeenCalled();
+    expect(recheckOrderPaymentResultMock).toHaveBeenCalledWith('902', expect.any(AbortSignal));
     expect(unknownMount.wrapper.find('[data-testid="toss-pay-button"]').exists()).toBe(false);
     expect(unknownMount.wrapper.find('[data-testid="payment-checking-card"]').exists()).toBe(true);
+    expect(unknownMount.wrapper.find('[data-testid="next-check-hint"]').text()).toContain(
+      '약 5초 뒤',
+    );
+    unknownMount.wrapper.unmount();
 
     fetchOrderDetailMock.mockResolvedValueOnce({ order: READY_ORDER, serverTime: SERVER_TIME });
     fetchPaymentSessionMock.mockRejectedValueOnce(
@@ -238,33 +254,426 @@ describe('OrderPaymentView', () => {
         message: '결제 확인 중입니다.',
       }),
     );
-    recheckOrderPaymentResultMock.mockResolvedValueOnce({
-      data: {
-        order: {
-          ...READY_ORDER,
-          status: 'PAID',
-          payment_status: 'SUCCEEDED',
-          allocation_state: 'SOLD',
-          paid_at: SERVER_TIME,
+    recheckOrderPaymentResultMock
+      .mockResolvedValueOnce({
+        data: {
+          order: unknownOrder,
+          result: 'CHECK_REQUIRED',
+          next_check_after_seconds: 5,
         },
-        result: 'CONFIRMED',
-        next_check_after_seconds: null,
-      },
-      httpStatus: 200,
-      serverTime: SERVER_TIME,
-    });
+        httpStatus: 202,
+        serverTime: SERVER_TIME,
+      })
+      .mockResolvedValueOnce({
+        data: {
+          order: {
+            ...READY_ORDER,
+            status: 'PAID',
+            payment_status: 'SUCCEEDED',
+            allocation_state: 'SOLD',
+            paid_at: SERVER_TIME,
+          },
+          result: 'CONFIRMED',
+          next_check_after_seconds: null,
+        },
+        httpStatus: 200,
+        serverTime: SERVER_TIME,
+      });
 
     const conflictMount = await mountOrderPayment('/orders/902/payment');
     expect(conflictMount.wrapper.find('[data-testid="toss-pay-button"]').exists()).toBe(false);
     expect(conflictMount.wrapper.find('[data-testid="payment-checking-card"]').exists()).toBe(true);
+    expect(conflictMount.wrapper.find('[data-testid="next-check-hint"]').text()).toContain(
+      '약 5초 뒤',
+    );
 
     await conflictMount.wrapper.find('[data-testid="recheck-payment-button"]').trigger('click');
     await flushPromises();
 
-    expect(recheckOrderPaymentResultMock).toHaveBeenCalledWith('902', expect.any(AbortSignal));
+    expect(recheckOrderPaymentResultMock).toHaveBeenCalledTimes(3);
     expect(conflictMount.wrapper.find('[data-testid="payment-completed-card"]').exists()).toBe(
       true,
     );
+  });
+
+  it('automatically polls ORDER-08 after guidance interval and transitions C01 -> B06 completed without extra calls', async () => {
+    vi.useFakeTimers();
+
+    const unknownOrder: OrderDetail = {
+      ...READY_ORDER,
+      payment_status: 'APPROVAL_UNKNOWN',
+      requires_result_check: true,
+    };
+    const confirmedOrder: OrderDetail = {
+      ...READY_ORDER,
+      status: 'PAID',
+      payment_status: 'SUCCEEDED',
+      allocation_state: 'SOLD',
+      paid_at: SERVER_TIME,
+      dispatch_notice: '결제일 기준 2영업일 이내 출고 예정',
+      address: {
+        recipient_name: '김꼬물',
+        phone: '010-1234-5678',
+        postal_code: '06234',
+        road_address: '서울특별시 강남구 테헤란로 123',
+        detail_address: '101호',
+        delivery_request: '문 앞에 놓아주세요',
+      },
+      requires_result_check: false,
+    };
+
+    fetchOrderDetailMock.mockResolvedValueOnce({ order: unknownOrder, serverTime: SERVER_TIME });
+    recheckOrderPaymentResultMock
+      .mockResolvedValueOnce({
+        data: {
+          order: unknownOrder,
+          result: 'CHECK_REQUIRED',
+          next_check_after_seconds: 5,
+        },
+        httpStatus: 202,
+        serverTime: SERVER_TIME,
+      })
+      .mockResolvedValueOnce({
+        data: {
+          order: confirmedOrder,
+          result: 'CONFIRMED',
+          next_check_after_seconds: null,
+        },
+        httpStatus: 200,
+        serverTime: SERVER_TIME,
+      });
+
+    const { wrapper, router } = await mountOrderPayment('/orders/902/payment');
+
+    expect(recheckOrderPaymentResultMock).toHaveBeenCalledTimes(1);
+    expect(wrapper.find('[data-testid="payment-checking-card"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="next-check-hint"]').text()).toContain('약 5초 뒤');
+
+    await vi.advanceTimersByTimeAsync(5000);
+    await flushPromises();
+
+    expect(recheckOrderPaymentResultMock).toHaveBeenCalledTimes(2);
+    expect(wrapper.find('[data-testid="payment-completed-card"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="payment-paid-at"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="payment-completed-delivery"]').exists()).toBe(true);
+    expect(wrapper.text()).toContain('주문이 완료됐어요');
+
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(recheckOrderPaymentResultMock).toHaveBeenCalledTimes(2);
+    expect(fetchPaymentSessionMock).not.toHaveBeenCalled();
+    expect(requestTossTestCardPaymentMock).not.toHaveBeenCalled();
+
+    const pushSpy = vi.spyOn(router, 'push').mockResolvedValue(undefined);
+    await wrapper.find('[data-testid="completed-orders-link"]').trigger('click');
+    await flushPromises();
+    expect(pushSpy).toHaveBeenCalledWith('/orders');
+
+    await wrapper.find('[data-testid="view-order-detail-button"]').trigger('click');
+    await flushPromises();
+    expect(pushSpy).toHaveBeenCalledWith('/orders/902');
+    pushSpy.mockRestore();
+  });
+
+  it.each([
+    {
+      label: 'FAILED',
+      result: 'FAILED',
+      orderOverrides: {
+        status: 'FAILED' as const,
+        payment_status: 'FAILED' as const,
+        allocation_state: 'RELEASED' as const,
+      },
+      expectedBadge: '미결제',
+      expectedSubtitle: '결제가 승인되지 않아 주문이 종료됐어요.',
+    },
+    {
+      label: 'EXPIRED',
+      result: 'EXPIRED',
+      orderOverrides: {
+        status: 'EXPIRED' as const,
+        payment_status: 'FAILED' as const,
+        allocation_state: 'RELEASED' as const,
+      },
+      expectedBadge: '기한 만료',
+      expectedSubtitle: '결제 기한이 지나 주문이 종료됐어요.',
+    },
+    {
+      label: 'CANCELLED (SYSTEM_LATE_APPROVAL)',
+      result: 'CANCELLED',
+      orderOverrides: {
+        status: 'CANCELLED' as const,
+        payment_status: 'CANCELLED' as const,
+        allocation_state: 'RELEASED' as const,
+        cancel_origin: 'SYSTEM_LATE_APPROVAL',
+      },
+      expectedBadge: '취소',
+      expectedSubtitle: '결제 기한 이후 승인이 확인되어 자동으로 전액 취소됐어요.',
+    },
+  ])(
+    'transitions C01 -> C02 for $label on auto-poll and stops timer',
+    async ({ result, orderOverrides, expectedBadge, expectedSubtitle }) => {
+      vi.useFakeTimers();
+
+      const unknownOrder: OrderDetail = {
+        ...READY_ORDER,
+        payment_status: 'APPROVAL_UNKNOWN',
+        requires_result_check: true,
+      };
+      const terminalOrder: OrderDetail = {
+        ...READY_ORDER,
+        ...orderOverrides,
+        requires_result_check: false,
+      };
+
+      fetchOrderDetailMock.mockResolvedValueOnce({ order: unknownOrder, serverTime: SERVER_TIME });
+      recheckOrderPaymentResultMock
+        .mockResolvedValueOnce({
+          data: {
+            order: unknownOrder,
+            result: 'CHECK_REQUIRED',
+            next_check_after_seconds: 5,
+          },
+          httpStatus: 202,
+          serverTime: SERVER_TIME,
+        })
+        .mockResolvedValueOnce({
+          data: {
+            order: terminalOrder,
+            result,
+            next_check_after_seconds: null,
+          },
+          httpStatus: 200,
+          serverTime: SERVER_TIME,
+        });
+
+      const { wrapper, router } = await mountOrderPayment('/orders/902/payment');
+
+      await vi.advanceTimersByTimeAsync(5000);
+      await flushPromises();
+
+      const failedCard = wrapper.find('[data-testid="payment-failed-card"]');
+      expect(failedCard.exists()).toBe(true);
+      expect(failedCard.text()).toContain(expectedBadge);
+      expect(wrapper.find('[data-testid="payment-failure-subtitle"]').text()).toContain(
+        expectedSubtitle,
+      );
+
+      await vi.advanceTimersByTimeAsync(60000);
+      expect(recheckOrderPaymentResultMock).toHaveBeenCalledTimes(2);
+
+      await wrapper.find('[data-testid="retry-purchase-button"]').trigger('click');
+      await flushPromises();
+      expect(router.currentRoute.value.fullPath).toBe('/ticketing/801');
+    },
+  );
+
+  it('stays in C01 checking card on 503 and network errors and recovers on CONFIRMED after backoff', async () => {
+    vi.useFakeTimers();
+
+    const unknownOrder: OrderDetail = {
+      ...READY_ORDER,
+      payment_status: 'APPROVAL_UNKNOWN',
+      requires_result_check: true,
+    };
+
+    fetchOrderDetailMock.mockResolvedValueOnce({ order: unknownOrder, serverTime: SERVER_TIME });
+    recheckOrderPaymentResultMock
+      .mockRejectedValueOnce(
+        new ApiError({
+          kind: 'api',
+          status: 503,
+          code: 'SERVICE_UNAVAILABLE',
+          message: '일시적으로 조회할 수 없습니다.',
+        }),
+      )
+      .mockRejectedValueOnce(new Error('Network Error'))
+      .mockResolvedValueOnce({
+        data: {
+          order: {
+            ...READY_ORDER,
+            status: 'PAID',
+            payment_status: 'SUCCEEDED',
+            allocation_state: 'SOLD',
+            paid_at: SERVER_TIME,
+            requires_result_check: false,
+          },
+          result: 'CONFIRMED',
+          next_check_after_seconds: null,
+        },
+        httpStatus: 200,
+        serverTime: SERVER_TIME,
+      });
+
+    const { wrapper } = await mountOrderPayment('/orders/902/payment');
+
+    expect(wrapper.find('[data-testid="payment-checking-card"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="toss-pay-button"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="recheck-error"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="next-check-hint"]').text()).toContain('약 5초 뒤');
+
+    await vi.advanceTimersByTimeAsync(5000);
+    await flushPromises();
+
+    expect(recheckOrderPaymentResultMock).toHaveBeenCalledTimes(2);
+    expect(wrapper.find('[data-testid="payment-checking-card"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="toss-pay-button"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="recheck-error"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="next-check-hint"]').text()).toContain('약 10초 뒤');
+
+    await vi.advanceTimersByTimeAsync(10000);
+    await flushPromises();
+
+    expect(recheckOrderPaymentResultMock).toHaveBeenCalledTimes(3);
+    expect(wrapper.find('[data-testid="payment-completed-card"]').exists()).toBe(true);
+
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(recheckOrderPaymentResultMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('stops polling on unmount, on clearAuthSession logout, and prevents duplicate timers on rapid clicks or re-entry', async () => {
+    vi.useFakeTimers();
+
+    const unknownOrder: OrderDetail = {
+      ...READY_ORDER,
+      payment_status: 'APPROVAL_UNKNOWN',
+      requires_result_check: true,
+    };
+
+    // 1. unmount 시 타이머 중단
+    fetchOrderDetailMock.mockResolvedValueOnce({ order: unknownOrder, serverTime: SERVER_TIME });
+    recheckOrderPaymentResultMock.mockResolvedValueOnce({
+      data: {
+        order: unknownOrder,
+        result: 'CHECK_REQUIRED',
+        next_check_after_seconds: 5,
+      },
+      httpStatus: 202,
+      serverTime: SERVER_TIME,
+    });
+
+    const firstMount = await mountOrderPayment('/orders/902/payment');
+    expect(recheckOrderPaymentResultMock).toHaveBeenCalledTimes(1);
+    firstMount.wrapper.unmount();
+
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(recheckOrderPaymentResultMock).toHaveBeenCalledTimes(1);
+
+    // 2. clearAuthSession() 호출 시 로그인 필요 오류 전환 및 타이머 중단
+    vi.clearAllMocks();
+    fetchOrderDetailMock.mockResolvedValueOnce({ order: unknownOrder, serverTime: SERVER_TIME });
+    recheckOrderPaymentResultMock.mockResolvedValueOnce({
+      data: {
+        order: unknownOrder,
+        result: 'CHECK_REQUIRED',
+        next_check_after_seconds: 5,
+      },
+      httpStatus: 202,
+      serverTime: SERVER_TIME,
+    });
+
+    const logoutMount = await mountOrderPayment('/orders/902/payment');
+    expect(logoutMount.wrapper.find('[data-testid="payment-checking-card"]').exists()).toBe(true);
+
+    clearAuthSession();
+    await nextTick();
+    await flushPromises();
+
+    expect(logoutMount.wrapper.find('[data-testid="payment-error-state"]').exists()).toBe(true);
+    expect(logoutMount.wrapper.text()).toContain('로그인이 필요해요');
+
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(recheckOrderPaymentResultMock).toHaveBeenCalledTimes(1);
+    logoutMount.wrapper.unmount();
+
+    // 3. recheck-payment-button 연속 클릭 및 라우트 재진입 시 단일 ORDER-08만 실행
+    vi.clearAllMocks();
+    let resolveInFlight!: (value: unknown) => void;
+    fetchOrderDetailMock
+      .mockResolvedValueOnce({ order: unknownOrder, serverTime: SERVER_TIME })
+      .mockResolvedValueOnce({
+        order: { ...unknownOrder, id: '903' },
+        serverTime: SERVER_TIME,
+      });
+    recheckOrderPaymentResultMock
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveInFlight = resolve;
+          }),
+      )
+      .mockResolvedValueOnce({
+        data: {
+          order: { ...unknownOrder, id: '903' },
+          result: 'CHECK_REQUIRED',
+          next_check_after_seconds: 5,
+        },
+        httpStatus: 202,
+        serverTime: SERVER_TIME,
+      })
+      .mockResolvedValueOnce({
+        data: {
+          order: { ...unknownOrder, id: '903' },
+          result: 'CHECK_REQUIRED',
+          next_check_after_seconds: 5,
+        },
+        httpStatus: 202,
+        serverTime: SERVER_TIME,
+      });
+
+    const recheckMount = await mountOrderPayment('/orders/902/payment');
+    expect(recheckOrderPaymentResultMock).toHaveBeenCalledTimes(1);
+
+    // 1차 요청 완료 후 대기 상태 진입
+    resolveInFlight({
+      data: {
+        order: unknownOrder,
+        result: 'CHECK_REQUIRED',
+        next_check_after_seconds: 5,
+      },
+      httpStatus: 202,
+      serverTime: SERVER_TIME,
+    });
+    await flushPromises();
+
+    // 다른 주문 라우트로 재진입 시 기존 902 타이머가 중단되고 903 단일 폴링만 유지된다.
+    await recheckMount.router.push('/orders/903/payment?phase=checking');
+    await flushPromises();
+    expect(recheckOrderPaymentResultMock).toHaveBeenCalledTimes(2);
+    expect(recheckOrderPaymentResultMock).toHaveBeenLastCalledWith('903', expect.any(AbortSignal));
+
+    // 수동 재확인 버튼 연속 클릭은 진행 중 중복 호출을 막고 단일 호출만 발생해야 한다.
+    const recheckButton = recheckMount.wrapper.find('[data-testid="recheck-payment-button"]');
+    void recheckButton.trigger('click');
+    void recheckButton.trigger('click');
+    await flushPromises();
+    expect(recheckOrderPaymentResultMock).toHaveBeenCalledTimes(3);
+
+    await vi.advanceTimersByTimeAsync(5000);
+    await flushPromises();
+    expect(recheckOrderPaymentResultMock).toHaveBeenCalledTimes(4);
+  });
+
+  it('renders C02 failed card instead of completed card when zero-amount NO_CHARGE order is CANCELLED or FAILED', async () => {
+    const cancelledZeroOrder: OrderDetail = {
+      ...READY_ORDER,
+      unit_price: 0,
+      delivery_fee: 0,
+      total_amount: 0,
+      status: 'CANCELLED',
+      payment_status: 'CANCELLED',
+      payment_provider: 'NO_CHARGE',
+      allocation_state: 'RELEASED',
+      cancelled_at: SERVER_TIME,
+    };
+    fetchOrderDetailMock.mockResolvedValueOnce({
+      order: cancelledZeroOrder,
+      serverTime: SERVER_TIME,
+    });
+
+    const { wrapper } = await mountOrderPayment('/orders/902/payment');
+
+    expect(wrapper.find('[data-testid="payment-failed-card"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="payment-completed-card"]').exists()).toBe(false);
   });
 
   it('recovers valid order path via ORDER-02 using wm:payment:last-request-id when orderId is invalid', async () => {

@@ -2,7 +2,8 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { UiBadge, UiButton, UiDialog, UiStateView, UiStickyActionBar } from '../components/ui';
-import { fetchOrderDetail, recheckOrderPaymentResult } from '../features/orders/api/orderApi';
+import { fetchOrderDetail } from '../features/orders/api/orderApi';
+import { useOrderResultPolling } from '../features/orders/composables/useOrderResultPolling';
 import { patchCachedOrderSummary } from '../features/orders/state/orderListCache';
 import type { OrderDetail } from '../features/orders/types';
 import {
@@ -35,14 +36,45 @@ type DetailErrorState = {
 
 const errorState = ref<DetailErrorState | null>(null);
 
-const rechecking = ref(false);
-const recheckError = ref<string | null>(null);
-const nextCheckAfterSeconds = ref<number | null>(null);
 const cancelConfirmOpen = ref(false);
 
 let detailAbort: AbortController | null = null;
-let recheckAbort: AbortController | null = null;
-let autoRecheckTimer: number | null = null;
+
+const polling = useOrderResultPolling({
+  onResult(response) {
+    order.value = response.data.order;
+    serverTime.value = response.serverTime;
+    patchCachedOrderSummary(response.data.order);
+
+    return (
+      response.httpStatus === 202 ||
+      response.data.result === 'CHECK_REQUIRED' ||
+      Boolean(response.data.order.requires_result_check) ||
+      isOrderUnresolved(response.data.order)
+    );
+  },
+  onFatalError(error) {
+    detailAbort?.abort();
+    order.value = null;
+    errorState.value = classifyDetailError(error);
+  },
+  onLogout() {
+    detailAbort?.abort();
+    order.value = null;
+    errorState.value = {
+      state: 'forbidden',
+      kind: 'unauthorized',
+      title: '로그인이 필요해요',
+      description: '로그아웃되어 결과 자동 확인을 중단했어요. 다시 로그인한 뒤 확인해 주세요.',
+      actionLabel: '로그인하러 가기',
+      secondaryActionLabel: '홈으로 이동',
+    };
+  },
+});
+
+const rechecking = polling.checking;
+const recheckError = polling.errorMessage;
+const nextCheckAfterSeconds = polling.nextCheckAfterSeconds;
 
 const presentation = computed(() =>
   order.value ? getOrderStatusPresentation(order.value, serverTime.value) : null,
@@ -92,16 +124,9 @@ const latestOperationText = computed(() => {
   return `${kindLabel} · ${statusMap[op.status]} (${getOperationOriginLabel(op.origin)})`;
 });
 
-function clearAutoRecheckTimer() {
-  if (autoRecheckTimer !== null && typeof window !== 'undefined') {
-    window.clearTimeout(autoRecheckTimer);
-    autoRecheckTimer = null;
-  }
-}
-
 function classifyDetailError(error: unknown): DetailErrorState {
   if (isApiError(error)) {
-    if (error.status === 401 || error.code === 'UNAUTHORIZED') {
+    if (error.status === 401 || error.code === 'UNAUTHORIZED' || error.code === 'UNAUTHENTICATED') {
       return {
         state: 'forbidden',
         kind: 'unauthorized',
@@ -153,73 +178,10 @@ function classifyDetailError(error: unknown): DetailErrorState {
 
 async function handleRecheckResult() {
   const id = orderId.value;
-  if (!id || rechecking.value) {
+  if (!id) {
     return;
   }
-
-  clearAutoRecheckTimer();
-  if (recheckAbort) {
-    recheckAbort.abort();
-  }
-  const controller = new AbortController();
-  recheckAbort = controller;
-
-  rechecking.value = true;
-  recheckError.value = null;
-
-  try {
-    const response = await recheckOrderPaymentResult(id, controller.signal);
-    if (controller.signal.aborted) {
-      return;
-    }
-
-    order.value = response.data.order;
-    serverTime.value = response.serverTime;
-    patchCachedOrderSummary(response.data.order);
-
-    const stillUnresolved =
-      response.httpStatus === 202 ||
-      response.data.result === 'CHECK_REQUIRED' ||
-      isOrderUnresolved(response.data.order);
-
-    if (stillUnresolved) {
-      const seconds = response.data.next_check_after_seconds;
-      nextCheckAfterSeconds.value =
-        typeof seconds === 'number' && seconds > 0 ? Math.min(60, Math.max(1, seconds)) : null;
-
-      if (nextCheckAfterSeconds.value !== null && typeof window !== 'undefined') {
-        autoRecheckTimer = window.setTimeout(() => {
-          void handleRecheckResult();
-        }, nextCheckAfterSeconds.value * 1000);
-      }
-    } else {
-      nextCheckAfterSeconds.value = null;
-    }
-  } catch (error) {
-    if (controller.signal.aborted || (isApiError(error) && error.isCanceled)) {
-      return;
-    }
-    if (
-      isApiError(error) &&
-      (error.status === 401 ||
-        error.status === 403 ||
-        error.status === 404 ||
-        error.code === 'UNAUTHORIZED' ||
-        error.code === 'FORBIDDEN' ||
-        error.code === 'RESOURCE_NOT_FOUND')
-    ) {
-      order.value = null;
-      errorState.value = classifyDetailError(error);
-      return;
-    }
-    recheckError.value =
-      '결과 확인이 잠시 지연되고 있어요. 주문이 실패 처리된 것은 아니니 잠시 후 다시 확인해 주세요.';
-  } finally {
-    if (recheckAbort === controller) {
-      recheckAbort = null;
-    }
-    rechecking.value = false;
-  }
+  await polling.recheckNow(id);
 }
 
 async function loadOrderDetail() {
@@ -236,12 +198,9 @@ async function loadOrderDetail() {
     return;
   }
 
-  clearAutoRecheckTimer();
+  polling.stop();
   if (detailAbort) {
     detailAbort.abort();
-  }
-  if (recheckAbort) {
-    recheckAbort.abort();
   }
 
   const controller = new AbortController();
@@ -250,7 +209,6 @@ async function loadOrderDetail() {
   loading.value = true;
   errorState.value = null;
   recheckError.value = null;
-  nextCheckAfterSeconds.value = null;
 
   try {
     const response = await fetchOrderDetail(id, controller.signal);
@@ -263,7 +221,7 @@ async function loadOrderDetail() {
     patchCachedOrderSummary(response.order);
     loading.value = false;
 
-    if (isOrderUnresolved(response.order)) {
+    if (Boolean(response.order.requires_result_check) || isOrderUnresolved(response.order)) {
       void handleRecheckResult();
     }
   } catch (error) {
@@ -347,14 +305,10 @@ watch(
 );
 
 onBeforeUnmount(() => {
-  clearAutoRecheckTimer();
+  polling.stop();
   if (detailAbort) {
     detailAbort.abort();
     detailAbort = null;
-  }
-  if (recheckAbort) {
-    recheckAbort.abort();
-    recheckAbort = null;
   }
 });
 </script>

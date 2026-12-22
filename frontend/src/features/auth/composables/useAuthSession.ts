@@ -5,6 +5,7 @@ const AUTH_CHANNEL_NAME = 'wm-auth-session';
 
 const currentMember = ref<MemberProfile | null>(null);
 const signupContext = ref<SignupContext | null>(null);
+const logoutSequence = ref(0);
 
 let broadcastChannel: BroadcastChannel | null = null;
 
@@ -18,6 +19,7 @@ function ensureBroadcastChannel(): BroadcastChannel | null {
       if (event.data && event.data.type === 'LOGOUT') {
         currentMember.value = null;
         signupContext.value = null;
+        logoutSequence.value += 1;
       }
     };
   }
@@ -54,6 +56,7 @@ export function clearSignupContext(): void {
 export function clearAuthSession(options: { broadcast?: boolean } = {}): void {
   currentMember.value = null;
   signupContext.value = null;
+  logoutSequence.value += 1;
   if (options.broadcast) {
     ensureBroadcastChannel()?.postMessage({ type: 'LOGOUT' });
   }
@@ -69,6 +72,7 @@ export function useAuthSession() {
   return {
     currentMember: readonly(currentMember),
     signupContext: readonly(signupContext),
+    logoutVersion: readonly(logoutSequence),
     setAuthenticatedMember,
     setSignupContextFromExchange,
     clearSignupContext,
