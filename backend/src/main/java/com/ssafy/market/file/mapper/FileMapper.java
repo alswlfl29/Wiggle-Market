@@ -14,6 +14,8 @@ public interface FileMapper {
 
   Optional<StoredFileRecord> findById(@Param("fileId") long fileId);
 
+  List<StoredFileRecord> findByIds(@Param("fileIds") List<Long> fileIds);
+
   boolean existsPublicTradePostImage(@Param("fileId") long fileId);
 
   boolean existsPublicProductImage(@Param("fileId") long fileId);
