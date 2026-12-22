@@ -362,7 +362,7 @@ public class OrderService {
             piiCipher, existing.deliveryRequestEnc(), address.deliveryRequest());
   }
 
-  private OrderResultResponse buildOrderResultResponse(OrderRecord order) {
+  OrderResultResponse buildOrderResultResponse(OrderRecord order) {
     OrderPaymentOperationSummary latestOperation =
         orderMapper.findLatestPaymentOperation(order.id()).orElse(null);
     List<String> activeOperationKinds = orderMapper.findActivePaymentOperationKinds(order.id());

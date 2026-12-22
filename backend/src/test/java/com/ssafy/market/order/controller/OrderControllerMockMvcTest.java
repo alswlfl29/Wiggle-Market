@@ -28,7 +28,10 @@ import com.ssafy.market.order.dto.response.OrderPaymentOperationResponse;
 import com.ssafy.market.order.dto.response.OrderResultResponse;
 import com.ssafy.market.order.dto.response.OrderStatusCountsResponse;
 import com.ssafy.market.order.dto.response.OrderSummaryResponse;
+import com.ssafy.market.order.dto.response.PaymentSessionResponse;
 import com.ssafy.market.order.error.OrderErrorCode;
+import com.ssafy.market.order.service.OrderPaymentResult;
+import com.ssafy.market.order.service.OrderPaymentService;
 import com.ssafy.market.order.service.OrderResult;
 import com.ssafy.market.order.service.OrderService;
 import jakarta.servlet.http.Cookie;
@@ -73,6 +76,7 @@ class OrderControllerMockMvcTest {
 
   @MockitoBean private MemberRoleMapper memberRoleMapper;
   @MockitoBean private OrderService orderService;
+  @MockitoBean private OrderPaymentService orderPaymentService;
 
   @Test
   void returns201OnNewOrderAnd200OnIdempotentReplay() throws Exception {
@@ -434,6 +438,204 @@ class OrderControllerMockMvcTest {
                 .accept(MediaType.APPLICATION_JSON))
         .andExpect(status().isForbidden())
         .andExpect(jsonPath("$.error.code").value("FORBIDDEN"));
+  }
+
+  @Test
+  void getsPaymentSessionAndMapsConflictsAndRoles() throws Exception {
+    String token = jwtService.issue(7L);
+    when(memberRoleMapper.findCurrentRole(7L)).thenReturn(Optional.of("MEMBER"));
+
+    PaymentSessionResponse session =
+        new PaymentSessionResponse(
+            "901",
+            "TEST-20261214-000901",
+            "아기 블록 기본 세트",
+            27_000L,
+            "KRW",
+            "TOSS_TEST",
+            "/orders/901/payment/success",
+            "/orders/901/payment/fail",
+            "2026-12-14T01:30:00.000000Z");
+    when(orderPaymentService.getPaymentSession(7L, "901")).thenReturn(session);
+
+    mockMvc
+        .perform(
+            get("/api/v1/orders/901/payment-session")
+                .cookie(new Cookie("wm_auth", token))
+                .accept(MediaType.APPLICATION_JSON))
+        .andExpect(status().isOk())
+        .andExpect(header().string("Cache-Control", "no-store"))
+        .andExpect(jsonPath("$.data.order_id").value("901"))
+        .andExpect(jsonPath("$.data.order_number").value("TEST-20261214-000901"))
+        .andExpect(jsonPath("$.data.order_name").value("아기 블록 기본 세트"))
+        .andExpect(jsonPath("$.data.amount").value(27000))
+        .andExpect(jsonPath("$.data.currency").value("KRW"))
+        .andExpect(jsonPath("$.data.provider").value("TOSS_TEST"))
+        .andExpect(jsonPath("$.data.success_path").value("/orders/901/payment/success"))
+        .andExpect(jsonPath("$.data.fail_path").value("/orders/901/payment/fail"))
+        .andExpect(jsonPath("$.data.expires_at").value("2026-12-14T01:30:00.000000Z"))
+        .andExpect(jsonPath("$.data.payment_key").doesNotExist());
+
+    when(orderPaymentService.getPaymentSession(7L, "902"))
+        .thenThrow(new ApiException(OrderErrorCode.PAYMENT_IN_PROGRESS));
+    mockMvc
+        .perform(
+            get("/api/v1/orders/902/payment-session")
+                .cookie(new Cookie("wm_auth", token))
+                .accept(MediaType.APPLICATION_JSON))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.error.code").value("PAYMENT_IN_PROGRESS"));
+
+    when(orderPaymentService.getPaymentSession(7L, "903"))
+        .thenThrow(new ApiException(OrderErrorCode.ORDER_EXPIRED));
+    mockMvc
+        .perform(
+            get("/api/v1/orders/903/payment-session")
+                .cookie(new Cookie("wm_auth", token))
+                .accept(MediaType.APPLICATION_JSON))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.error.code").value("ORDER_EXPIRED"));
+
+    String sellerToken = jwtService.issue(9L);
+    when(memberRoleMapper.findCurrentRole(9L)).thenReturn(Optional.of("SELLER"));
+    mockMvc
+        .perform(
+            get("/api/v1/orders/901/payment-session")
+                .cookie(new Cookie("wm_auth", sellerToken))
+                .accept(MediaType.APPLICATION_JSON))
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.error.code").value("FORBIDDEN"));
+  }
+
+  @Test
+  void confirmsPaymentReturning200OnFinal202OnUnknownAndHidingPaymentKey() throws Exception {
+    String token = jwtService.issue(7L);
+    String csrf = csrfService.issue(token);
+    when(memberRoleMapper.findCurrentRole(7L)).thenReturn(Optional.of("MEMBER"));
+
+    String validBody =
+        """
+        {
+          "order_number": "TEST-20261214-000901",
+          "payment_key": "test_payment_key_demo_901",
+          "amount": 27000
+        }
+        """;
+
+    OrderResultResponse confirmed =
+        new OrderResultResponse(
+            sampleOrderDetail(
+                "PAID",
+                "TOSS_TEST",
+                "SUCCEEDED",
+                "SOLD",
+                false,
+                true,
+                false,
+                "VIEW_ORDER",
+                new OrderPaymentOperationResponse(
+                    "1601",
+                    "APPROVE",
+                    "BUYER",
+                    "SUCCEEDED",
+                    null,
+                    "2026-12-14T01:05:00.000000Z",
+                    "2026-12-14T01:05:00.000000Z",
+                    "2026-12-14T01:05:00.000000Z")),
+            "CONFIRMED",
+            null);
+    OrderResultResponse unknown =
+        new OrderResultResponse(
+            sampleOrderDetail(
+                "PAYMENT_PENDING",
+                "TOSS_TEST",
+                "APPROVAL_UNKNOWN",
+                "HELD",
+                false,
+                false,
+                true,
+                "CHECK_RESULT",
+                new OrderPaymentOperationResponse(
+                    "1601",
+                    "APPROVE",
+                    "BUYER",
+                    "UNKNOWN",
+                    "NETWORK_ERROR",
+                    null,
+                    "2026-12-14T01:05:00.000000Z",
+                    "2026-12-14T01:05:00.000000Z")),
+            "CHECK_REQUIRED",
+            5);
+
+    when(orderPaymentService.confirmPayment(eq(7L), eq("901"), any()))
+        .thenReturn(new OrderPaymentResult(confirmed, false))
+        .thenReturn(new OrderPaymentResult(unknown, true));
+
+    mockMvc
+        .perform(
+            post("/api/v1/orders/901/payment-confirmation")
+                .cookie(new Cookie("wm_auth", token), new Cookie("wm_csrf", csrf))
+                .header("Origin", ORIGIN)
+                .header("X-CSRF-Token", csrf)
+                .contentType(MediaType.APPLICATION_JSON)
+                .accept(MediaType.APPLICATION_JSON)
+                .content(validBody))
+        .andExpect(status().isOk())
+        .andExpect(header().string("Cache-Control", "no-store"))
+        .andExpect(jsonPath("$.data.order.status").value("PAID"))
+        .andExpect(jsonPath("$.data.order.allocation_state").value("SOLD"))
+        .andExpect(jsonPath("$.data.order.payment_key").doesNotExist())
+        .andExpect(jsonPath("$.data.result").value("CONFIRMED"))
+        .andExpect(jsonPath("$.data.next_check_after_seconds").doesNotExist());
+
+    mockMvc
+        .perform(
+            post("/api/v1/orders/901/payment-confirmation")
+                .cookie(new Cookie("wm_auth", token), new Cookie("wm_csrf", csrf))
+                .header("Origin", ORIGIN)
+                .header("X-CSRF-Token", csrf)
+                .contentType(MediaType.APPLICATION_JSON)
+                .accept(MediaType.APPLICATION_JSON)
+                .content(validBody))
+        .andExpect(status().isAccepted())
+        .andExpect(jsonPath("$.data.order.payment_status").value("APPROVAL_UNKNOWN"))
+        .andExpect(jsonPath("$.data.order.allocation_state").value("HELD"))
+        .andExpect(jsonPath("$.data.order.payment_key").doesNotExist())
+        .andExpect(jsonPath("$.data.result").value("CHECK_REQUIRED"))
+        .andExpect(jsonPath("$.data.next_check_after_seconds").value(5));
+
+    // Zero amount -> 400 INVALID_INPUT
+    mockMvc
+        .perform(
+            post("/api/v1/orders/901/payment-confirmation")
+                .cookie(new Cookie("wm_auth", token), new Cookie("wm_csrf", csrf))
+                .header("Origin", ORIGIN)
+                .header("X-CSRF-Token", csrf)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    """
+                    {
+                      "order_number": "TEST-20261214-000901",
+                      "payment_key": "test_payment_key_demo_901",
+                      "amount": 0
+                    }
+                    """))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.error.code").value("INVALID_INPUT"));
+
+    // PAYMENT_KEY_MISMATCH -> 422
+    when(orderPaymentService.confirmPayment(eq(7L), eq("901"), any()))
+        .thenThrow(new ApiException(OrderErrorCode.PAYMENT_KEY_MISMATCH));
+    mockMvc
+        .perform(
+            post("/api/v1/orders/901/payment-confirmation")
+                .cookie(new Cookie("wm_auth", token), new Cookie("wm_csrf", csrf))
+                .header("Origin", ORIGIN)
+                .header("X-CSRF-Token", csrf)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(validBody))
+        .andExpect(status().isUnprocessableContent())
+        .andExpect(jsonPath("$.error.code").value("PAYMENT_KEY_MISMATCH"));
   }
 
   private static OrderResultResponse sampleOrderResult(
