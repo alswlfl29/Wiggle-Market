@@ -1,0 +1,162 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+    PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+    "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ssafy.market.trade.mapper.TradeReservationMapper">
+
+  <resultMap id="TradeReservationRowResultMap" type="com.ssafy.market.trade.domain.TradeReservationRow">
+    <constructor>
+      <idArg column="id" javaType="_long" />
+      <arg column="post_id" javaType="_long" />
+      <arg column="reserved_member_id" javaType="_long" />
+      <arg column="status" javaType="com.ssafy.market.trade.domain.TradeReservationStatus" />
+      <arg column="created_at" javaType="java.time.LocalDateTime" />
+      <arg column="ended_at" javaType="java.time.LocalDateTime" />
+    </constructor>
+  </resultMap>
+
+  <resultMap id="ConversationLockRowResultMap" type="com.ssafy.market.trade.domain.ConversationLockRow">
+    <constructor>
+      <idArg column="id" javaType="_long" />
+      <arg column="post_id" javaType="_long" />
+      <arg column="requester_id" javaType="_long" />
+      <arg column="last_sequence" javaType="_long" />
+      <arg column="last_message_at" javaType="java.time.LocalDateTime" />
+    </constructor>
+  </resultMap>
+
+  <resultMap id="SystemMessageRowResultMap" type="com.ssafy.market.trade.domain.SystemMessageRow">
+    <constructor>
+      <idArg column="id" javaType="_long" />
+      <arg column="conversation_id" javaType="_long" />
+      <arg column="kind" javaType="java.lang.String" />
+      <arg column="sequence_no" javaType="_long" />
+      <arg column="body" javaType="java.lang.String" />
+      <arg column="system_event" javaType="java.lang.String" />
+      <arg column="created_at" javaType="java.time.LocalDateTime" />
+    </constructor>
+  </resultMap>
+
+  <select id="lockReservationsByPostId" resultMap="TradeReservationRowResultMap">
+    SELECT
+      id,
+      post_id,
+      reserved_member_id,
+      status,
+      created_at,
+      ended_at
+    FROM trade_reservations
+    WHERE post_id = #{postId}
+    ORDER BY id ASC
+    FOR UPDATE
+  </select>
+
+  <select id="lockConversationById" resultMap="ConversationLockRowResultMap">
+    SELECT
+      id,
+      post_id,
+      requester_id,
+      last_sequence,
+      last_message_at
+    FROM conversations
+    WHERE id = #{conversationId}
+    FOR UPDATE
+  </select>
+
+  <select id="findMemberNicknameById" resultType="java.lang.String">
+    SELECT nickname
+    FROM members
+    WHERE id = #{memberId}
+  </select>
+
+  <select id="findSystemMessage" resultMap="SystemMessageRowResultMap">
+    SELECT
+      id,
+      conversation_id,
+      kind,
+      sequence_no,
+      body,
+      system_event,
+      created_at
+    FROM messages
+    WHERE conversation_id = #{conversationId}
+      AND reservation_id = #{reservationId}
+      AND system_event = #{systemEvent}
+  </select>
+
+  <update id="markPostReserved">
+    UPDATE trade_posts
+    SET
+      status = 'RESERVED',
+      updated_at = #{updatedAt}
+    WHERE id = #{postId}
+      AND deleted_at IS NULL
+      AND status = 'AVAILABLE'
+  </update>
+
+  <insert
+      id="insertReservation"
+      parameterType="com.ssafy.market.trade.domain.NewTradeReservationCommand"
+      useGeneratedKeys="true"
+      keyProperty="id"
+      keyColumn="id">
+    INSERT INTO trade_reservations (
+      post_id,
+      reserved_member_id,
+      status,
+      ended_at,
+      cancelled_by,
+      created_at,
+      updated_at
+    ) VALUES (
+      #{postId},
+      #{reservedMemberId},
+      'RESERVED',
+      NULL,
+      NULL,
+      #{createdAt},
+      #{createdAt}
+    )
+  </insert>
+
+  <insert
+      id="insertSystemMessage"
+      parameterType="com.ssafy.market.trade.domain.NewSystemMessageCommand"
+      useGeneratedKeys="true"
+      keyProperty="id"
+      keyColumn="id">
+    INSERT INTO messages (
+      conversation_id,
+      kind,
+      sender_id,
+      client_request_id,
+      reservation_id,
+      system_event,
+      sequence_no,
+      body,
+      created_at,
+      updated_at
+    ) VALUES (
+      #{conversationId},
+      'SYSTEM',
+      NULL,
+      NULL,
+      #{reservationId},
+      #{systemEvent},
+      #{sequenceNo},
+      #{body},
+      #{createdAt},
+      #{createdAt}
+    )
+  </insert>
+
+  <update id="advanceConversationLastMessage">
+    UPDATE conversations
+    SET
+      last_sequence = #{lastSequence},
+      last_message_at = #{lastMessageAt},
+      updated_at = #{lastMessageAt}
+    WHERE id = #{conversationId}
+  </update>
+
+</mapper>
