@@ -2,6 +2,7 @@ import type { PaymentSession } from '../types';
 
 const LAST_ORDER_REQUEST_ID_KEY = 'wm:payment:last-request-id';
 const EXPECTED_SESSION_PREFIX = 'wm:payment:expected:';
+const RECHECK_HINT_PREFIX = 'wm:payment:recheck-hint:';
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const POSITIVE_ID_PATTERN = /^[1-9][0-9]*$/;
 
@@ -95,10 +96,44 @@ export function getExpectedPaymentSession(orderId: string): ExpectedPaymentSessi
   }
 }
 
+export function savePendingRecheckHint(orderId: string, seconds: number | null | undefined): void {
+  if (!isValidOrderId(orderId) || typeof seconds !== 'number' || !Number.isFinite(seconds)) {
+    return;
+  }
+  const clamped = Math.min(60, Math.max(1, Math.round(seconds)));
+  try {
+    sessionStorage.setItem(`${RECHECK_HINT_PREFIX}${orderId}`, String(clamped));
+  } catch {
+    // sessionStorage unavailable
+  }
+}
+
+export function consumePendingRecheckHint(orderId: string): number | null {
+  if (!isValidOrderId(orderId)) {
+    return null;
+  }
+  try {
+    const key = `${RECHECK_HINT_PREFIX}${orderId}`;
+    const raw = sessionStorage.getItem(key);
+    sessionStorage.removeItem(key);
+    if (!raw) {
+      return null;
+    }
+    const parsed = Number(raw);
+    if (!Number.isFinite(parsed) || parsed <= 0) {
+      return null;
+    }
+    return Math.min(60, Math.max(1, Math.round(parsed)));
+  } catch {
+    return null;
+  }
+}
+
 export function clearPaymentContext(orderId?: string | null): void {
   if (orderId && isValidOrderId(orderId)) {
     try {
       sessionStorage.removeItem(`${EXPECTED_SESSION_PREFIX}${orderId}`);
+      sessionStorage.removeItem(`${RECHECK_HINT_PREFIX}${orderId}`);
     } catch {
       // sessionStorage unavailable
     }

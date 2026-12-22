@@ -13,9 +13,14 @@ import {
   getExpectedPaymentSession,
   getLastOrderRequestId,
   isValidOrderId,
+  savePendingRecheckHint,
 } from '../features/orders/state/paymentSessionStore';
 import type { OrderDetail, OrderResult } from '../features/orders/types';
-import { formatKrw, isOrderUnresolved } from '../features/orders/utils/orderState';
+import {
+  formatKrw,
+  formatOrderDateTime,
+  isOrderUnresolved,
+} from '../features/orders/utils/orderState';
 import { isApiError } from '../types/apiError';
 
 type CallbackPhase = 'processing' | 'completed' | 'error';
@@ -81,6 +86,7 @@ async function handleServerOrderResult(
     isOrderUnresolved(result.order);
 
   if (unresolved) {
+    savePendingRecheckHint(orderId, result.next_check_after_seconds);
     await router.replace({
       name: 'order-payment',
       params: { orderId },
@@ -403,6 +409,22 @@ function goOrders() {
   void router.push('/orders');
 }
 
+function goTicketing() {
+  void router.push('/ticketing');
+}
+
+const completedThumbnailUrl = computed(
+  () => completedOrder.value?.product_snapshot?.gallery?.[0]?.content_url ?? null,
+);
+
+const completedFullAddress = computed(() => {
+  const addr = completedOrder.value?.address;
+  if (!addr) {
+    return null;
+  }
+  return addr.detail_address ? `${addr.road_address} ${addr.detail_address}` : addr.road_address;
+});
+
 onMounted(() => {
   void processCallback();
 });
@@ -438,10 +460,8 @@ onBeforeUnmount(() => {
     <template v-else-if="phase === 'completed' && completedOrder">
       <header class="wm-callback-head">
         <UiBadge label="결제 완료" tone="positive" variant="soft" size="small" />
-        <h1 class="wm-callback-head__title">결제가 완료됐어요</h1>
-        <p class="wm-callback-head__desc">
-          서버에서 결제가 정상 승인된 것을 확인했어요. 주문 상세에서 배송지 정보를 확인할 수 있어요.
-        </p>
+        <h1 class="wm-callback-head__title">주문이 완료됐어요</h1>
+        <p class="wm-callback-head__desc">테스트 결제가 정상적으로 승인됐습니다.</p>
       </header>
 
       <section
@@ -450,24 +470,70 @@ onBeforeUnmount(() => {
         data-testid="payment-callback-completed"
       >
         <div class="wm-callback-card__top">
-          <span class="wm-callback-card__order-no">주문 {{ completedOrder.order_number }}</span>
+          <div class="wm-callback-card__meta-head">
+            <span class="wm-callback-card__order-no">
+              주문번호 {{ completedOrder.order_number }}
+            </span>
+            <span v-if="completedOrder.paid_at" class="wm-callback-card__date">
+              {{ formatOrderDateTime(completedOrder.paid_at) }}
+            </span>
+          </div>
           <UiBadge label="결제 완료" tone="positive" variant="soft" size="small" />
         </div>
-        <p class="wm-callback-card__name">{{ completedOrder.product_name }}</p>
-        <p class="wm-callback-card__meta">
-          수량 {{ completedOrder.quantity }}개 · {{ formatKrw(completedOrder.total_amount) }}
-        </p>
+        <div class="wm-callback-card__product">
+          <img
+            v-if="completedThumbnailUrl"
+            :src="completedThumbnailUrl"
+            :alt="completedOrder.product_name"
+            class="wm-callback-card__thumb"
+          />
+          <div class="wm-callback-card__product-info">
+            <p class="wm-callback-card__name">{{ completedOrder.product_name }}</p>
+            <p class="wm-callback-card__meta">
+              수량 {{ completedOrder.quantity }}개 · 배송비
+              {{
+                completedOrder.delivery_fee === 0 ? '무료' : formatKrw(completedOrder.delivery_fee)
+              }}
+            </p>
+            <p class="wm-callback-card__total">총 {{ formatKrw(completedOrder.total_amount) }}</p>
+          </div>
+        </div>
+      </section>
+
+      <section
+        v-if="completedOrder.address || completedOrder.dispatch_notice"
+        class="wm-callback-card"
+        aria-label="배송 정보"
+      >
+        <h2 class="wm-callback-card__section-title">배송 정보</h2>
+        <dl class="wm-callback-dl">
+          <div v-if="completedOrder.address" class="wm-callback-dl__row">
+            <dt>받는 분</dt>
+            <dd>{{ completedOrder.address.recipient_name }}</dd>
+          </div>
+          <div v-if="completedFullAddress" class="wm-callback-dl__row">
+            <dt>주소</dt>
+            <dd>{{ completedFullAddress }}</dd>
+          </div>
+          <div v-if="completedOrder.dispatch_notice" class="wm-callback-dl__row">
+            <dt>출고 예정</dt>
+            <dd>{{ completedOrder.dispatch_notice }}</dd>
+          </div>
+        </dl>
       </section>
 
       <div class="wm-callback-links">
         <UiButton variant="text" tone="neutral" size="small" @click="goOrders">
           내 주문 내역
         </UiButton>
+        <UiButton variant="text" tone="neutral" size="small" @click="goTicketing">
+          쇼핑 계속하기
+        </UiButton>
       </div>
 
       <UiStickyActionBar aria-label="주문 상세 이동">
         <UiButton
-          tone="action"
+          tone="brand"
           variant="solid"
           size="large"
           full-width
@@ -529,10 +595,43 @@ onBeforeUnmount(() => {
   gap: var(--wm-space-2);
 }
 
+.wm-callback-card__meta-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
 .wm-callback-card__order-no {
   font-size: var(--wm-text-caption-size);
   color: var(--wm-color-sub);
   font-weight: 600;
+}
+
+.wm-callback-card__date {
+  font-size: var(--wm-text-caption-size);
+  color: var(--wm-color-muted);
+}
+
+.wm-callback-card__product {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--wm-space-3);
+}
+
+.wm-callback-card__thumb {
+  width: 64px;
+  height: 64px;
+  border-radius: var(--wm-radius-sm);
+  object-fit: cover;
+  flex-shrink: 0;
+  background-color: var(--wm-color-soft);
+}
+
+.wm-callback-card__product-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
 }
 
 .wm-callback-card__name {
@@ -540,6 +639,7 @@ onBeforeUnmount(() => {
   font-size: var(--wm-text-body-size);
   font-weight: 700;
   color: var(--wm-color-ink);
+  word-break: keep-all;
 }
 
 .wm-callback-card__meta {
@@ -548,8 +648,51 @@ onBeforeUnmount(() => {
   color: var(--wm-color-sub);
 }
 
+.wm-callback-card__total {
+  margin: 4px 0 0;
+  font-size: var(--wm-text-body-size);
+  font-weight: 700;
+  color: var(--wm-color-ink);
+}
+
+.wm-callback-card__section-title {
+  margin: 0;
+  font-size: var(--wm-text-label-size);
+  font-weight: 700;
+  color: var(--wm-color-ink);
+}
+
+.wm-callback-dl {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--wm-space-2);
+}
+
+.wm-callback-dl__row {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--wm-space-3);
+  font-size: var(--wm-text-label-size);
+}
+
+.wm-callback-dl__row dt {
+  margin: 0;
+  color: var(--wm-color-sub);
+  flex-shrink: 0;
+}
+
+.wm-callback-dl__row dd {
+  margin: 0;
+  color: var(--wm-color-ink);
+  font-weight: 600;
+  text-align: right;
+  word-break: keep-all;
+}
+
 .wm-callback-links {
   display: flex;
   justify-content: center;
+  gap: var(--wm-space-4);
 }
 </style>

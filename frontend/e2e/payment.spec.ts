@@ -407,4 +407,139 @@ test.describe('P01/C01/C02 Toss test payment & callbacks', () => {
     expect(tossPayloads).toHaveLength(1);
     expect(tossPayloads[0]!.amount.value).toBe(3000);
   });
+
+  test('auto-polls C01, recovers from temporary 503 outage, and completes B06 with delivery info', async ({
+    page,
+  }) => {
+    let resultCalls = 0;
+    const checkingOrder = buildOrder({
+      payment_status: 'APPROVAL_UNKNOWN',
+      requires_result_check: true,
+    });
+    const confirmedOrder = buildOrder({
+      status: 'PAID',
+      payment_status: 'SUCCEEDED',
+      allocation_state: 'SOLD',
+      paid_at: meta.server_time,
+      dispatch_notice: '결제일 기준 2영업일 이내 출고 예정',
+      address: {
+        recipient_name: '김꼬물',
+        phone: '010-1234-5678',
+        postal_code: '06234',
+        road_address: '서울특별시 강남구 테헤란로 123',
+        detail_address: '101호',
+        delivery_request: '문 앞에 놓아주세요',
+      },
+      requires_result_check: false,
+    });
+
+    await page.route('**/api/v1/orders/902', (route) =>
+      route.fulfill({ json: { data: checkingOrder, meta } }),
+    );
+    await page.route('**/api/v1/orders/902/payment-result', async (route) => {
+      resultCalls += 1;
+      if (resultCalls === 1) {
+        await route.fulfill({
+          status: 202,
+          json: {
+            data: { order: checkingOrder, result: 'CHECK_REQUIRED', next_check_after_seconds: 1 },
+            meta,
+          },
+        });
+        return;
+      }
+      if (resultCalls === 2) {
+        await route.fulfill({
+          status: 503,
+          json: {
+            error: {
+              code: 'SERVICE_UNAVAILABLE',
+              message: '일시적으로 조회할 수 없습니다.',
+            },
+            meta,
+          },
+        });
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        json: {
+          data: { order: confirmedOrder, result: 'CONFIRMED', next_check_after_seconds: null },
+          meta,
+        },
+      });
+    });
+
+    await page.goto('/orders/902/payment?phase=checking');
+    await expect(page.getByTestId('payment-checking-card')).toBeVisible();
+    await expect(page.getByTestId('toss-pay-button')).toHaveCount(0);
+
+    // 2차 503 응답 후에도 확인 중 상태와 오류 안내를 유지해야 한다.
+    await expect(page.getByTestId('recheck-error')).toBeVisible({ timeout: 5000 });
+    await expect(page.getByTestId('payment-checking-card')).toBeVisible();
+    await expect(page.getByTestId('toss-pay-button')).toHaveCount(0);
+
+    // 3차 200 CONFIRMED 응답 후 B06 완료 및 배송 정보 표시
+    await expect(page.getByTestId('payment-completed-card')).toBeVisible({ timeout: 5000 });
+    await expect(page.getByTestId('payment-paid-at')).toBeVisible();
+    await expect(page.getByTestId('payment-completed-delivery')).toBeVisible();
+
+    await page.waitForTimeout(1500);
+    expect(resultCalls).toBe(3);
+  });
+
+  test('stops C01 auto-polling when navigating away to /orders', async ({ page }) => {
+    let resultCalls = 0;
+    const checkingOrder = buildOrder({
+      payment_status: 'APPROVAL_UNKNOWN',
+      requires_result_check: true,
+    });
+
+    await page.route('**/api/v1/orders/902', (route) =>
+      route.fulfill({ json: { data: checkingOrder, meta } }),
+    );
+    await page.route('**/api/v1/orders/902/payment-result', async (route) => {
+      resultCalls += 1;
+      await route.fulfill({
+        status: 202,
+        json: {
+          data: { order: checkingOrder, result: 'CHECK_REQUIRED', next_check_after_seconds: 1 },
+          meta,
+        },
+      });
+    });
+    await page.route('**/api/v1/orders?*', (route) =>
+      route.fulfill({
+        json: {
+          data: {
+            items: [],
+            page: 0,
+            size: 20,
+            total_elements: 0,
+            total_pages: 0,
+            has_next: false,
+            counts: {
+              all: 0,
+              payment_pending: 0,
+              paid: 0,
+              failed: 0,
+              expired: 0,
+              cancelled: 0,
+            },
+          },
+          meta,
+        },
+      }),
+    );
+
+    await page.goto('/orders/902/payment?phase=checking');
+    await expect(page.getByTestId('payment-checking-card')).toBeVisible();
+    await expect.poll(() => resultCalls).toBe(1);
+
+    await page.getByRole('button', { name: '내 주문 내역' }).click();
+    await expect(page).toHaveURL('/orders');
+
+    await page.waitForTimeout(1500);
+    expect(resultCalls).toBe(1);
+  });
 });
