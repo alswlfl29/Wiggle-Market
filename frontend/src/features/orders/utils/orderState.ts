@@ -74,7 +74,9 @@ export function isApprovalUnresolved(
   }
   return (
     latestOperation?.kind === 'APPROVE' &&
-    (latestOperation.status === 'PENDING' || latestOperation.status === 'UNKNOWN')
+    (latestOperation.status === 'IN_FLIGHT' ||
+      latestOperation.status === 'PENDING' ||
+      latestOperation.status === 'UNKNOWN')
   );
 }
 
@@ -87,7 +89,9 @@ export function isCancelUnresolved(
   }
   return (
     latestOperation?.kind === 'CANCEL' &&
-    (latestOperation.status === 'PENDING' || latestOperation.status === 'UNKNOWN')
+    (latestOperation.status === 'IN_FLIGHT' ||
+      latestOperation.status === 'PENDING' ||
+      latestOperation.status === 'UNKNOWN')
   );
 }
 

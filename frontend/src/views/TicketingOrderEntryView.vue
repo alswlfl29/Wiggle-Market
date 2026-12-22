@@ -35,6 +35,7 @@ import {
   useOrderCheckout,
   clearCheckoutDraft,
 } from '../features/orders/composables/useOrderCheckout';
+import { saveLastOrderRequestId } from '../features/orders/state/paymentSessionStore';
 import type { OrderResult } from '../features/orders/types';
 
 const route = useRoute();
@@ -72,6 +73,9 @@ async function finishOrder(result: OrderResult) {
     order.payment_status === 'READY' &&
     order.total_amount > 0;
   allowLeaveWithoutPrompt.value = true;
+  if (checkout.value.state.requestId) {
+    saveLastOrderRequestId(checkout.value.state.requestId);
+  }
   const reservationId = session.value?.reservation.id;
   if (reservationId) {
     clearActiveOrderReservation(reservationId);

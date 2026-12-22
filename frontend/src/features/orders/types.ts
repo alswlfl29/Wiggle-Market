@@ -16,11 +16,18 @@ export type PaymentStatus =
 
 export type OrderAllocationState = 'HELD' | 'SOLD' | 'RELEASED';
 
+export type PaymentProvider = 'TOSS_TEST' | 'NO_CHARGE';
+
+export type OrderResultCode =
+  'READY' | 'CONFIRMED' | 'CHECK_REQUIRED' | 'FAILED' | 'EXPIRED' | 'CANCELLED' | 'NO_CHARGE';
+
+export type OrderNextAction = 'CHECK_RESULT' | 'PAY' | 'VIEW_ORDER' | 'RETRY_PURCHASE' | 'NONE';
+
 export type PaymentOperationKind = 'APPROVE' | 'CANCEL';
 
 export type PaymentOperationOrigin = 'BUYER' | 'SYSTEM_LATE_APPROVAL' | 'SYSTEM_RECOVERY';
 
-export type PaymentOperationStatus = 'PENDING' | 'UNKNOWN' | 'SUCCEEDED' | 'FAILED';
+export type PaymentOperationStatus = 'IN_FLIGHT' | 'PENDING' | 'UNKNOWN' | 'SUCCEEDED' | 'FAILED';
 
 export interface OrderCounts {
   all: number;
@@ -102,23 +109,63 @@ export interface OrderPaymentOperation {
   kind: PaymentOperationKind;
   origin: PaymentOperationOrigin;
   status: PaymentOperationStatus;
+  error_code?: string | null;
+  finished_at?: ApiTimestamp | null;
   created_at: ApiTimestamp;
   updated_at: ApiTimestamp;
 }
 
 export interface OrderDetail extends OrderSummary {
+  payment_provider?: PaymentProvider;
+  cancel_origin?: string | null;
   product_snapshot: OrderProductSnapshot | null;
   dispatch_notice: string | null;
   address: BuyerOrderAddress | null;
   latest_operation: OrderPaymentOperation | null;
   can_pay?: boolean;
   can_cancel?: boolean;
+  requires_result_check?: boolean;
+  next_action?: OrderNextAction;
+  notice_codes?: string[];
 }
 
 export interface OrderResult {
   order: OrderDetail;
-  result: string;
+  result: OrderResultCode | string;
   next_check_after_seconds: number | null;
+}
+
+export interface PaymentSession {
+  order_id: ApiId;
+  order_number: string;
+  order_name: string;
+  amount: number;
+  currency: string;
+  provider: PaymentProvider;
+  success_path: string;
+  fail_path: string;
+  expires_at: ApiTimestamp;
+}
+
+export interface FetchPaymentSessionResponse {
+  session: PaymentSession;
+  serverTime: ApiTimestamp;
+}
+
+export interface ConfirmPaymentRequest {
+  order_number: string;
+  payment_key: string;
+  amount: number;
+}
+
+export interface PaymentInterruptionRequest {
+  provider_code?: string | null;
+}
+
+export interface PaymentActionResultResponse {
+  data: OrderResult;
+  httpStatus: number;
+  serverTime: ApiTimestamp;
 }
 
 export interface CreateOrderRequest {
