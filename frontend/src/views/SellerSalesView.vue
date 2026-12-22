@@ -222,6 +222,12 @@ onBeforeUnmount(() => {
         :aria-current="tab === item.key ? 'page' : undefined"
         @click="changeTab(item)"
       />
+      <UiChip
+        label="업체 정보"
+        :selected="false"
+        :show-checkmark="false"
+        @click="router.push('/seller/profile')"
+      />
     </nav>
     <h1 id="seller-sales-title">{{ title }}</h1>
     <template v-if="error?.state !== 'forbidden'">

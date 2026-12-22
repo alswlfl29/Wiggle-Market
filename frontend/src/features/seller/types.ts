@@ -1,3 +1,4 @@
+import type { RegionLevel, SellerSelfProfile } from '../auth/types';
 import type { ExploreSaleSummary } from '../explore/types';
 import type { OrderCounts } from '../orders/types';
 
@@ -28,4 +29,20 @@ export interface SellerSaleFilters {
   question_filter: QuestionFilter;
   from: string;
   to: string;
+}
+
+export type { SellerSelfProfile };
+
+export interface SellerProfileUpdateRequest {
+  legal_name?: string;
+  birth_date?: string | null;
+  display_name?: string;
+  store_url?: string | null;
+  introduction?: string;
+  customer_phone?: string;
+  postal_code?: string;
+  road_address?: string;
+  detail_address?: string | null;
+  region_code?: string;
+  region_level?: RegionLevel;
 }
