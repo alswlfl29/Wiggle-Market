@@ -22,6 +22,14 @@ public interface AuthMemberMapper {
 
   boolean existsByNickname(@Param("nickname") String nickname);
 
+  boolean existsByNicknameExcludingMember(
+      @Param("nickname") String nickname, @Param("memberId") long memberId);
+
+  int updateProfile(
+      @Param("memberId") long memberId,
+      @Param("nickname") String nickname,
+      @Param("region") String region);
+
   int insertMember(NewMemberCommand command);
 
   int updateRegion(@Param("memberId") long memberId, @Param("region") String region);
