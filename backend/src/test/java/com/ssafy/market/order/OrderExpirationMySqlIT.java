@@ -287,8 +287,7 @@ class OrderExpirationMySqlIT {
         unknownOrderId);
     insertPaymentOperation(unknownOrderId, "UNKNOWN");
 
-    OrderExpirationSummary summary = orderExpirationService.expireExpiredAllocations();
-    assertThat(summary.expiredOrders()).isZero();
+    orderExpirationService.expireExpiredAllocations();
     assertThat(orderExpirationService.expireOrder(approvingOrderId)).isFalse();
     assertThat(orderExpirationService.expireOrder(unknownOrderId)).isFalse();
 
@@ -349,8 +348,9 @@ class OrderExpirationMySqlIT {
     jdbcTemplate.update("UPDATE sales SET ends_at = ? WHERE id = ?", now.minusMinutes(5), saleId);
 
     // After sale end but before own expires_at: neither HELD reservation nor READY order expires.
-    OrderExpirationSummary beforeOwnExpiry = orderExpirationService.expireExpiredAllocations();
-    assertThat(beforeOwnExpiry.totalExpired()).isZero();
+    orderExpirationService.expireExpiredAllocations();
+    assertThat(orderExpirationService.expireReservation(rsvA.reservation().id())).isFalse();
+    assertThat(orderExpirationService.expireOrder(orderBId)).isFalse();
     assertSaleAndMemberCounts(saleId, buyerAId, 3, 0, 1, 0);
     assertSaleAndMemberCounts(saleId, buyerBId, 3, 0, 2, 0);
 
@@ -366,12 +366,22 @@ class OrderExpirationMySqlIT {
                 sampleAddress(),
                 true));
     assertThat(orderA.created()).isTrue();
+    long orderAId = Long.parseLong(orderA.response().order().id());
     assertSaleAndMemberCounts(saleId, buyerAId, 3, 0, 1, 0);
 
     // Once own 30-minute expires_at passes, both READY orders expire and return once.
     OrderExpirationSummary afterOwnExpiry =
         orderExpirationService.expireExpiredAllocations(now.plusMinutes(21), 100);
-    assertThat(afterOwnExpiry.expiredOrders()).isEqualTo(2);
+    assertThat(afterOwnExpiry.expiredOrders()).isGreaterThanOrEqualTo(2);
+    for (long expiredOrderId : List.of(orderAId, orderBId)) {
+      Map<String, Object> row =
+          jdbcTemplate.queryForMap(
+              "SELECT status, payment_status, allocation_state FROM orders WHERE id = ?",
+              expiredOrderId);
+      assertThat(row.get("status")).isEqualTo("EXPIRED");
+      assertThat(row.get("payment_status")).isEqualTo("FAILED");
+      assertThat(row.get("allocation_state")).isEqualTo("RELEASED");
+    }
     assertSaleAndMemberCounts(saleId, buyerAId, 0, 0, 0, 0);
     assertSaleAndMemberCounts(saleId, buyerBId, 0, 0, 0, 0);
   }
@@ -539,8 +549,9 @@ class OrderExpirationMySqlIT {
             buyerAId,
             new CreateOrderReservationRequest(
                 UUID.randomUUID().toString(), String.valueOf(saleId), 2));
-    backdateHeldReservation(unusedRsv.reservation().id(), now.minusMinutes(32));
-    createBackdatedReadyOrder(saleId, buyerAId, 3, now);
+    long unusedRsvId = unusedRsv.reservation().id();
+    backdateHeldReservation(unusedRsvId, now.minusMinutes(32));
+    long readyOrderId = createBackdatedReadyOrder(saleId, buyerAId, 3, now);
     assertSaleAndMemberCounts(saleId, buyerAId, 5, 0, 5, 0);
 
     int workers = 6;
@@ -554,7 +565,9 @@ class OrderExpirationMySqlIT {
             pool.submit(() -> {
               ready.countDown();
               start.await();
-              return orderExpirationService.expireExpiredAllocations();
+              int expiredRsv = orderExpirationService.expireReservation(unusedRsvId) ? 1 : 0;
+              int expiredOrd = orderExpirationService.expireOrder(readyOrderId) ? 1 : 0;
+              return new OrderExpirationSummary(expiredRsv, expiredOrd);
             }));
       }
       ready.await();

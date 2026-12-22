@@ -60,5 +60,6 @@ app:
   order:
     expiration:
       enabled: ${APP_ORDER_EXPIRATION_ENABLED:true}
+      initial-delay-ms: ${APP_ORDER_EXPIRATION_INITIAL_DELAY_MS:10000}
       fixed-delay-ms: ${APP_ORDER_EXPIRATION_FIXED_DELAY_MS:10000}
       batch-size: ${APP_ORDER_EXPIRATION_BATCH_SIZE:100}

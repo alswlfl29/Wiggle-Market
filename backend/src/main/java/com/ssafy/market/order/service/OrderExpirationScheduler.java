@@ -23,7 +23,9 @@ public class OrderExpirationScheduler {
 
   private final OrderExpirationService orderExpirationService;
 
-  @Scheduled(fixedDelayString = "${app.order.expiration.fixed-delay-ms:10000}")
+  @Scheduled(
+      initialDelayString = "${app.order.expiration.initial-delay-ms:10000}",
+      fixedDelayString = "${app.order.expiration.fixed-delay-ms:10000}")
   public void expireAllocations() {
     OrderExpirationSummary summary = orderExpirationService.expireExpiredAllocations();
     if (summary.totalExpired() > 0) {
