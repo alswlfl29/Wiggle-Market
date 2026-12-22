@@ -159,3 +159,24 @@ export async function recheckOrderPaymentResult(
     serverTime: response.data.meta.server_time,
   };
 }
+
+// ORDER-09: 구매자 전체 취소 확정 요청 (요청 본문 없음)
+export async function cancelOrder(
+  orderId: string,
+  signal?: AbortSignal,
+): Promise<PaymentActionResultResponse> {
+  const response = await http.post<ApiResponse<OrderResult>>(
+    `/orders/${encodeURIComponent(orderId)}/cancellation`,
+    undefined,
+    {
+      signal,
+      skipAuthHandler: true,
+    },
+  );
+
+  return {
+    data: response.data.data,
+    httpStatus: response.status,
+    serverTime: response.data.meta.server_time,
+  };
+}

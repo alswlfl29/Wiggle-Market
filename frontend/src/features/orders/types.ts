@@ -118,6 +118,7 @@ export interface OrderPaymentOperation {
 export interface OrderDetail extends OrderSummary {
   payment_provider?: PaymentProvider;
   cancel_origin?: string | null;
+  updated_at?: ApiTimestamp | null;
   product_snapshot: OrderProductSnapshot | null;
   dispatch_notice: string | null;
   address: BuyerOrderAddress | null;

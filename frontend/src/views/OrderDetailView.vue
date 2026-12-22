@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { UiBadge, UiButton, UiDialog, UiStateView, UiStickyActionBar } from '../components/ui';
 import { fetchOrderDetail } from '../features/orders/api/orderApi';
 import { useOrderResultPolling } from '../features/orders/composables/useOrderResultPolling';
+import { markCancelConfirmedFromDetail } from '../features/orders/state/cancelFlowStore';
 import { patchCachedOrderSummary } from '../features/orders/state/orderListCache';
 import type { OrderDetail } from '../features/orders/types';
 import {
@@ -12,6 +13,7 @@ import {
   getOperationOriginLabel,
   getOrderStatusPresentation,
   isOrderUnresolved,
+  isZeroAmountOrder,
   resolveOrderAllowedActions,
 } from '../features/orders/utils/orderState';
 import { isApiError } from '../types/apiError';
@@ -42,6 +44,10 @@ let detailAbort: AbortController | null = null;
 
 const polling = useOrderResultPolling({
   onResult(response) {
+    // 이미 취소 확정된 주문을 과거 승인 응답으로 되돌리지 않는다.
+    if (order.value?.status === 'CANCELLED' && response.data.order.status !== 'CANCELLED') {
+      return false;
+    }
     order.value = response.data.order;
     serverTime.value = response.serverTime;
     patchCachedOrderSummary(response.data.order);
@@ -275,10 +281,12 @@ function handleOpenCancelConfirm() {
 }
 
 function handleConfirmCancel() {
-  if (!order.value) {
+  if (!order.value || !allowedActions.value?.canCancel) {
+    cancelConfirmOpen.value = false;
     return;
   }
   cancelConfirmOpen.value = false;
+  markCancelConfirmedFromDetail(order.value.id);
   void router.push(`/orders/${encodeURIComponent(order.value.id)}/cancel`);
 }
 
@@ -593,11 +601,19 @@ onBeforeUnmount(() => {
         <div class="wm-cancel-dialog">
           <p class="wm-cancel-dialog__headline">이 주문을 취소할까요?</p>
           <p class="wm-cancel-dialog__item">{{ snapshotName }} · 수량 {{ order.quantity }}개</p>
+          <p class="wm-cancel-dialog__breakdown">
+            상품 {{ formatKrw(productSubtotal) }} + 배송비
+            {{ order.delivery_fee === 0 ? '무료' : formatKrw(order.delivery_fee) }}
+          </p>
           <p class="wm-cancel-dialog__amount">
-            테스트 취소 금액 {{ formatKrw(order.total_amount) }}
+            {{
+              isZeroAmountOrder(order)
+                ? '취소 금액 0원 (결제 금액 없음)'
+                : `테스트 취소 금액 ${formatKrw(order.total_amount)}`
+            }}
           </p>
           <p class="wm-cancel-dialog__notice">
-            주문의 모든 상품이 취소됩니다.<br />부분 취소는 제공하지 않아요.
+            주문의 모든 상품과 당시 배송비가 전액 취소됩니다.<br />부분 취소는 제공하지 않아요.
           </p>
         </div>
       </UiDialog>
@@ -847,7 +863,8 @@ onBeforeUnmount(() => {
   color: var(--wm-color-ink);
 }
 
-.wm-cancel-dialog__item {
+.wm-cancel-dialog__item,
+.wm-cancel-dialog__breakdown {
   margin: 0;
   font-size: var(--wm-text-label-size);
   line-height: var(--wm-text-label-line);
