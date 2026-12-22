@@ -27,6 +27,7 @@ const fileInputRef = ref<HTMLInputElement | null>(null);
 const failedImageIds = reactive<Record<string, boolean>>({});
 
 const isFull = computed(() => props.images.length >= MAX_TRADE_IMAGES);
+const isScrollable = computed(() => props.images.length >= 3);
 const addButtonLabel = computed(() =>
   props.uploading
     ? '사진 업로드 중...'
@@ -102,100 +103,115 @@ function handleThumbError(id: string) {
       {{ error }}
     </div>
 
-    <ol
+    <div
       v-if="images.length > 0"
-      class="wm-trade-uploader__list"
-      aria-label="첨부된 물품 사진 목록"
-      data-testid="trade-image-list"
+      class="wm-trade-uploader__list-box"
+      :class="{ 'wm-trade-uploader__list-box--scrollable': isScrollable }"
+      :data-scrollable="isScrollable ? 'true' : 'false'"
+      data-testid="trade-image-scroll-area"
     >
-      <li
-        v-for="(image, index) in images"
-        :key="image.id"
-        class="wm-trade-uploader__item"
-        :class="{ 'wm-trade-uploader__item--rep': index === 0 }"
-        :data-testid="`trade-image-item-${index}`"
-        :data-file-id="image.id"
+      <p
+        v-if="isScrollable"
+        class="wm-trade-uploader__scroll-hint"
+        data-testid="trade-image-scroll-hint"
       >
-        <div class="wm-trade-uploader__thumb-wrap">
-          <div
-            v-if="failedImageIds[image.id]"
-            class="wm-trade-uploader__thumb-fallback"
-            role="img"
-            :aria-label="`${index === 0 ? '대표' : `사진 ${index + 1}`} 미리보기 실패`"
-          >
-            미리보기 실패
-          </div>
-          <img
-            v-else
-            :src="image.content_url"
-            :alt="`${index === 0 ? '대표' : `사진 ${index + 1}`} 물품 이미지`"
-            class="wm-trade-uploader__thumb"
-            @error="handleThumbError(image.id)"
-          />
-          <UiBadge
-            :label="index === 0 ? '대표' : `${index + 1}`"
-            :tone="index === 0 ? 'brand' : 'neutral'"
-            variant="solid"
-            size="small"
-            class="wm-trade-uploader__badge"
-            :data-testid="`trade-image-badge-${index}`"
-          />
-        </div>
+        등록된 사진 {{ images.length }}장 · 아래로 스크롤해 확인하고 순서를 바꿀 수 있어요.
+      </p>
 
-        <div class="wm-trade-uploader__info">
-          <p class="wm-trade-uploader__name">
-            {{ image.file_name || `사진 #${image.id}` }}
-          </p>
-          <p class="wm-trade-uploader__meta">
-            {{ image.mime_type === 'image/png' ? 'PNG' : 'JPEG' }} ·
-            {{ formatByteSize(image.byte_size) }} · 순서 {{ index + 1 }}
-          </p>
-
-          <div class="wm-trade-uploader__controls">
-            <button
-              v-if="index > 0"
-              type="button"
-              class="wm-trade-uploader__ctrl-btn wm-trade-uploader__ctrl-btn--primary"
-              :disabled="disabled || uploading"
-              :data-testid="`trade-image-set-rep-${index}`"
-              @click="emit('setRepresentative', index)"
+      <ol
+        class="wm-trade-uploader__list"
+        aria-label="첨부된 물품 사진 목록"
+        data-testid="trade-image-list"
+      >
+        <li
+          v-for="(image, index) in images"
+          :key="image.id"
+          class="wm-trade-uploader__item"
+          :class="{ 'wm-trade-uploader__item--rep': index === 0 }"
+          :data-testid="`trade-image-item-${index}`"
+          :data-file-id="image.id"
+        >
+          <div class="wm-trade-uploader__thumb-wrap">
+            <div
+              v-if="failedImageIds[image.id]"
+              class="wm-trade-uploader__thumb-fallback"
+              role="img"
+              :aria-label="`${index === 0 ? '대표' : `사진 ${index + 1}`} 미리보기 실패`"
             >
-              대표로 지정
-            </button>
-            <button
-              type="button"
-              class="wm-trade-uploader__ctrl-btn"
-              :disabled="disabled || uploading || index === 0"
-              :aria-label="`${index + 1}번 사진을 앞으로 이동`"
-              :data-testid="`trade-image-move-prev-${index}`"
-              @click="emit('moveImage', index, index - 1)"
-            >
-              앞으로
-            </button>
-            <button
-              type="button"
-              class="wm-trade-uploader__ctrl-btn"
-              :disabled="disabled || uploading || index === images.length - 1"
-              :aria-label="`${index + 1}번 사진을 뒤로 이동`"
-              :data-testid="`trade-image-move-next-${index}`"
-              @click="emit('moveImage', index, index + 1)"
-            >
-              뒤로
-            </button>
-            <button
-              type="button"
-              class="wm-trade-uploader__ctrl-btn wm-trade-uploader__ctrl-btn--danger"
-              :disabled="disabled || uploading"
-              :aria-label="`${index === 0 ? '대표' : `${index + 1}번`} 사진 삭제`"
-              :data-testid="`trade-image-remove-${index}`"
-              @click="emit('removeImage', index)"
-            >
-              삭제
-            </button>
+              미리보기 실패
+            </div>
+            <img
+              v-else
+              :src="image.content_url"
+              :alt="`${index === 0 ? '대표' : `사진 ${index + 1}`} 물품 이미지`"
+              class="wm-trade-uploader__thumb"
+              @error="handleThumbError(image.id)"
+            />
+            <UiBadge
+              :label="index === 0 ? '대표' : `${index + 1}`"
+              :tone="index === 0 ? 'brand' : 'neutral'"
+              variant="solid"
+              size="small"
+              class="wm-trade-uploader__badge"
+              :data-testid="`trade-image-badge-${index}`"
+            />
           </div>
-        </div>
-      </li>
-    </ol>
+
+          <div class="wm-trade-uploader__info">
+            <p class="wm-trade-uploader__name">
+              {{ image.file_name || `사진 #${image.id}` }}
+            </p>
+            <p class="wm-trade-uploader__meta">
+              {{ image.mime_type === 'image/png' ? 'PNG' : 'JPEG' }} ·
+              {{ formatByteSize(image.byte_size) }} · 순서 {{ index + 1 }}
+            </p>
+
+            <div class="wm-trade-uploader__controls">
+              <button
+                v-if="index > 0"
+                type="button"
+                class="wm-trade-uploader__ctrl-btn wm-trade-uploader__ctrl-btn--primary"
+                :disabled="disabled || uploading"
+                :data-testid="`trade-image-set-rep-${index}`"
+                @click="emit('setRepresentative', index)"
+              >
+                대표로 지정
+              </button>
+              <button
+                type="button"
+                class="wm-trade-uploader__ctrl-btn"
+                :disabled="disabled || uploading || index === 0"
+                :aria-label="`${index + 1}번 사진을 앞으로 이동`"
+                :data-testid="`trade-image-move-prev-${index}`"
+                @click="emit('moveImage', index, index - 1)"
+              >
+                앞으로
+              </button>
+              <button
+                type="button"
+                class="wm-trade-uploader__ctrl-btn"
+                :disabled="disabled || uploading || index === images.length - 1"
+                :aria-label="`${index + 1}번 사진을 뒤로 이동`"
+                :data-testid="`trade-image-move-next-${index}`"
+                @click="emit('moveImage', index, index + 1)"
+              >
+                뒤로
+              </button>
+              <button
+                type="button"
+                class="wm-trade-uploader__ctrl-btn wm-trade-uploader__ctrl-btn--danger"
+                :disabled="disabled || uploading"
+                :aria-label="`${index === 0 ? '대표' : `${index + 1}번`} 사진 삭제`"
+                :data-testid="`trade-image-remove-${index}`"
+                @click="emit('removeImage', index)"
+              >
+                삭제
+              </button>
+            </div>
+          </div>
+        </li>
+      </ol>
+    </div>
   </section>
 </template>
 
@@ -247,13 +263,43 @@ function handleThumbError(id: string) {
   line-height: var(--wm-text-label-line);
 }
 
+.wm-trade-uploader__list-box {
+  margin-top: var(--wm-space-2);
+  display: flex;
+  flex-direction: column;
+  gap: var(--wm-space-2);
+}
+
+.wm-trade-uploader__list-box--scrollable {
+  padding: var(--wm-space-3);
+  border-radius: var(--wm-radius-card);
+  border: 1px solid var(--wm-color-line);
+  background-color: var(--wm-color-soft);
+}
+
+.wm-trade-uploader__scroll-hint {
+  margin: 0;
+  font-size: var(--wm-text-caption-size);
+  line-height: var(--wm-text-caption-line);
+  color: var(--wm-color-sub);
+  font-weight: 600;
+}
+
 .wm-trade-uploader__list {
   list-style: none;
-  margin: var(--wm-space-2) 0 0;
+  margin: 0;
   padding: 0;
   display: flex;
   flex-direction: column;
   gap: var(--wm-space-3);
+}
+
+.wm-trade-uploader__list-box--scrollable .wm-trade-uploader__list {
+  max-height: 296px;
+  overflow-y: auto;
+  padding-right: 4px;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
 }
 
 .wm-trade-uploader__item {

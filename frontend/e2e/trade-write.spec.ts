@@ -303,15 +303,40 @@ test('enforces 10/11 image limit, size/mime validation, upload failure preservat
   });
   await expect(page.getByTestId('trade-image-upload-error')).toContainText('5MiB');
 
-  // 3) 10장 정상 업로드
+  // 3) 2장일 때는 일반 영역, 3장 이상(10장)에서는 스크롤 영역으로 전환
   await fileInput.setInputFiles(
-    Array.from({ length: 10 }, (_, idx) => ({
+    Array.from({ length: 2 }, (_, idx) => ({
       name: `photo-${idx + 1}.png`,
       mimeType: 'image/png',
       buffer: TINY_PNG_BUFFER,
     })),
   );
+  await expect(page.getByTestId('trade-image-scroll-area')).toHaveAttribute(
+    'data-scrollable',
+    'false',
+  );
+  await expect(page.getByTestId('trade-image-scroll-hint')).toHaveCount(0);
+
+  await fileInput.setInputFiles(
+    Array.from({ length: 8 }, (_, idx) => ({
+      name: `photo-${idx + 3}.png`,
+      mimeType: 'image/png',
+      buffer: TINY_PNG_BUFFER,
+    })),
+  );
   await expect(page.getByTestId('trade-image-list').locator('li')).toHaveCount(10);
+  await expect(page.getByTestId('trade-image-scroll-area')).toHaveAttribute(
+    'data-scrollable',
+    'true',
+  );
+  await expect(page.getByTestId('trade-image-scroll-hint')).toBeVisible();
+  const scrollMetrics = await page.getByTestId('trade-image-list').evaluate((el) => ({
+    overflowY: getComputedStyle(el).overflowY,
+    scrollHeight: el.scrollHeight,
+    clientHeight: el.clientHeight,
+  }));
+  expect(scrollMetrics.overflowY).toBe('auto');
+  expect(scrollMetrics.scrollHeight).toBeGreaterThan(scrollMetrics.clientHeight);
   await expect(page.getByTestId('trade-image-full-notice')).toBeVisible();
 
   // 4) 11장째 추가 시도 차단 (기존 10장 & 제목 유지)
