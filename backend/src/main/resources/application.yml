@@ -11,6 +11,9 @@ spring:
     multipart:
       max-file-size: 6MB
       max-request-size: 7MB
+  batch:
+    job:
+      enabled: false
 server:
   address: ${SERVER_ADDRESS:127.0.0.1}
   port: ${SERVER_PORT:8080}
@@ -83,3 +86,10 @@ app:
       max-check-delay-seconds: ${APP_PAYMENT_RECOVERY_MAX_CHECK_DELAY_SECONDS:60}
   file:
     storage-dir: ${APP_FILE_STORAGE_DIR:./data/uploads}
+  batch:
+    ticketing-log:
+      enabled: ${APP_BATCH_TICKETING_LOG_ENABLED:true}
+      initial-delay-ms: ${APP_BATCH_TICKETING_LOG_INITIAL_DELAY_MS:60000}
+      fixed-delay-ms: ${APP_BATCH_TICKETING_LOG_FIXED_DELAY_MS:300000}
+      batch-size: ${APP_BATCH_TICKETING_LOG_BATCH_SIZE:200}
+      output-dir: ${APP_BATCH_TICKETING_LOG_OUTPUT_DIR:./data/batch/ticketing-logs}

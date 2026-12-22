@@ -27,4 +27,8 @@
 
 - **PUBLIC-02 · contract-review.md §PUBLIC-02** → 티켓팅 판매 목록 조회(`GET /api/v1/sales`)의 상태 필터는 원문 계약인 `display_status`(`SCHEDULED`/`ON_SALE`/`SOLD_OUT`/`ENDED`/`RESTRICTED`)와 `sort`(`STARTS_ASC` 기본, `STARTS_DESC`)를 유지한다. 상세 변환본 예시에 혼재된 `sales_status`(`soon`/`onSale`) 별칭과 `start_date` 날짜 필터는 사용하지 않고 제거한다. → **2026-12-21 · 사용자 승인 (`#94`)**
 
+## 티켓팅 DB 로그 주기 수집 배치 · 2026-12-23
+
+- **architecture.md §1 · #156** → Spring Batch는 Spring Boot 4.1.3 관리 버전(`spring-boot-starter-batch`, `ResourcelessJobRepository`)을 사용한다. 수집 대상은 `order_reservations`·`orders`·`payment_operations` 3개 테이블의 비민감 상태/작업 로그(개인정보·토큰·`payment_key`·`request_id`·`idempotency_key` 제외, 읽기 전용 조회로 결제 상태 미변경)로 확정한다. 저장 위치는 DB 스키마 변경 없이 로컬 파일(`backend/data/batch/ticketing-logs/` 하위 JSONL·체크포인트·실행 이력), 기본 주기는 5분(`app.batch.ticketing-log.fixed-delay-ms: 300000`)으로 확정한다. → **2026-12-23 · 사용자 승인 (`#156`)**
+
 확정 시 **대상 명세·절/API ID → 변경 내용 → 확정일·사용자 결정 근거**만 짧게 남깁니다. 제안·보류·작업 경과는 변경 결정으로 기록하지 않습니다.
