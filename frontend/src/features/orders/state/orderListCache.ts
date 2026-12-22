@@ -50,6 +50,10 @@ export function patchCachedOrderSummary(order: OrderDetail): void {
     return;
   }
   const previous = cachedSnapshot.items[idx];
+  // 이미 취소 확정된 주문을 과거 승인 응답 등 이전 상태로 되돌리지 않는다.
+  if (previous && previous.status === 'CANCELLED' && order.status !== 'CANCELLED') {
+    return;
+  }
   if (previous && previous.status !== order.status) {
     const prevKey = STATUS_COUNT_KEY[previous.status];
     const nextKey = STATUS_COUNT_KEY[order.status];
