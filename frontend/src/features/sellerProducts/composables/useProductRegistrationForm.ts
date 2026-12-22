@@ -1,5 +1,6 @@
 import { computed, onBeforeUnmount, reactive, ref } from 'vue';
 import { isApiError } from '../../../types/apiError';
+import { runProductSafetyCheck } from '../api/sellerProductCheckApi';
 import { fetchCategories, fetchCategoryRegistrationPolicy } from '../api/sellerProductMetaApi';
 import {
   createEmptyProductRegistrationDraft,
@@ -7,12 +8,19 @@ import {
   type BasicSaleDraft,
   type CategoryGroup,
   type CertificationDraft,
+  type CertificationStepSubView,
   type FieldDefinition,
   type FieldErrorsMap,
   type PolicyReconcileSummary,
+  type ProductCheckAssessment,
   type RegistrationPolicy,
   type RegistrationStepId,
 } from '../types';
+import {
+  buildCheckInputFingerprint,
+  buildProductCheckRequest,
+  validateCertificationInputs,
+} from '../utils/certificationCheck';
 import {
   getPolicyFieldValue,
   getPolicyReadiness,
@@ -57,12 +65,22 @@ export function useProductRegistrationForm() {
 
   const basicErrors = ref<FieldErrorsMap>({});
   const productErrors = ref<FieldErrorsMap>({});
+  const certificationErrors = ref<FieldErrorsMap>({});
   const noticeErrors = ref<FieldErrorsMap>({});
   const stepBannerError = ref<string | null>(null);
+
+  const certificationSubView = ref<CertificationStepSubView>('input');
+  const checkAssessment = ref<ProductCheckAssessment | null>(null);
+  const checkedInputFingerprint = ref<string | null>(null);
+  const checkLoading = ref(false);
+  const checkRequestError = ref<string | null>(null);
+  const checkInvalidatedNotice = ref<string | null>(null);
 
   let categoriesAbort: AbortController | null = null;
   let policyAbort: AbortController | null = null;
   let policyRequestSeq = 0;
+  let checkAbort: AbortController | null = null;
+  let checkRequestSeq = 0;
 
   const currentStep = computed(
     () => REGISTRATION_STEPS[currentStepIndex.value] ?? REGISTRATION_STEPS[0],
@@ -98,6 +116,56 @@ export function useProductRegistrationForm() {
   const canProceedCategoryStep = computed(
     () => !policyLoading.value && !policyError.value && policyReadiness.value.ready,
   );
+
+  const currentCheckFingerprint = computed(() => buildCheckInputFingerprint(draft));
+
+  const isCheckStale = computed(
+    () =>
+      checkAssessment.value !== null &&
+      checkedInputFingerprint.value !== currentCheckFingerprint.value,
+  );
+
+  const activeCheckAssessment = computed<ProductCheckAssessment | null>(() =>
+    isCheckStale.value ? null : checkAssessment.value,
+  );
+
+  const canProceedCertificationStep = computed(
+    () =>
+      !checkLoading.value &&
+      !checkRequestError.value &&
+      activeCheckAssessment.value !== null &&
+      activeCheckAssessment.value.registration_allowed === true,
+  );
+
+  function invalidateCheckResult(reason?: string): void {
+    if (checkLoading.value) {
+      checkAbort?.abort();
+      checkRequestSeq += 1;
+      checkLoading.value = false;
+    }
+
+    const hadPriorResult = checkAssessment.value !== null || checkRequestError.value !== null;
+    if (!hadPriorResult) {
+      return;
+    }
+
+    if (
+      checkAssessment.value !== null &&
+      checkedInputFingerprint.value === currentCheckFingerprint.value
+    ) {
+      return;
+    }
+
+    checkAssessment.value = null;
+    checkedInputFingerprint.value = null;
+    checkRequestError.value = null;
+    checkInvalidatedNotice.value =
+      reason ??
+      '입력 정보가 변경되어 이전 검사 결과가 무효화되었어요. 현재 입력으로 다시 조회해 주세요.';
+    if (certificationSubView.value === 'result') {
+      certificationSubView.value = 'input';
+    }
+  }
 
   async function loadCategories(): Promise<void> {
     categoriesAbort?.abort();
@@ -157,9 +225,13 @@ export function useProductRegistrationForm() {
       const summary = reconcileDraftForPolicy(draft, loaded);
       if (hadPreviousCategory) {
         policyReconcileNotice.value = formatReconcileMessage(summary);
+        invalidateCheckResult(
+          '품목이 변경되어 이전 인증·리콜 검사 결과가 무효화되었어요. 다시 조회해 주세요.',
+        );
       }
 
       productErrors.value = {};
+      certificationErrors.value = {};
       noticeErrors.value = {};
     } catch (error) {
       if (isApiError(error) && error.isCanceled) {
@@ -170,7 +242,9 @@ export function useProductRegistrationForm() {
       }
       policy.value = null;
       reconcileDraftForPolicy(draft, null);
+      invalidateCheckResult();
       productErrors.value = {};
+      certificationErrors.value = {};
       noticeErrors.value = {};
 
       if (isApiError(error) && error.code === 'CATEGORY_POLICY_INVALID') {
@@ -215,6 +289,14 @@ export function useProductRegistrationForm() {
       const next = { ...noticeErrors.value };
       delete next.name;
       noticeErrors.value = next;
+    }
+    if (key === 'name') {
+      if (certificationErrors.value.name) {
+        const next = { ...certificationErrors.value };
+        delete next.name;
+        certificationErrors.value = next;
+      }
+      invalidateCheckResult();
     }
     stepBannerError.value = null;
   }
@@ -264,6 +346,16 @@ export function useProductRegistrationForm() {
           }
         }
       }
+      if (
+        source === 'name' ||
+        source === 'model_name' ||
+        source === 'derivative_model' ||
+        source === 'manufacturer' ||
+        source === 'certification_type' ||
+        source === 'certification_number'
+      ) {
+        invalidateCheckResult();
+      }
     }
 
     stepBannerError.value = null;
@@ -274,6 +366,16 @@ export function useProductRegistrationForm() {
     value: string,
   ): void {
     draft.certification[key] = value;
+    if (certificationErrors.value[key]) {
+      const next = { ...certificationErrors.value };
+      delete next[key];
+      certificationErrors.value = next;
+    }
+    if (key === 'certificationType' && certificationErrors.value.certificationNumber) {
+      const next = { ...certificationErrors.value };
+      delete next.certificationNumber;
+      certificationErrors.value = next;
+    }
     const sourceKey = key === 'certificationType' ? 'certification_type' : 'certification_number';
     if (policy.value) {
       for (const field of policy.value.notice_fields) {
@@ -284,7 +386,136 @@ export function useProductRegistrationForm() {
         }
       }
     }
+    invalidateCheckResult();
     stepBannerError.value = null;
+  }
+
+  function updateCertificationModelField(
+    key: 'model_name' | 'derivative_model',
+    value: string,
+  ): void {
+    draft.productBase[key] = value;
+    const certErrorKey = key === 'model_name' ? 'modelName' : 'derivativeModel';
+    if (certificationErrors.value[certErrorKey]) {
+      const next = { ...certificationErrors.value };
+      delete next[certErrorKey];
+      certificationErrors.value = next;
+    }
+    if (policy.value) {
+      for (const field of policy.value.product_fields) {
+        if (field.source_field === key && productErrors.value[field.field_key]) {
+          const next = { ...productErrors.value };
+          delete next[field.field_key];
+          productErrors.value = next;
+        }
+      }
+      for (const field of policy.value.notice_fields) {
+        if (field.source_field === key && noticeErrors.value[field.field_key]) {
+          const next = { ...noticeErrors.value };
+          delete next[field.field_key];
+          noticeErrors.value = next;
+        }
+      }
+    }
+    invalidateCheckResult();
+    stepBannerError.value = null;
+  }
+
+  function openCertificationInput(): void {
+    certificationSubView.value = 'input';
+    stepBannerError.value = null;
+  }
+
+  function openCertificationResult(): void {
+    if (activeCheckAssessment.value || checkRequestError.value) {
+      certificationSubView.value = 'result';
+      stepBannerError.value = null;
+    }
+  }
+
+  async function runProductCheck(): Promise<boolean> {
+    if (checkLoading.value) {
+      return false;
+    }
+
+    const errors = validateCertificationInputs(draft, policy.value);
+    certificationErrors.value = errors;
+    if (Object.keys(errors).length > 0) {
+      stepBannerError.value =
+        errors._policy ?? errors.name ?? '인증정보의 필수·형식 오류 항목을 확인해 주세요.';
+      certificationSubView.value = 'input';
+      return false;
+    }
+
+    checkAbort?.abort();
+    checkAbort = new AbortController();
+    const requestSeq = ++checkRequestSeq;
+    const requestFingerprint = buildCheckInputFingerprint(draft);
+
+    checkLoading.value = true;
+    checkRequestError.value = null;
+    checkInvalidatedNotice.value = null;
+    stepBannerError.value = null;
+
+    try {
+      const result = await runProductSafetyCheck(
+        buildProductCheckRequest(draft),
+        checkAbort.signal,
+      );
+      if (
+        requestSeq !== checkRequestSeq ||
+        requestFingerprint !== buildCheckInputFingerprint(draft)
+      ) {
+        return false;
+      }
+      checkAssessment.value = result;
+      checkedInputFingerprint.value = requestFingerprint;
+      certificationSubView.value = 'result';
+      return true;
+    } catch (error) {
+      if (isApiError(error) && error.isCanceled) {
+        return false;
+      }
+      if (requestSeq !== checkRequestSeq) {
+        return false;
+      }
+      if (isApiError(error) && error.status === 400 && error.code === 'INVALID_INPUT') {
+        const mappedErrors: FieldErrorsMap = {};
+        for (const item of error.fields ?? []) {
+          if (item.field === 'certification_type') {
+            mappedErrors.certificationType = item.message;
+          } else if (item.field === 'certification_number') {
+            mappedErrors.certificationNumber = item.message;
+          } else if (item.field === 'model_name') {
+            mappedErrors.modelName = item.message;
+          } else if (item.field === 'derivative_model') {
+            mappedErrors.derivativeModel = item.message;
+          } else if (item.field === 'name') {
+            mappedErrors.name = item.message;
+          }
+        }
+        if (Object.keys(mappedErrors).length > 0) {
+          certificationErrors.value = mappedErrors;
+          stepBannerError.value =
+            error.message || '인증정보 입력값을 확인한 뒤 다시 조회해 주세요.';
+          certificationSubView.value = 'input';
+          return false;
+        }
+      }
+
+      checkAssessment.value = null;
+      checkedInputFingerprint.value = null;
+      checkRequestError.value =
+        isApiError(error) && error.message
+          ? error.message
+          : '네트워크 연결을 확인한 뒤 다시 시도해 주세요.';
+      certificationSubView.value = 'result';
+      return false;
+    } finally {
+      if (requestSeq === checkRequestSeq) {
+        checkLoading.value = false;
+      }
+    }
   }
 
   function validateCurrentStep(now: Date = new Date()): boolean {
@@ -332,6 +563,19 @@ export function useProductRegistrationForm() {
       return true;
     }
 
+    if (stepId === 'certification') {
+      if (checkLoading.value) {
+        stepBannerError.value = '공식 인증·리콜 정보를 조회하고 있어요. 잠시만 기다려 주세요.';
+        return false;
+      }
+      if (!canProceedCertificationStep.value) {
+        stepBannerError.value =
+          '현재 입력으로 공식 인증·리콜 사전 검사를 통과해야 다음 단계로 이동할 수 있어요.';
+        return false;
+      }
+      return true;
+    }
+
     if (stepId === 'notice') {
       const errors = validatePolicySection(draft, policy.value, 'notice');
       noticeErrors.value = errors;
@@ -359,6 +603,10 @@ export function useProductRegistrationForm() {
   }
 
   function goPrevious(): boolean {
+    if (currentStep.value.id === 'certification' && certificationSubView.value === 'result') {
+      openCertificationInput();
+      return true;
+    }
     if (currentStepIndex.value <= 0) {
       return false;
     }
@@ -377,6 +625,9 @@ export function useProductRegistrationForm() {
       return false;
     }
     stepBannerError.value = null;
+    if (stepId !== 'certification') {
+      certificationSubView.value = 'input';
+    }
     currentStepIndex.value = targetIndex;
     return true;
   }
@@ -384,6 +635,7 @@ export function useProductRegistrationForm() {
   onBeforeUnmount(() => {
     categoriesAbort?.abort();
     policyAbort?.abort();
+    checkAbort?.abort();
   });
 
   return {
@@ -403,14 +655,26 @@ export function useProductRegistrationForm() {
     draft,
     basicErrors,
     productErrors,
+    certificationErrors,
     noticeErrors,
     stepBannerError,
+    certificationSubView,
+    checkAssessment: activeCheckAssessment,
+    checkLoading,
+    checkRequestError,
+    checkInvalidatedNotice,
+    isCheckStale,
+    canProceedCertificationStep,
     loadCategories,
     selectCategory,
     updateBasicField,
     getDynamicFieldValue,
     updateDynamicField,
     updateCertificationField,
+    updateCertificationModelField,
+    openCertificationInput,
+    openCertificationResult,
+    runProductCheck,
     validateCurrentStep,
     goNext,
     goPrevious,

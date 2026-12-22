@@ -2,8 +2,13 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import { http } from '../lib/http';
+import * as checkApi from '../features/sellerProducts/api/sellerProductCheckApi';
 import * as metaApi from '../features/sellerProducts/api/sellerProductMetaApi';
-import type { CategoryGroup, RegistrationPolicy } from '../features/sellerProducts/types';
+import type {
+  CategoryGroup,
+  ProductCheckAssessment,
+  RegistrationPolicy,
+} from '../features/sellerProducts/types';
 import { ApiError } from '../types/apiError';
 import SellerProductCreateView from './SellerProductCreateView.vue';
 
@@ -198,6 +203,80 @@ const UNREADY_POLICY: RegistrationPolicy = {
   policy_ready: false,
 };
 
+const PASSING_CHECK_ASSESSMENT: ProductCheckAssessment = {
+  inputs: {
+    category_id: '101',
+    name: '디럭스 유모차',
+    model_name: 'ST-101',
+    derivative_model: null,
+    manufacturer: null,
+    certification_type: 'SAFETY_CONFIRMATION',
+    certification_number: 'CB067R3162-6001',
+  },
+  checks: [
+    {
+      check_kind: 'CERTIFICATION',
+      result_status: 'SUCCESS',
+      match_status: 'MATCH',
+      checked_at: '2026-12-22T01:00:00Z',
+      restriction_found: false,
+      source: {
+        provider: 'SAFETY_KOREA',
+        api_id: 'SAFETY-01',
+        display_name: '국가기술표준원 제품안전정보센터(SafetyKorea) KC 인증 상세',
+      },
+      official_records: [
+        {
+          record_id: '1',
+          certification_number: 'CB067R3162-6001',
+          certification_status: 'VALID',
+          certification_status_raw: '적합',
+          product_name: '디럭스 유모차',
+          model_name: 'ST-101',
+          manufacturer: '(주)꼬물완구',
+        },
+      ],
+      differences: [],
+    },
+    {
+      check_kind: 'RECALL',
+      result_status: 'EMPTY',
+      match_status: 'NOT_APPLICABLE',
+      checked_at: '2026-12-22T01:00:01Z',
+      restriction_found: false,
+      domestic: {
+        result_status: 'EMPTY',
+        match_status: 'NOT_APPLICABLE',
+        restriction_found: false,
+        checked_at: '2026-12-22T01:00:00Z',
+        source: {
+          provider: 'SAFETY_KOREA',
+          api_id: 'SAFETY-02',
+          display_name: '국가기술표준원 제품안전정보센터(SafetyKorea) 국내 리콜',
+        },
+        official_records: [],
+        differences: [],
+      },
+      foreign: {
+        result_status: 'EMPTY',
+        match_status: 'NOT_APPLICABLE',
+        restriction_found: false,
+        checked_at: '2026-12-22T01:00:01Z',
+        source: {
+          provider: 'SAFETY_KOREA',
+          api_id: 'SAFETY-03',
+          display_name: '국가기술표준원 제품안전정보센터(SafetyKorea) 국외 리콜',
+        },
+        official_records: [],
+        differences: [],
+      },
+    },
+  ],
+  registration_allowed: true,
+  blocking_codes: [],
+  guidance: ['등록 가능한 검사 결과입니다. 조회 시점 이후의 변경 가능성을 확인해 주세요.'],
+};
+
 async function mountView() {
   const router = createRouter({
     history: createMemoryHistory(),
@@ -241,6 +320,7 @@ describe('SellerProductCreateView', () => {
         message: '등록 정책이 올바르지 않습니다.',
       });
     });
+    vi.spyOn(checkApi, 'runProductSafetyCheck').mockResolvedValue(PASSING_CHECK_ASSESSMENT);
     postSpy = vi.spyOn(http, 'post');
   });
 
@@ -315,9 +395,13 @@ describe('SellerProductCreateView', () => {
     await wrapper.find('#wm-policy-product-folding_type').setValue('원터치');
     await wrapper.find('[data-testid="step-next-button"]').trigger('click');
 
-    // 6단계(인증정보 연결)에서 인증유형 선택 → 7단계(고시) 이동
+    // 6단계(인증정보 입력 및 사전 검사) → 조회 통과 → 7단계(고시) 이동
     expect(wrapper.text()).toContain('6 단계 인증·리콜 확인');
     await wrapper.find('#wm-cert-type').setValue('SAFETY_CONFIRMATION');
+    await wrapper.find('#wm-cert-number').setValue('CB067R3162-6001');
+    await wrapper.find('[data-testid="step-next-button"]').trigger('click');
+    await flushPromises();
+    expect(wrapper.find('[data-testid="certification-result-view"]').exists()).toBe(true);
     await wrapper.find('[data-testid="step-next-button"]').trigger('click');
 
     // 7단계: 앞 단계 source_field 자동 재사용 검증
@@ -396,5 +480,67 @@ describe('SellerProductCreateView', () => {
       'SHARED-MODEL',
     );
     expect(postSpy).not.toHaveBeenCalled();
+  });
+
+  it('인증 사전 검사 통과 후 입력을 변경하면 과거 결과가 무효화되고, 장애 시 입력을 유지한 채 재조회할 수 있다', async () => {
+    const checkSpy = vi.spyOn(checkApi, 'runProductSafetyCheck');
+    checkSpy
+      .mockRejectedValueOnce(
+        new ApiError({
+          kind: 'network',
+          status: null,
+          code: 'NETWORK_ERROR',
+          message: '네트워크 연결이 불안정해요.',
+        }),
+      )
+      .mockResolvedValueOnce(PASSING_CHECK_ASSESSMENT);
+
+    const { wrapper } = await mountView();
+
+    await wrapper.find('[data-category-id="101"]').trigger('click');
+    await flushPromises();
+    await wrapper.find('[data-testid="step-next-button"]').trigger('click');
+
+    await wrapper.find('#wm-sale-name').setValue('디럭스 유모차');
+    await wrapper.find('#wm-sale-unit-price').setValue('50000');
+    await wrapper.find('#wm-sale-starts-at').setValue('2026-12-23T10:00');
+    await wrapper.find('#wm-sale-ends-at').setValue('2026-12-23T18:00');
+    await wrapper.find('#wm-sale-supply-quantity').setValue('10');
+    await wrapper.find('#wm-sale-per-member-limit').setValue('1');
+    await wrapper.find('[data-testid="step-next-button"]').trigger('click');
+    await wrapper.find('[data-testid="step-next-button"]').trigger('click');
+    await wrapper.find('[data-testid="step-next-button"]').trigger('click');
+
+    await wrapper.find('#wm-policy-product-model_name').setValue('ST-101');
+    await wrapper.find('[data-testid="step-next-button"]').trigger('click');
+
+    await wrapper.find('#wm-cert-type').setValue('SAFETY_CONFIRMATION');
+    await wrapper.find('#wm-cert-number').setValue('CB067R3162-6001');
+    await wrapper.find('[data-testid="step-next-button"]').trigger('click');
+    await flushPromises();
+
+    // 1차 장애 발생: 입력 유지 안내 + 다음 버튼 비활성화
+    expect(
+      wrapper.find('[data-testid="certification-result-view"]').attributes('data-outcome'),
+    ).toBe('request-error');
+    expect(wrapper.text()).toContain('입력한 내용은 유지돼요');
+    expect(wrapper.find('[data-testid="step-next-button"]').attributes('disabled')).toBeDefined();
+
+    // 재조회 성공 → 통과
+    await wrapper.find('[data-testid="retry-check-button"]').trigger('click');
+    await flushPromises();
+    expect(
+      wrapper.find('[data-testid="certification-result-view"]').attributes('data-outcome'),
+    ).toBe('allowed');
+    expect(wrapper.find('[data-testid="step-next-button"]').attributes('disabled')).toBeUndefined();
+
+    // 입력 수정으로 돌아가 인증번호 변경 → 과거 결과 무효화 배너 표시
+    await wrapper.find('[data-testid="edit-cert-button"]').trigger('click');
+    expect((wrapper.find('#wm-cert-number').element as HTMLInputElement).value).toBe(
+      'CB067R3162-6001',
+    );
+    await wrapper.find('#wm-cert-number').setValue('CB067R3162-9999');
+    expect(wrapper.find('[data-testid="check-invalidated-notice"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="view-last-check-result"]').exists()).toBe(false);
   });
 });
