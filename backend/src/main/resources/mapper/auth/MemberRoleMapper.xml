@@ -9,4 +9,9 @@
     INNER JOIN member_roles mr ON mr.member_id = m.id
     WHERE m.id = #{memberId}
   </select>
+
+  <insert id="insertRole">
+    INSERT INTO member_roles (member_id, role_code)
+    VALUES (#{memberId}, #{roleCode})
+  </insert>
 </mapper>

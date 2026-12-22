@@ -1,6 +1,7 @@
 package com.ssafy.market.auth.mapper;
 
 import com.ssafy.market.auth.domain.AuthMemberRecord;
+import com.ssafy.market.auth.domain.NewMemberCommand;
 import java.util.Optional;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
@@ -9,5 +10,17 @@ import org.apache.ibatis.annotations.Param;
 public interface AuthMemberMapper {
   Optional<AuthMemberRecord> findByNaverSubject(@Param("naverSubject") String naverSubject);
 
+  Optional<AuthMemberRecord> findById(@Param("memberId") long memberId);
+
   Optional<String> findRegionById(@Param("memberId") long memberId);
+
+  boolean existsByNaverSubject(@Param("naverSubject") String naverSubject);
+
+  boolean existsByEmail(@Param("email") String email);
+
+  boolean existsByPhone(@Param("phone") String phone);
+
+  boolean existsByNickname(@Param("nickname") String nickname);
+
+  int insertMember(NewMemberCommand command);
 }

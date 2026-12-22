@@ -18,9 +18,60 @@
     WHERE m.naver_subject = #{naverSubject}
   </select>
 
+  <select id="findById" resultType="com.ssafy.market.auth.domain.AuthMemberRecord">
+    SELECT
+      m.id,
+      mr.role_code,
+      m.name,
+      m.email,
+      m.phone,
+      m.nickname,
+      m.profile_image_url,
+      m.region
+    FROM members m
+    INNER JOIN member_roles mr ON mr.member_id = m.id
+    WHERE m.id = #{memberId}
+  </select>
+
   <select id="findRegionById" resultType="java.lang.String">
     SELECT region
     FROM members
     WHERE id = #{memberId}
   </select>
+
+  <select id="existsByNaverSubject" resultType="boolean">
+    SELECT EXISTS(SELECT 1 FROM members WHERE naver_subject = #{naverSubject})
+  </select>
+
+  <select id="existsByEmail" resultType="boolean">
+    SELECT EXISTS(SELECT 1 FROM members WHERE email = #{email})
+  </select>
+
+  <select id="existsByPhone" resultType="boolean">
+    SELECT EXISTS(SELECT 1 FROM members WHERE phone = #{phone})
+  </select>
+
+  <select id="existsByNickname" resultType="boolean">
+    SELECT EXISTS(SELECT 1 FROM members WHERE nickname = #{nickname})
+  </select>
+
+  <insert id="insertMember" useGeneratedKeys="true" keyProperty="id">
+    INSERT INTO members (
+      naver_subject,
+      name,
+      email,
+      phone,
+      nickname,
+      profile_image_url,
+      region
+    ) VALUES (
+      #{naverSubject},
+      #{name},
+      #{email},
+      #{phone},
+      #{nickname},
+      #{profileImageUrl},
+      #{region}
+    )
+  </insert>
 </mapper>
