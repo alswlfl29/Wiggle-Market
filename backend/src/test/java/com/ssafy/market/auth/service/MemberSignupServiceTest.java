@@ -18,6 +18,7 @@ import com.ssafy.market.auth.dto.request.MemberSignupBasicRequest;
 import com.ssafy.market.auth.dto.request.MemberSignupRequest;
 import com.ssafy.market.auth.error.AuthErrorCode;
 import com.ssafy.market.auth.mapper.AuthMemberMapper;
+import com.ssafy.market.auth.mapper.SellerProfileMapper;
 import com.ssafy.market.auth.security.MemberJwtService;
 import com.ssafy.market.auth.security.MemberRole;
 import com.ssafy.market.auth.security.MemberRoleMapper;
@@ -66,7 +67,9 @@ class MemberSignupServiceTest {
     regionService = mock(RegionService.class);
     jwtService = new MemberJwtService(SIGNING_KEY, clock);
     csrfService = new SignedCsrfService(jwtService);
-    accountWriter = new MemberAccountWriter(authMemberMapper, memberRoleMapper);
+    accountWriter =
+        new MemberAccountWriter(
+            authMemberMapper, memberRoleMapper, mock(SellerProfileMapper.class));
     PiiViewMapper piiViewMapper = new PiiViewMapper(mock(PiiCipher.class));
 
     signupService =

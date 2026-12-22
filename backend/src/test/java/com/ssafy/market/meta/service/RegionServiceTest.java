@@ -201,6 +201,33 @@ class RegionServiceTest {
   }
 
   @Test
+  void resolvesSellerRegistrationRegionAndReturns422OnUnmappedCode() {
+    when(regionMapper.findByCode("1168010100")).thenReturn(Optional.of(YEOKSAM));
+
+    ResolvedMemberRegion resolved =
+        regionService.resolveForSellerRegistration("1168010100", "DONG");
+    assertThat(resolved.regionId()).isEqualTo(1101L);
+    assertThat(resolved.memberRegionName()).isEqualTo("역삼동");
+
+    when(regionMapper.findByCode("0000000000")).thenReturn(Optional.empty());
+    assertThatThrownBy(() -> regionService.resolveForSellerRegistration("0000000000", "DONG"))
+        .isInstanceOf(ApiException.class)
+        .satisfies(ex -> {
+          ApiException apiEx = (ApiException) ex;
+          assertThat(apiEx.errorCode()).isEqualTo(MetaErrorCode.REGION_MAPPING_FAILED);
+          assertThat(apiEx.fields()).extracting("field").containsExactly("seller.region_code");
+        });
+
+    assertThatThrownBy(() -> regionService.resolveForSellerRegistration("1100000000", "SIDO"))
+        .isInstanceOf(ApiException.class)
+        .satisfies(ex -> {
+          ApiException apiEx = (ApiException) ex;
+          assertThat(apiEx.errorCode()).isEqualTo(CommonErrorCode.INVALID_INPUT);
+          assertThat(apiEx.fields()).extracting("field").containsExactly("seller.region_level");
+        });
+  }
+
+  @Test
   void findsDescendantRegionIdsForSubtreeFiltering() {
     when(regionMapper.findDescendantIds(1L)).thenReturn(List.of(1L, 110L, 1101L, 1102L));
 

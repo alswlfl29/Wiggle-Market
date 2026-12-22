@@ -1,10 +1,13 @@
 package com.ssafy.market.auth.controller;
 
 import com.ssafy.market.auth.dto.request.MemberSignupRequest;
+import com.ssafy.market.auth.dto.request.SellerSignupRequest;
 import com.ssafy.market.auth.dto.response.MemberSignupResponse;
+import com.ssafy.market.auth.dto.response.SellerSignupResponse;
 import com.ssafy.market.auth.security.PublicApi;
 import com.ssafy.market.auth.security.SignedCsrfService;
 import com.ssafy.market.auth.service.MemberSignupService;
+import com.ssafy.market.auth.service.SellerSignupService;
 import com.ssafy.market.common.error.ApiException;
 import com.ssafy.market.common.error.CommonErrorCode;
 import jakarta.servlet.http.Cookie;
@@ -35,18 +38,22 @@ public class MemberSignupController {
   private static final String CSRF_COOKIE = "wm_csrf";
   private static final String CSRF_HEADER = "X-CSRF-Token";
   private static final String ME_LOCATION = "/api/v1/me";
+  private static final String SELLER_PROFILE_LOCATION = "/api/v1/seller/profile";
 
   private final MemberSignupService memberSignupService;
+  private final SellerSignupService sellerSignupService;
   private final SignedCsrfService csrfService;
   private final Set<String> allowedOrigins;
   private final boolean cookieSecure;
 
   public MemberSignupController(
       MemberSignupService memberSignupService,
+      SellerSignupService sellerSignupService,
       SignedCsrfService csrfService,
       @Value("${app.security.allowed-origins:http://127.0.0.1:5173}") String origins,
       @Value("${app.security.cookie-secure:false}") boolean cookieSecure) {
     this.memberSignupService = memberSignupService;
+    this.sellerSignupService = sellerSignupService;
     this.csrfService = csrfService;
     this.allowedOrigins =
         Arrays.stream(origins.split(","))
@@ -64,6 +71,37 @@ public class MemberSignupController {
       @RequestBody MemberSignupRequest request,
       HttpServletRequest httpRequest,
       HttpServletResponse httpResponse) {
+    String signupTicket = verifySignupRequestSecurity(httpRequest, httpResponse);
+
+    MemberSignupService.MemberSignupOutcome outcome =
+        memberSignupService.signupMember(signupTicket, request);
+
+    writeAuthCookies(httpResponse, outcome.authJwt(), outcome.csrfToken(), outcome.maxAgeSeconds());
+
+    return ResponseEntity.status(HttpStatus.CREATED)
+        .header(HttpHeaders.LOCATION, ME_LOCATION)
+        .body(outcome.body());
+  }
+
+  @PostMapping("/seller")
+  public ResponseEntity<SellerSignupResponse> signupSeller(
+      @RequestBody SellerSignupRequest request,
+      HttpServletRequest httpRequest,
+      HttpServletResponse httpResponse) {
+    String signupTicket = verifySignupRequestSecurity(httpRequest, httpResponse);
+
+    SellerSignupService.SellerSignupOutcome outcome =
+        sellerSignupService.signupSeller(signupTicket, request);
+
+    writeAuthCookies(httpResponse, outcome.authJwt(), outcome.csrfToken(), outcome.maxAgeSeconds());
+
+    return ResponseEntity.status(HttpStatus.CREATED)
+        .header(HttpHeaders.LOCATION, SELLER_PROFILE_LOCATION)
+        .body(outcome.body());
+  }
+
+  private String verifySignupRequestSecurity(
+      HttpServletRequest httpRequest, HttpServletResponse httpResponse) {
     httpResponse.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
     httpResponse.setHeader("Referrer-Policy", "no-referrer");
 
@@ -82,23 +120,19 @@ public class MemberSignupController {
     if (!csrfService.verify(signupTicket, csrfCookie, csrfHeader)) {
       throw new ApiException(CommonErrorCode.FORBIDDEN);
     }
+    return signupTicket;
+  }
 
-    MemberSignupService.MemberSignupOutcome outcome =
-        memberSignupService.signupMember(signupTicket, request);
-
+  private void writeAuthCookies(
+      HttpServletResponse httpResponse, String authJwt, String csrfToken, long maxAgeSeconds) {
     httpResponse.addHeader(
         HttpHeaders.SET_COOKIE,
-        buildCookie(AUTH_COOKIE, outcome.authJwt(), "/", outcome.maxAgeSeconds(), true).toString());
+        buildCookie(AUTH_COOKIE, authJwt, "/", maxAgeSeconds, true).toString());
     httpResponse.addHeader(
         HttpHeaders.SET_COOKIE, buildCookie(SIGNUP_COOKIE, "", "/", 0, true).toString());
     httpResponse.addHeader(
         HttpHeaders.SET_COOKIE,
-        buildCookie(CSRF_COOKIE, outcome.csrfToken(), "/", outcome.maxAgeSeconds(), false)
-            .toString());
-
-    return ResponseEntity.status(HttpStatus.CREATED)
-        .header(HttpHeaders.LOCATION, ME_LOCATION)
-        .body(outcome.body());
+        buildCookie(CSRF_COOKIE, csrfToken, "/", maxAgeSeconds, false).toString());
   }
 
   private ResponseCookie buildCookie(

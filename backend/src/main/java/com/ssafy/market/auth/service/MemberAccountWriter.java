@@ -2,8 +2,11 @@ package com.ssafy.market.auth.service;
 
 import com.ssafy.market.auth.domain.AuthMemberRecord;
 import com.ssafy.market.auth.domain.NewMemberCommand;
+import com.ssafy.market.auth.domain.NewSellerProfileCommand;
+import com.ssafy.market.auth.domain.SellerProfileRecord;
 import com.ssafy.market.auth.error.AuthErrorCode;
 import com.ssafy.market.auth.mapper.AuthMemberMapper;
+import com.ssafy.market.auth.mapper.SellerProfileMapper;
 import com.ssafy.market.auth.security.MemberRole;
 import com.ssafy.market.auth.security.MemberRoleMapper;
 import com.ssafy.market.common.error.ApiException;
@@ -26,10 +29,77 @@ public class MemberAccountWriter {
 
   private final AuthMemberMapper authMemberMapper;
   private final MemberRoleMapper memberRoleMapper;
+  private final SellerProfileMapper sellerProfileMapper;
+
+  public boolean isNicknameTaken(String nickname) {
+    return authMemberMapper.existsByNickname(nickname);
+  }
 
   /** 회원과 단일 역할을 하나의 트랜잭션으로 원자 저장한다. */
   @Transactional
   public AuthMemberRecord createMemberWithRole(NewMemberCommand command, MemberRole role) {
+    checkAccountDuplicates(command, true);
+
+    try {
+      int insertedMembers = authMemberMapper.insertMember(command);
+      if (insertedMembers != 1 || command.getId() == null || command.getId() <= 0) {
+        throw new ApiException(CommonErrorCode.INTERNAL_ERROR);
+      }
+      int insertedRoles = memberRoleMapper.insertRole(command.getId(), role.name());
+      if (insertedRoles != 1) {
+        throw new ApiException(CommonErrorCode.INTERNAL_ERROR);
+      }
+    } catch (DuplicateKeyException ex) {
+      throw translateDuplicateKey(ex, false);
+    }
+
+    return toAuthMemberRecord(command, role);
+  }
+
+  /** 회원·SELLER 역할·업체 프로필을 하나의 트랜잭션으로 원자 저장한다. */
+  @Transactional
+  public CreatedSellerAccount createSellerAccount(
+      NewMemberCommand memberCommand, NewSellerProfileCommand sellerCommand) {
+    checkAccountDuplicates(memberCommand, false);
+
+    try {
+      int insertedMembers = authMemberMapper.insertMember(memberCommand);
+      if (insertedMembers != 1 || memberCommand.getId() == null || memberCommand.getId() <= 0) {
+        throw new ApiException(CommonErrorCode.INTERNAL_ERROR);
+      }
+      long memberId = memberCommand.getId();
+      int insertedRoles = memberRoleMapper.insertRole(memberId, MemberRole.SELLER.name());
+      if (insertedRoles != 1) {
+        throw new ApiException(CommonErrorCode.INTERNAL_ERROR);
+      }
+      sellerCommand.setMemberId(memberId);
+      int insertedSeller = sellerProfileMapper.insertSellerProfile(sellerCommand);
+      if (insertedSeller != 1) {
+        throw new ApiException(CommonErrorCode.INTERNAL_ERROR);
+      }
+    } catch (DuplicateKeyException ex) {
+      throw translateDuplicateKey(ex, true);
+    }
+
+    AuthMemberRecord memberRecord = toAuthMemberRecord(memberCommand, MemberRole.SELLER);
+    SellerProfileRecord sellerRecord =
+        new SellerProfileRecord(
+            memberCommand.getId(),
+            sellerCommand.getLegalName(),
+            sellerCommand.getBirthDateEnc(),
+            sellerCommand.getPostalCode(),
+            sellerCommand.getRoadAddressEnc(),
+            sellerCommand.getDetailAddressEnc(),
+            sellerCommand.getDisplayName(),
+            sellerCommand.getStoreUrl(),
+            sellerCommand.getIntroduction(),
+            sellerCommand.getCustomerPhone(),
+            sellerCommand.getCreatedAt(),
+            sellerCommand.getUpdatedAt());
+    return new CreatedSellerAccount(memberRecord, sellerRecord);
+  }
+
+  private void checkAccountDuplicates(NewMemberCommand command, boolean checkNickname) {
     if (authMemberMapper.existsByNaverSubject(command.getNaverSubject())) {
       throw new ApiException(
           AuthErrorCode.DUPLICATE_ACCOUNT,
@@ -46,7 +116,7 @@ public class MemberAccountWriter {
     if (authMemberMapper.existsByPhone(command.getPhone())) {
       duplicateFields.add(new FieldErrorItem("basic.phone", "DUPLICATE", "이미 사용 중인 휴대전화 번호입니다."));
     }
-    if (authMemberMapper.existsByNickname(command.getNickname())) {
+    if (checkNickname && authMemberMapper.existsByNickname(command.getNickname())) {
       duplicateFields.add(new FieldErrorItem("nickname", "DUPLICATE", "이미 사용 중인 닉네임입니다."));
     }
     if (!duplicateFields.isEmpty()) {
@@ -57,20 +127,9 @@ public class MemberAccountWriter {
           ErrorAction.EDIT_INPUT,
           Map.of());
     }
+  }
 
-    try {
-      int insertedMembers = authMemberMapper.insertMember(command);
-      if (insertedMembers != 1 || command.getId() == null || command.getId() <= 0) {
-        throw new ApiException(CommonErrorCode.INTERNAL_ERROR);
-      }
-      int insertedRoles = memberRoleMapper.insertRole(command.getId(), role.name());
-      if (insertedRoles != 1) {
-        throw new ApiException(CommonErrorCode.INTERNAL_ERROR);
-      }
-    } catch (DuplicateKeyException ex) {
-      throw translateDuplicateKey(ex);
-    }
-
+  private AuthMemberRecord toAuthMemberRecord(NewMemberCommand command, MemberRole role) {
     return new AuthMemberRecord(
         command.getId(),
         role.name(),
@@ -82,7 +141,8 @@ public class MemberAccountWriter {
         command.getRegion());
   }
 
-  private ApiException translateDuplicateKey(DuplicateKeyException ex) {
+  private RuntimeException translateDuplicateKey(
+      DuplicateKeyException ex, boolean retryableNicknameCollision) {
     String detail = ex.getMostSpecificCause() != null ? ex.getMostSpecificCause().getMessage() : "";
     if (detail != null) {
       if (detail.contains("uq_members_1")) {
@@ -110,6 +170,9 @@ public class MemberAccountWriter {
             Map.of());
       }
       if (detail.contains("uq_members_4")) {
+        if (retryableNicknameCollision) {
+          return new NicknameCollisionException();
+        }
         return new ApiException(
             AuthErrorCode.DUPLICATE_ACCOUNT,
             AuthErrorCode.DUPLICATE_ACCOUNT.defaultMessage(),
@@ -119,5 +182,13 @@ public class MemberAccountWriter {
       }
     }
     return new ApiException(AuthErrorCode.DUPLICATE_ACCOUNT);
+  }
+
+  public record CreatedSellerAccount(AuthMemberRecord member, SellerProfileRecord seller) {}
+
+  static final class NicknameCollisionException extends RuntimeException {
+    NicknameCollisionException() {
+      super("Generated seller nickname collided");
+    }
   }
 }
