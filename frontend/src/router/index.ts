@@ -25,7 +25,7 @@ export function isAdminRoutePath(path: string): boolean {
 
 export function resolveRoleRouteRedirect(
   toPath: string,
-  toFullPath: string,
+  _toFullPath: string,
   role: MemberRole | null | undefined,
 ): RouteLocationRaw | null {
   if (isAuthRoutePath(toPath)) {
@@ -33,16 +33,13 @@ export function resolveRoleRouteRedirect(
   }
 
   if (isSellerRoutePath(toPath)) {
-    if (role === 'SELLER') {
-      return null;
-    }
     if (role === 'MEMBER') {
       return '/';
     }
     if (role === 'ADMIN') {
       return '/my';
     }
-    return { path: '/seller/login', query: { redirect: toFullPath } };
+    return null;
   }
 
   if (isAdminRoutePath(toPath)) {

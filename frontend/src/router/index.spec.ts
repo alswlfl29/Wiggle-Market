@@ -75,11 +75,8 @@ describe('resolveRoleRouteRedirect', () => {
     },
   );
 
-  it('redirects unauthenticated visitors on seller pages to /seller/login with redirect query', () => {
-    expect(resolveRoleRouteRedirect('/seller', '/seller?q=test', null)).toEqual({
-      path: '/seller/login',
-      query: { redirect: '/seller?q=test' },
-    });
+  it('leaves unauthenticated seller route handling to page-level auth guards', () => {
+    expect(resolveRoleRouteRedirect('/seller', '/seller?q=test', null)).toBeNull();
   });
 
   it.each(['/login', '/seller/login', '/auth/callback', '/signup/member', '/signup/seller'])(

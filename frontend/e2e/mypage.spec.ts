@@ -198,13 +198,16 @@ test.describe('role-based mypage and my trade history (390x844)', () => {
 
     activeProfile = SELLER_PROFILE;
     await page.reload();
-    await expect(page.getByTestId('mypage-role-badge')).toHaveText('판매업체');
-    await expect(page.locator('a[data-testid^="mypage-menu-"]')).toHaveCount(5);
-    await expect(page.getByTestId('mypage-menu-seller-products')).toBeVisible();
-    await expect(page.getByTestId('mypage-menu-member-posts')).toHaveCount(0);
+    await expect(page).toHaveURL(/\/seller$/);
+    await expect(page.getByTestId('bottom-navigation').locator('a')).toHaveText([
+      '상품',
+      '주문',
+      'Q&A',
+      '업체 정보',
+    ]);
 
     activeProfile = ADMIN_PROFILE;
-    await page.reload();
+    await page.goto('/my');
     await expect(page.getByTestId('mypage-role-badge')).toHaveText('관리자');
     await expect(page.getByTestId('mypage-subtitle')).toHaveText('관리자 조회 전용 계정');
     await expect(page.locator('a[data-testid^="mypage-menu-"]')).toHaveCount(2);

@@ -129,8 +129,8 @@ test('product, order and Q&A tabs navigate by sale ID and explain editing restri
   await expect(page.getByRole('dialog')).toContainText('판매 시작 전이며 주문이 없는 경우');
   await page.getByRole('button', { name: '확인', exact: true }).click();
   await page
-    .getByRole('navigation', { name: '업체 관리 메뉴' })
-    .getByRole('button', { name: '주문', exact: true })
+    .getByTestId('bottom-navigation')
+    .getByRole('link', { name: '주문', exact: true })
     .click();
   await expect(page).toHaveURL(/\/seller\/orders$/);
   await expect(page.locator('[data-sale-id="801"]')).toContainText('주문 2건');
