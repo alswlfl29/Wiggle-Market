@@ -84,7 +84,7 @@ describe('ShippingAddressSearch', () => {
     await flushPromises();
 
     const closeButton = document.body.querySelector<HTMLButtonElement>(
-      'button[aria-label="도로명 주소 검색 닫기"]',
+      'button[aria-label="주소 검색 닫기"]',
     );
     expect(closeButton).not.toBeNull();
     closeButton?.click();

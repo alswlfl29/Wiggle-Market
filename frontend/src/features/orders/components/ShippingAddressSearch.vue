@@ -135,7 +135,7 @@ function handleClose() {
           <button
             type="button"
             class="wm-postcode-layer__close"
-            aria-label="도로명 주소 검색 닫기"
+            aria-label="주소 검색 닫기"
             @click="handleClose"
           >
             ✕
