@@ -62,6 +62,7 @@ import {
   validateTradeImageSelection,
   validateTradeWriteForm,
 } from '../features/trade/utils/tradeWriteForm';
+import { useUnsavedChangesGuard } from '../lib/navigation';
 import { isApiError } from '../types/apiError';
 
 const route = useRoute();
@@ -98,6 +99,40 @@ const images = ref<TradeFormImageItem[]>([]);
 
 const fieldErrors = ref<TradeFormFieldErrors>({});
 const uploadError = ref<string | null>(null);
+
+const isFormDirty = computed(() => {
+  if (loading.value || pageError.value) {
+    return false;
+  }
+  if (isEditMode.value && originalTrade.value) {
+    const formValues = {
+      tradeType: tradeType.value,
+      title: title.value,
+      categoryId: categoryId.value,
+      priceInput: priceInput.value,
+      body: body.value,
+      regionId: regionId.value,
+      meetingPlace: meetingPlace.value,
+      images: images.value,
+    };
+    const parsedPrice = parseTradePriceInput(priceInput.value) ?? originalTrade.value.price;
+    return (
+      Object.keys(buildTradeUpdatePayload(originalTrade.value, formValues, parsedPrice)).length > 0
+    );
+  }
+  return (
+    title.value.trim().length > 0 ||
+    body.value.trim().length > 0 ||
+    priceInput.value.trim().length > 0 ||
+    categoryId.value.length > 0 ||
+    meetingPlace.value.trim().length > 0 ||
+    images.value.length > 0
+  );
+});
+
+const { allowNextNavigation } = useUnsavedChangesGuard(isFormDirty, {
+  shouldBypass: (to) => to.path === '/login',
+});
 const uploading = ref(false);
 const submitting = ref(false);
 const deleting = ref(false);
@@ -522,6 +557,7 @@ async function handleSubmit() {
     try {
       const updated = await updateTradePost(postId.value, updatePayload);
       tradeListCache.clear();
+      allowNextNavigation();
       await router.replace(`/trades/${encodeURIComponent(updated.id)}`);
     } catch (error) {
       const resolved = resolveTradeSubmitError(error, 'edit');
@@ -555,6 +591,7 @@ async function handleSubmit() {
   try {
     const created = await createTradePost(createPayload);
     tradeListCache.clear();
+    allowNextNavigation();
     await router.replace(`/trades/${encodeURIComponent(created.id)}`);
   } catch (error) {
     const resolved = resolveTradeSubmitError(error, 'create');
@@ -603,6 +640,7 @@ async function handleConfirmDelete() {
     await deleteTradePost(postId.value);
     deleteDialogOpen.value = false;
     tradeListCache.clear();
+    allowNextNavigation();
     await router.replace('/trades');
   } catch (error) {
     deleteDialogOpen.value = false;

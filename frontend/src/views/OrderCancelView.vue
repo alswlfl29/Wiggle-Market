@@ -18,6 +18,7 @@ import {
   isZeroAmountOrder,
   resolveOrderAllowedActions,
 } from '../features/orders/utils/orderState';
+import { markOrderCancelCompleted } from '../lib/navigation';
 import { isApiError } from '../types/apiError';
 
 type CancelViewPhase =
@@ -230,6 +231,7 @@ function applyOrderResult(
 
   if (result.result === 'CANCELLED' || nextOrder.status === 'CANCELLED') {
     terminalCancelled.value = true;
+    markOrderCancelCompleted(nextOrder.id);
     rejectedErrorCode.value = null;
     phase.value = 'completed';
     return false;
@@ -264,6 +266,7 @@ function applyLoadedDetail(detail: OrderDetail, autoSubmit: boolean) {
   if (detail.status === 'CANCELLED') {
     polling.stop();
     terminalCancelled.value = true;
+    markOrderCancelCompleted(detail.id);
     rejectedErrorCode.value = null;
     uncertainResponseNotice.value = null;
     phase.value = 'completed';
@@ -513,14 +516,14 @@ function handleErrorSecondaryAction() {
 
 function goOrderDetail() {
   if (!orderId.value) {
-    void router.push('/orders');
+    void router.replace('/orders');
     return;
   }
-  void router.push(`/orders/${encodeURIComponent(orderId.value)}`);
+  void router.replace(`/orders/${encodeURIComponent(orderId.value)}`);
 }
 
 function goOrders() {
-  void router.push('/orders');
+  void router.replace('/orders');
 }
 
 watch(

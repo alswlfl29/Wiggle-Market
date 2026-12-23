@@ -10,6 +10,7 @@ import {
   type UiTopNavigationVariant,
 } from '../components/ui';
 import { APP_BOTTOM_NAV_ITEMS, SELLER_BOTTOM_NAV_ITEMS } from './navigation';
+import { goBack, installHistoryNavigation } from '../lib/navigation';
 
 export interface AppLayoutProps {
   title?: string;
@@ -48,11 +49,27 @@ const route = useRoute();
 const router = useRouter();
 
 const isScrolled = ref(false);
-const distinctBackStack: string[] = [];
-let navigatingViaBack = false;
-let removeAfterEach: (() => void) | null = null;
+let removeHistoryTracker: (() => void) | null = null;
 
-const resolvedShowTopNav = computed(() => props.showTopNav ?? route?.meta?.showTopNav ?? true);
+const isMessagePostConversationRoute = computed(() => {
+  if (route?.path !== '/messages') {
+    return false;
+  }
+  const rawPostId = Array.isArray(route.query?.post_id)
+    ? route.query.post_id[0]
+    : route.query?.post_id;
+  return typeof rawPostId === 'string' && rawPostId.trim().length > 0;
+});
+
+const resolvedShowTopNav = computed(() => {
+  if (props.showTopNav !== undefined) {
+    return props.showTopNav;
+  }
+  if (isMessagePostConversationRoute.value) {
+    return true;
+  }
+  return route?.meta?.showTopNav ?? true;
+});
 const resolvedTitle = computed(() => props.title ?? route?.meta?.title ?? '꼬물장터');
 const resolvedShowBack = computed(() => props.showBack ?? route?.meta?.showBack ?? false);
 const resolvedTopNavAlign = computed<UiTopNavigationAlign>(
@@ -95,85 +112,26 @@ function updateScrollState() {
   isScrolled.value = window.scrollY > 4;
 }
 
-function extractPath(fullPath: string): string {
-  return fullPath.split(/[?#]/)[0] ?? fullPath;
-}
-
-function getHistoryBack(): { supported: boolean; back: string | null } {
-  const routerState = router?.options?.history?.state as { back?: string | null } | undefined;
-  if (routerState && 'back' in routerState) {
-    return {
-      supported: true,
-      back:
-        typeof routerState.back === 'string' && routerState.back.length > 0
-          ? routerState.back
-          : null,
-    };
-  }
-  if (typeof window !== 'undefined') {
-    const windowState = window.history.state as { back?: string | null } | null;
-    if (windowState && 'back' in windowState) {
-      return {
-        supported: true,
-        back:
-          typeof windowState.back === 'string' && windowState.back.length > 0
-            ? windowState.back
-            : null,
-      };
-    }
-  }
-  return { supported: false, back: null };
-}
-
 function handleBack() {
   emit('back');
   if (!router) {
     return;
   }
-  const backTo = route?.meta?.backTo;
-  const historyState = getHistoryBack();
-  if (historyState.back && extractPath(historyState.back) !== route.path) {
-    distinctBackStack.pop();
-    navigatingViaBack = true;
-    router.back();
-    return;
-  }
-  if (distinctBackStack.length > 0) {
-    const previousDistinctPath = distinctBackStack.pop()!;
-    navigatingViaBack = true;
-    void router.replace(previousDistinctPath);
-    return;
-  }
-  if (backTo) {
-    void router.push(backTo);
-    return;
-  }
-  if (!historyState.supported && typeof window !== 'undefined' && window.history.length > 1) {
-    navigatingViaBack = true;
-    router.back();
-    return;
-  }
-  void router.push('/');
+  void goBack(router, route?.meta?.backTo);
 }
 
 onMounted(() => {
   updateScrollState();
   window.addEventListener('scroll', updateScrollState, { passive: true });
   if (router) {
-    removeAfterEach = router.afterEach((to, from) => {
-      if (navigatingViaBack) {
-        navigatingViaBack = false;
-      } else if (from.matched.length > 0 && to.path !== from.path) {
-        distinctBackStack.push(from.fullPath);
-      }
-    });
+    removeHistoryTracker = installHistoryNavigation(router);
   }
 });
 
 onBeforeUnmount(() => {
   window.removeEventListener('scroll', updateScrollState);
-  removeAfterEach?.();
-  removeAfterEach = null;
+  removeHistoryTracker?.();
+  removeHistoryTracker = null;
 });
 </script>
 
@@ -199,8 +157,9 @@ onBeforeUnmount(() => {
           <template v-if="$slots['header-title']" #title>
             <slot name="header-title" />
           </template>
-          <template v-if="$slots['header-trailing']" #trailing>
+          <template #trailing>
             <slot name="header-trailing" />
+            <div id="wm-top-nav-trailing" class="wm-app-header-trailing-host" />
           </template>
           <template v-if="$slots['header-toolbar']" #toolbar>
             <slot name="header-toolbar" />
@@ -274,6 +233,16 @@ onBeforeUnmount(() => {
   top: calc(var(--wm-space-2) + var(--wm-safe-area-top));
   outline: var(--wm-focus-width) solid var(--wm-color-focus-ring);
   outline-offset: var(--wm-focus-offset);
+}
+
+.wm-app-header-trailing-host {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--wm-space-1);
+}
+
+.wm-app-header-trailing-host:empty {
+  display: none;
 }
 
 .wm-app-main {

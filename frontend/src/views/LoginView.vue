@@ -48,12 +48,12 @@ function handleNaverLogin() {
 }
 
 function handleBrowseAsGuest() {
-  void router.push('/');
+  void router.replace('/');
 }
 
 function handleGoSellerLogin() {
   const query = safeReturnTo.value ? { redirect: safeReturnTo.value } : undefined;
-  void router.push({ path: '/seller/login', query });
+  void router.replace({ path: '/seller/login', query });
 }
 </script>
 

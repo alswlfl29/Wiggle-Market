@@ -14,6 +14,7 @@ import {
   buildLoginRedirectPath,
   isSafeTradeImageUrl,
 } from '../features/trade/utils/tradeDetailState';
+import { useUnsavedChangesGuard } from '../lib/navigation';
 import { isApiError } from '../types/apiError';
 
 const router = useRouter();
@@ -40,6 +41,10 @@ const changed = computed(
     Boolean(member.value) &&
     (nickname.value !== member.value!.nickname || selectedRegion.value !== null),
 );
+
+useUnsavedChangesGuard(changed, {
+  shouldBypass: (to) => to.path === '/login',
+});
 
 function resetPrivateData() {
   controller?.abort();

@@ -4,7 +4,7 @@ import UiIconButton from './UiIconButton.vue';
 import { focusInitialElement, lockBodyScroll, registerOverlay, restoreFocus } from './overlay';
 
 export type UiBottomSheetHeight = 'hug' | 'fixed' | 'full';
-export type UiBottomSheetCloseReason = 'backdrop' | 'escape' | 'close-button';
+export type UiBottomSheetCloseReason = 'backdrop' | 'escape' | 'close-button' | 'popstate';
 
 export interface UiBottomSheetProps {
   open: boolean;
@@ -77,6 +77,14 @@ function handleEscape(event: KeyboardEvent) {
   }
 }
 
+function handlePopState(): boolean {
+  if (props.loading) {
+    return false;
+  }
+  requestClose('popstate');
+  return true;
+}
+
 function cleanupOverlay(shouldRestoreFocus: boolean) {
   if (unregisterOverlay) {
     unregisterOverlay();
@@ -109,6 +117,7 @@ watch(
         unregisterOverlay = registerOverlay({
           getContainer: () => panelRef.value,
           onEscape: handleEscape,
+          onPopState: handlePopState,
         });
       }
       await nextTick();

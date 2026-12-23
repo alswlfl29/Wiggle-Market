@@ -32,6 +32,7 @@ import {
 } from '../features/reports/utils/reportState';
 import { fetchTradeDetail } from '../features/trade/api/tradeDetailApi';
 import { buildLoginRedirectPath } from '../features/trade/utils/tradeDetailState';
+import { useUnsavedChangesGuard } from '../lib/navigation';
 
 const route = useRoute();
 const router = useRouter();
@@ -56,6 +57,18 @@ const submitError = ref<ReportSubmitErrorState | null>(null);
 const submitting = ref(false);
 
 const reasonOptions = [...REPORT_REASON_OPTIONS];
+
+const isFormDirty = computed(
+  () =>
+    !loading.value &&
+    !loadError.value &&
+    Boolean(context.value) &&
+    (reasonCode.value.length > 0 || body.value.trim().length > 0),
+);
+
+const { allowNextNavigation } = useUnsavedChangesGuard(isFormDirty, {
+  shouldBypass: (to) => to.path === '/login',
+});
 
 let loadAbortController: AbortController | null = null;
 let loadToken = 0;
@@ -270,6 +283,7 @@ async function handleSubmit() {
       query.tradeId = context.value.tradePostId;
     }
 
+    allowNextNavigation();
     await router.replace({
       name: 'report-complete',
       query,

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router';
-import { UiBadge, UiButton, UiSearchField, UiStateView } from '../components/ui';
+import { UiBadge, UiButton, UiIconButton, UiSearchField, UiStateView } from '../components/ui';
 import { fetchMyProfile } from '../features/auth/api/authApi';
 import { useAuthSession } from '../features/auth/composables/useAuthSession';
 import {
@@ -61,6 +61,7 @@ const hasNext = ref(false);
 
 const selectedPostCache = ref<Record<string, ConversationPostSummary>>({});
 const searchInput = ref('');
+const hasTopNavTrailingTarget = ref(false);
 
 let authController: AbortController | null = null;
 let listController: AbortController | null = null;
@@ -544,6 +545,20 @@ function handleListErrorAction() {
   void loadCurrentView();
 }
 
+async function syncTopNavTrailingTarget() {
+  await nextTick();
+  hasTopNavTrailingTarget.value =
+    typeof document !== 'undefined' && Boolean(document.getElementById('wm-top-nav-trailing'));
+}
+
+watch(
+  viewMode,
+  () => {
+    void syncTopNavTrailingTarget();
+  },
+  { immediate: true },
+);
+
 watch(
   () => [route.query.perspective, route.query.post_id, route.query.q],
   () => {
@@ -568,6 +583,7 @@ watch(logoutVersion, () => {
 });
 
 onMounted(() => {
+  void syncTopNavTrailingTarget();
   void verifyMemberAccess();
 });
 
@@ -578,6 +594,10 @@ onBeforeUnmount(() => {
 
 <template>
   <section class="wm-messages-view" data-testid="messages-view">
+    <header v-if="viewMode !== 'author-post-conversations'" class="wm-messages-view__header">
+      <h1 class="wm-messages-view__title">쪽지</h1>
+    </header>
+
     <UiStateView
       v-if="isAuthChecking"
       state="loading"
@@ -599,28 +619,41 @@ onBeforeUnmount(() => {
 
     <template v-else>
       <template v-if="viewMode === 'author-post-conversations'">
-        <div class="wm-messages-subbar" data-testid="post-conversations-header">
-          <button
-            type="button"
-            class="wm-messages-back-link"
-            data-testid="back-to-author-posts"
-            @click="handleBackToAuthorPosts"
-          >
-            <span aria-hidden="true">‹</span>
-            <span>내 판매글 목록</span>
-          </button>
-          <span class="wm-messages-subbar__title">게시글별 쪽지</span>
-          <UiButton
-            variant="text"
+        <Teleport v-if="hasTopNavTrailingTarget" to="#wm-top-nav-trailing">
+          <UiIconButton
+            v-bind="{ ariaLabel: '새로고침' }"
+            variant="ghost"
             tone="neutral"
-            size="small"
+            size="medium"
             :loading="isRefreshing"
             loading-label="새로고침 중"
             data-testid="messages-refresh-button"
             @click="handleRefresh"
           >
-            새로고침
-          </UiButton>
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path
+                d="M17.65 6.35A7.958 7.958 0 0 0 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0 1 12 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35Z"
+              />
+            </svg>
+          </UiIconButton>
+        </Teleport>
+        <div v-else class="wm-messages-subbar" data-testid="post-conversations-header">
+          <UiIconButton
+            v-bind="{ ariaLabel: '새로고침' }"
+            variant="ghost"
+            tone="neutral"
+            size="medium"
+            :loading="isRefreshing"
+            loading-label="새로고침 중"
+            data-testid="messages-refresh-button"
+            @click="handleRefresh"
+          >
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path
+                d="M17.65 6.35A7.958 7.958 0 0 0 30 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0 1 12 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35Z"
+              />
+            </svg>
+          </UiIconButton>
         </div>
 
         <div
@@ -688,17 +721,22 @@ onBeforeUnmount(() => {
           </button>
         </div>
 
-        <UiButton
-          variant="text"
+        <UiIconButton
+          v-bind="{ ariaLabel: '새로고침' }"
+          variant="ghost"
           tone="neutral"
-          size="small"
+          size="medium"
           :loading="isRefreshing"
           loading-label="새로고침 중"
           data-testid="messages-refresh-button"
           @click="handleRefresh"
         >
-          새로고침
-        </UiButton>
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path
+              d="M17.65 6.35A7.958 7.958 0 0 0 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0 1 12 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35Z"
+            />
+          </svg>
+        </UiIconButton>
       </div>
 
       <div class="wm-messages-search">
@@ -852,6 +890,20 @@ onBeforeUnmount(() => {
   gap: var(--wm-space-3);
 }
 
+.wm-messages-view__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.wm-messages-view__title {
+  margin: 0;
+  font-size: var(--wm-text-h1-size);
+  line-height: var(--wm-text-h1-line);
+  font-weight: 700;
+  color: var(--wm-color-ink);
+}
+
 .wm-messages-tabs-row {
   display: flex;
   align-items: center;
@@ -900,10 +952,10 @@ onBeforeUnmount(() => {
 .wm-messages-subbar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: var(--wm-space-2);
-  padding-bottom: var(--wm-space-2);
-  border-bottom: 1px solid var(--wm-color-line);
+  /* padding-bottom: var(--wm-space-2); */
+  /* border-bottom: 1px solid var(--wm-color-line); */
 }
 
 .wm-messages-back-link {

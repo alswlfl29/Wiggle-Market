@@ -1,5 +1,6 @@
 import { watch } from 'vue';
 import { abortHttpRequests } from '../../lib/http';
+import { resetOneWayFlowState } from '../../lib/navigation';
 import type { Router } from 'vue-router';
 import { useAuthSession } from './composables/useAuthSession';
 import { clearAllCheckoutDrafts } from '../orders/composables/useOrderCheckout';
@@ -14,12 +15,14 @@ const PRIVATE_STORAGE_PREFIXES = [
   'wm:qna-draft:',
   'wm:seller-sale-edit-cache:',
   'wm:messages:scroll:',
+  'wm:nav:',
 ];
 
 export function clearPrivateCaches(): void {
   clearOrderListSnapshot();
   clearAllCheckoutDrafts();
   clearSellerSaleEditCache();
+  resetOneWayFlowState();
   try {
     clearActiveOrderReservation();
     const storage = window.sessionStorage;

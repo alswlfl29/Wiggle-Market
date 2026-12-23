@@ -26,6 +26,7 @@ import {
   validateQuestionInput,
   type QuestionFormErrors,
 } from '../features/ticketing/utils/qnaValidation';
+import { useUnsavedChangesGuard } from '../lib/navigation';
 import { isApiError } from '../types/apiError';
 
 const route = useRoute();
@@ -55,6 +56,18 @@ const isGuestViewer = computed(() => Boolean(sale.value && !sale.value.viewer));
 const isNonMemberRole = computed(() =>
   Boolean(sale.value?.viewer?.role && sale.value.viewer.role !== 'MEMBER'),
 );
+const isFormDirty = computed(
+  () =>
+    !loading.value &&
+    !loadError.value &&
+    !isGuestViewer.value &&
+    !isNonMemberRole.value &&
+    (title.value.trim().length > 0 || body.value.trim().length > 0),
+);
+
+const { allowNextNavigation } = useUnsavedChangesGuard(isFormDirty, {
+  shouldBypass: (to) => to.path === '/login',
+});
 
 function restoreDraftIfPresent() {
   if (!saleId.value) {
@@ -158,6 +171,7 @@ async function handleSubmit() {
     );
 
     clearQuestionDraft(draftKey.value);
+    allowNextNavigation();
     await router.replace(
       `/ticketing/${encodeURIComponent(saleId.value)}/questions/${encodeURIComponent(created.id)}`,
     );

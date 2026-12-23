@@ -1,14 +1,39 @@
-import { createRouter, createWebHistory, type RouteLocationRaw } from 'vue-router';
+import {
+  createRouter,
+  createWebHistory,
+  type RouteLocationNormalized,
+  type RouteLocationRaw,
+} from 'vue-router';
 import { ensureAuthSession } from '../features/auth/composables/useAuthSession';
 import type { MemberRole } from '../features/auth/types';
+import {
+  parseAuthCallbackLocation,
+  resolveReturnToForRole,
+  sanitizeInternalPath,
+} from '../features/auth/utils/returnTo';
+import { getActiveOrderReservationForSale } from '../features/ticketing/store/orderReservationStore';
+import {
+  installHistoryNavigation,
+  isOrderCancelCompleted,
+  isOrderFlowTerminated,
+  isSaleOrderConsumed,
+} from '../lib/navigation';
 import '../layouts/navigation';
 
 const AUTH_ROUTE_PATHS = new Set([
   '/login',
   '/seller/login',
   '/auth/callback',
+  '/oauth/callback',
   '/signup/member',
   '/signup/seller',
+]);
+
+const CALLBACK_ROUTE_NAMES = new Set([
+  'order-payment-success',
+  'order-payment-fail',
+  'order-payment-success-recover',
+  'order-payment-fail-recover',
 ]);
 
 export function isAuthRoutePath(path: string): boolean {
@@ -59,6 +84,77 @@ export function resolveRoleRouteRedirect(
   return null;
 }
 
+function hasCallbackExchangeParams(to: RouteLocationNormalized): boolean {
+  const rawSearch = new URLSearchParams(
+    Object.entries(to.query).flatMap(([k, v]) => (typeof v === 'string' ? [[k, v]] : [])),
+  ).toString();
+  const { exchangeCode, errorCode } = parseAuthCallbackLocation(to.hash ?? '', rawSearch);
+  return Boolean(exchangeCode || errorCode);
+}
+
+/**
+ * 단방향 플로우(인증·OAuth 콜백, 만료된 주문서, 완료/종료된 결제·취소)에 대한
+ * 뒤로가기/직접 재진입을 감지해 안전한 경로로 `replace` 리다이렉트한다.
+ */
+export function resolveOneWayFlowRedirect(
+  to: Pick<RouteLocationNormalized, 'path' | 'name' | 'params' | 'query' | 'hash'>,
+  from: Pick<RouteLocationNormalized, 'path' | 'name'> | null,
+  member: { role: MemberRole } | null | undefined,
+): RouteLocationRaw | null {
+  // 1. 로그인 / OAuth 콜백 / 가입 경로: 이미 인증된 사용자의 뒤로가기 재진입 차단
+  if (member) {
+    if (to.path === '/login' || to.path === '/seller/login') {
+      const safeReturnTo = sanitizeInternalPath(to.query.redirect ?? to.query.return_to);
+      return { path: resolveReturnToForRole(member.role, safeReturnTo), replace: true };
+    }
+    if (to.path === '/auth/callback' || to.path === '/oauth/callback') {
+      if (!hasCallbackExchangeParams(to as RouteLocationNormalized)) {
+        return { path: resolveReturnToForRole(member.role, null), replace: true };
+      }
+    }
+    if (to.path === '/signup/member' || to.path === '/signup/seller') {
+      return { path: resolveReturnToForRole(member.role, null), replace: true };
+    }
+  }
+
+  // 2. 만료/소비된 주문서(B04/B05) 재진입 차단
+  if (to.name === 'ticketing-order' || to.name === 'ticketing-order-confirm') {
+    const saleId = String(to.params.id ?? '');
+    if (saleId && !getActiveOrderReservationForSale(saleId) && isSaleOrderConsumed(saleId)) {
+      return { path: `/ticketing/${encodeURIComponent(saleId)}`, replace: true };
+    }
+  }
+
+  // 3. 이미 완료/취소/종료된 결제 진행·콜백 화면 재진입 차단
+  if (
+    to.name === 'order-payment' ||
+    to.name === 'order-payment-success' ||
+    to.name === 'order-payment-fail'
+  ) {
+    const orderId = String(to.params.orderId ?? '');
+    if (orderId && isOrderFlowTerminated(orderId)) {
+      const fromCallbackToFailedNotice =
+        to.name === 'order-payment' &&
+        to.query.phase === 'failed' &&
+        typeof from?.name === 'string' &&
+        CALLBACK_ROUTE_NAMES.has(from.name);
+      if (!fromCallbackToFailedNotice) {
+        return { path: `/orders/${encodeURIComponent(orderId)}`, replace: true };
+      }
+    }
+  }
+
+  // 4. 이미 취소 완료된 주문 취소 화면 재진입 차단
+  if (to.name === 'order-cancel') {
+    const orderId = String(to.params.orderId ?? '');
+    if (orderId && isOrderCancelCompleted(orderId)) {
+      return { path: `/orders/${encodeURIComponent(orderId)}`, replace: true };
+    }
+  }
+
+  return null;
+}
+
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
   scrollBehavior(to, from, savedPosition) {
@@ -93,7 +189,8 @@ const router = createRouter({
       meta: {
         title: '티켓팅',
         description: '오늘 오픈하는 육아용품 티켓팅 목록 영역입니다.',
-        showBack: true,
+        showTopNav: false,
+        showBack: false,
         backTo: '/',
         showBottomNav: true,
         navKey: 'ticketing',
@@ -179,6 +276,19 @@ const router = createRouter({
         showTopNav: false,
         showBack: false,
         showBottomNav: false,
+        oneWayFlow: true,
+      },
+    },
+    {
+      path: '/oauth/callback',
+      name: 'oauth-callback',
+      component: () => import('../views/AuthCallbackView.vue'),
+      meta: {
+        title: '로그인 확인',
+        showTopNav: false,
+        showBack: false,
+        showBottomNav: false,
+        oneWayFlow: true,
       },
     },
     {
@@ -396,6 +506,7 @@ const router = createRouter({
         description: '테스트 결제 성공 복귀 후 서버 승인 확인 영역입니다.',
         showBack: true,
         backTo: '/orders',
+        oneWayFlow: true,
         showBottomNav: false,
         navKey: 'my',
       },
@@ -409,6 +520,7 @@ const router = createRouter({
         description: '테스트 결제 중단·실패 복귀 후 서버 결과 확인 영역입니다.',
         showBack: true,
         backTo: '/orders',
+        oneWayFlow: true,
         showBottomNav: false,
         navKey: 'my',
       },
@@ -422,7 +534,7 @@ const router = createRouter({
         description: '테스트 결제 진행 및 결과 확인 영역입니다.',
         showBack: true,
         backTo: '/orders',
-        preferHistoryBack: true,
+        oneWayFlow: true,
         showBottomNav: false,
         hasStickyAction: true,
         navKey: 'my',
@@ -437,6 +549,7 @@ const router = createRouter({
         description: '테스트 결제 성공 복귀 후 서버 승인 확인 영역입니다.',
         showBack: true,
         backTo: '/orders',
+        oneWayFlow: true,
         showBottomNav: false,
         hasStickyAction: true,
         navKey: 'my',
@@ -451,6 +564,7 @@ const router = createRouter({
         description: '테스트 결제 중단·실패 복귀 후 서버 결과 확인 영역입니다.',
         showBack: true,
         backTo: '/orders',
+        oneWayFlow: true,
         showBottomNav: false,
         hasStickyAction: true,
         navKey: 'my',
@@ -465,7 +579,7 @@ const router = createRouter({
         description: '주문 전체 취소 처리 및 상태 확인 영역입니다.',
         showBack: true,
         backTo: '/orders',
-        preferHistoryBack: true,
+        oneWayFlow: true,
         showBottomNav: false,
         hasStickyAction: true,
         navKey: 'my',
@@ -478,7 +592,8 @@ const router = createRouter({
       meta: {
         title: '나눔·중고',
         description: '우리 동네 나눔·중고 거래 목록 영역입니다.',
-        showBack: true,
+        showTopNav: false,
+        showBack: false,
         backTo: '/',
         showBottomNav: true,
         navKey: 'trade',
@@ -564,6 +679,7 @@ const router = createRouter({
         description: '신고 접수 완료 및 안내 영역입니다.',
         showBack: true,
         backTo: '/my/reports',
+        oneWayFlow: true,
         showBottomNav: false,
         hasStickyAction: true,
         navKey: 'my',
@@ -576,6 +692,7 @@ const router = createRouter({
       meta: {
         title: '쪽지',
         description: '판매·나눔 및 구매 대화 목록 영역입니다.',
+        showTopNav: false,
         showBack: true,
         backTo: '/',
         showBottomNav: true,
@@ -687,7 +804,8 @@ const router = createRouter({
       meta: {
         title: '마이페이지',
         description: '내 정보, 주문, 판매 관리 메뉴 영역입니다.',
-        showBack: true,
+        showTopNav: false,
+        showBack: false,
         backTo: '/',
         showBottomNav: true,
         navKey: 'my',
@@ -788,13 +906,22 @@ const router = createRouter({
   ],
 });
 
-router.beforeEach(async (to) => {
+installHistoryNavigation(router);
+
+router.beforeEach(async (to, from) => {
+  const member = await ensureAuthSession();
+  const oneWayRedirect = resolveOneWayFlowRedirect(to, from, member);
+  if (oneWayRedirect) {
+    return oneWayRedirect;
+  }
   if (isAuthRoutePath(to.path)) {
     return true;
   }
-  const member = await ensureAuthSession();
   const redirect = resolveRoleRouteRedirect(to.path, to.fullPath, member?.role ?? null);
-  return redirect ?? true;
+  if (redirect) {
+    return typeof redirect === 'string' ? { path: redirect, replace: true } : redirect;
+  }
+  return true;
 });
 
 export default router;

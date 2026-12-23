@@ -17,6 +17,7 @@ import RegistrationReviewStep from '../features/sellerProducts/components/Regist
 import RegistrationStepHeader from '../features/sellerProducts/components/RegistrationStepHeader.vue';
 import { useProductRegistrationForm } from '../features/sellerProducts/composables/useProductRegistrationForm';
 import { classifyAssessmentOutcome } from '../features/sellerProducts/utils/certificationCheck';
+import { useUnsavedChangesGuard } from '../lib/navigation';
 
 const route = useRoute();
 const router = useRouter();
@@ -138,6 +139,23 @@ const isFinalPreviewSubView = computed(
 const isCompleteSubView = computed(
   () => isReviewStep.value && reviewSubView.value === 'complete' && savedSale.value !== null,
 );
+
+const isFormDirty = computed(() => {
+  if (isEditBlockedState.value || isCompleteSubView.value || submitting.value) {
+    return false;
+  }
+  return Boolean(
+    draft.categoryId ||
+    draft.basic.name.trim() ||
+    draft.basic.unitPrice.trim() ||
+    draft.galleryImages.length > 0 ||
+    currentStepIndex.value > 0,
+  );
+});
+
+useUnsavedChangesGuard(isFormDirty, {
+  shouldBypass: (to) => to.path === '/seller/login' || to.path === '/login',
+});
 const isDescriptionPreview = computed(
   () => currentStep.value.id === 'description' && descriptionPreviewOpen.value,
 );

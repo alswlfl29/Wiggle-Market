@@ -37,6 +37,7 @@ import {
   type SellerProfileFormDraft,
   type SellerProfileLoadErrorState,
 } from '../features/seller/utils/sellerProfileForm';
+import { useUnsavedChangesGuard } from '../lib/navigation';
 import { isApiError } from '../types/apiError';
 
 const route = useRoute();
@@ -101,6 +102,10 @@ const hasChanges = computed(() => {
     return false;
   }
   return hasSellerProfileChanges(draft, profile.value);
+});
+
+useUnsavedChangesGuard(hasChanges, {
+  shouldBypass: (to) => to.path === '/seller/login' || to.path === '/login',
 });
 
 const registeredAtLabel = computed(() =>
