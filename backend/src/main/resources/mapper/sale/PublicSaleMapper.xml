@@ -137,6 +137,30 @@
       </if>
     </where>
     <choose>
+      <when test="sort.name() == 'DEFAULT'">
+        ORDER BY
+          CASE
+            WHEN NOT <include refid="restrictedCondition" />
+              AND #{nowUtc} &gt;= s.starts_at
+              AND #{nowUtc} &lt; s.ends_at
+              AND (s.supply_quantity - s.held_quantity - s.sold_quantity) &gt; 0
+              THEN 1
+            WHEN NOT <include refid="restrictedCondition" />
+              AND #{nowUtc} &lt; s.starts_at
+              THEN 2
+            WHEN NOT <include refid="restrictedCondition" />
+              AND #{nowUtc} &gt;= s.starts_at
+              AND #{nowUtc} &lt; s.ends_at
+              AND (s.supply_quantity - s.held_quantity - s.sold_quantity) &lt;= 0
+              THEN 3
+            WHEN NOT <include refid="restrictedCondition" />
+              AND #{nowUtc} &gt;= s.ends_at
+              THEN 4
+            ELSE 5
+          END ASC,
+          s.starts_at ASC,
+          s.id ASC
+      </when>
       <when test="sort.name() == 'STARTS_DESC'">
         ORDER BY s.starts_at DESC, s.id DESC
       </when>

@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   MAX_SALE_PRICE,
+  SALE_STATUS_FILTER_OPTIONS,
   buildSaleApiParams,
   buildTradeApiParams,
   formatExploreTradePrice,
   formatSaleScheduleLabel,
+  getSaleSortOptions,
   getTradeTypeLabel,
   mergeUniqueById,
   parseSaleFiltersFromQuery,
@@ -121,6 +123,32 @@ describe('listQuery utilities', () => {
     expect('region' in apiParams).toBe(false);
     expect('sales_status' in apiParams).toBe(false);
     expect('start_date' in apiParams).toBe(false);
+  });
+
+  it('excludes RESTRICTED from status filters and limits DEFAULT sort to ALL filter', () => {
+    expect(SALE_STATUS_FILTER_OPTIONS.some((opt) => opt.key === 'RESTRICTED')).toBe(false);
+
+    expect(getSaleSortOptions(null).map((opt) => opt.key)).toEqual([
+      'DEFAULT',
+      'STARTS_ASC',
+      'STARTS_DESC',
+    ]);
+    expect(getSaleSortOptions('ON_SALE').map((opt) => opt.key)).toEqual([
+      'STARTS_ASC',
+      'STARTS_DESC',
+    ]);
+
+    expect(parseSaleFiltersFromQuery({}).sort).toBe('DEFAULT');
+    expect(parseSaleFiltersFromQuery({ display_status: 'RESTRICTED' })).toMatchObject({
+      displayStatus: null,
+      sort: 'DEFAULT',
+    });
+    expect(parseSaleFiltersFromQuery({ display_status: 'ON_SALE', sort: 'DEFAULT' })).toMatchObject(
+      {
+        displayStatus: 'ON_SALE',
+        sort: 'STARTS_ASC',
+      },
+    );
   });
 
   it('deduplicates items by id while preserving order', () => {

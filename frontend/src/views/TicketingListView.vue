@@ -18,12 +18,13 @@ import type {
 import {
   EXPLORE_PAGE_SIZE,
   MAX_SEARCH_QUERY_LENGTH,
-  SALE_SORT_OPTIONS,
   SALE_STATUS_FILTER_OPTIONS,
   buildSaleFilterKey,
   createDefaultSaleFilters,
   findCategoryName,
   formatPriceRangeLabel,
+  getDefaultSaleSort,
+  getSaleSortOptions,
   mergeUniqueById,
   parseSaleFiltersFromQuery,
   serializeSaleFiltersToQuery,
@@ -63,12 +64,14 @@ const activeDetailFilterCount = computed(() => {
   return count;
 });
 
+const visibleSortOptions = computed(() => getSaleSortOptions(filters.value.displayStatus));
+
 const hasAnyFilter = computed(
   () =>
     filters.value.q.trim().length > 0 ||
     filters.value.displayStatus !== null ||
     activeDetailFilterCount.value > 0 ||
-    filters.value.sort !== 'STARTS_ASC',
+    filters.value.sort !== getDefaultSaleSort(filters.value.displayStatus),
 );
 
 const activeCategoryName = computed(
@@ -227,7 +230,13 @@ function handleClearSearch() {
 }
 
 function handleSelectStatus(displayStatus: ExploreSaleDisplayStatus | null) {
-  void applyFilters({ ...filters.value, displayStatus });
+  const nextSort: ExploreSaleSort =
+    displayStatus === null
+      ? 'DEFAULT'
+      : filters.value.sort === 'DEFAULT'
+        ? 'STARTS_ASC'
+        : filters.value.sort;
+  void applyFilters({ ...filters.value, displayStatus, sort: nextSort });
 }
 
 function handleSelectSort(sort: ExploreSaleSort) {
@@ -405,7 +414,7 @@ onBeforeUnmount(() => {
 
       <div class="wm-explore-list__sort-row" role="group" aria-label="정렬 기준">
         <button
-          v-for="option in SALE_SORT_OPTIONS"
+          v-for="option in visibleSortOptions"
           :key="option.key"
           type="button"
           class="wm-explore-list__sort-btn"

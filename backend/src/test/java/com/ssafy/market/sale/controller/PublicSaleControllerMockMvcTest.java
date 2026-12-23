@@ -190,6 +190,20 @@ class PublicSaleControllerMockMvcTest {
   }
 
   @Test
+  void acceptsDefaultSortForStatusPriorityOrdering() throws Exception {
+    when(publicSaleMapper.findPublicSales(any())).thenReturn(List.of());
+
+    mockMvc
+        .perform(get("/api/v1/sales").param("sort", "DEFAULT"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.items").isEmpty());
+
+    ArgumentCaptor<SaleListQuery> captor = ArgumentCaptor.forClass(SaleListQuery.class);
+    verify(publicSaleMapper).findPublicSales(captor.capture());
+    assertThat(captor.getValue().sort()).isEqualTo(SaleSort.DEFAULT);
+  }
+
+  @Test
   void unknownCategoryReturnsEmptyPageWithoutQueryingMapper() throws Exception {
     when(categoryService.findCategoryIdsIncludingChildren(9999L)).thenReturn(List.of());
     mockMvc
