@@ -93,7 +93,8 @@ test('profile editing keeps input on failures, cancels address search and sends 
   await page.getByRole('button', { name: '활동지역 검색', exact: true }).click();
   await page.getByRole('button', { name: '서교동 선택' }).click();
   await page.getByRole('button', { name: '저장하기' }).click();
-  await expect(page.getByText('프로필을 저장했어요.')).toBeVisible();
+  await expect(page.getByRole('dialog')).toContainText('프로필을 저장했어요');
+  await page.getByRole('dialog').getByRole('button', { name: '확인' }).click();
   await expect(page.getByTestId('profile-region')).toHaveText('서교동');
   expect(requests[2]).toEqual({ region_code: '1144012000', region_level: 'DONG' });
   expect(requests.slice(0, 2)).toEqual([{ nickname: '새닉네임' }, { nickname: '새닉네임' }]);

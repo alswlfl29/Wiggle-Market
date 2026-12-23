@@ -30,6 +30,7 @@ import {
   formatRemainingCountdown,
 } from '../features/ticketing/utils/reservationPolicy';
 
+import { loadKakaoPostcodeScript } from '../features/auth/utils/addressSearch';
 import ShippingAddressSearch from '../features/orders/components/ShippingAddressSearch.vue';
 import {
   useOrderCheckout,
@@ -259,6 +260,7 @@ watch(
 );
 
 onMounted(() => {
+  void loadKakaoPostcodeScript().catch(() => {});
   startTimer();
   if (checkout.value.state.uncertain) void checkout.value.recover();
   if (typeof window !== 'undefined') {
