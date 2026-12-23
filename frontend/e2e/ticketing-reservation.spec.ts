@@ -167,6 +167,7 @@ test.describe('ticketing B03 quantity selection and reservation flow (390x844)',
     // 2차 재시도 → 동일 client_request_id로 전송 후 B04 진입
     await page.getByTestId('quantity-submit-cta').click();
     await expect(page).toHaveURL('/ticketing/801/order');
+    await expect(page.getByText('배송지 입력을 나가시겠어요?')).toHaveCount(0);
     expect(reserveRequests).toHaveLength(2);
     expect(reserveRequests[1]!.client_request_id).toBe(reserveRequests[0]!.client_request_id);
 
@@ -192,6 +193,7 @@ test.describe('ticketing B03 quantity selection and reservation flow (390x844)',
     await expect(page.getByTestId('sale-quantity-sheet')).toBeVisible();
     await page.getByTestId('quantity-submit-cta').click();
     await expect(page).toHaveURL('/ticketing/801/order');
+    await expect(page.getByText('배송지 입력을 나가시겠어요?')).toHaveCount(0);
     expect(reserveRequests).toHaveLength(3);
     expect(reserveRequests[2]!.client_request_id).not.toBe(reserveRequests[0]!.client_request_id);
     await expect(page.getByTestId('reservation-id')).toHaveText('902');

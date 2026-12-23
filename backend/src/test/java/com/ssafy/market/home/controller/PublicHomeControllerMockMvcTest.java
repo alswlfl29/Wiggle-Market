@@ -27,6 +27,7 @@ import com.ssafy.market.meta.dto.response.RegionResponse;
 import com.ssafy.market.meta.service.CategoryService;
 import com.ssafy.market.meta.service.RegionService;
 import com.ssafy.market.sale.domain.HomeSaleQuery;
+import com.ssafy.market.sale.domain.SaleDisplayStatus;
 import com.ssafy.market.sale.domain.SaleSummaryRow;
 import com.ssafy.market.sale.mapper.PublicSaleMapper;
 import com.ssafy.market.trade.domain.TradeListQuery;
@@ -81,13 +82,13 @@ class PublicHomeControllerMockMvcTest {
   @MockitoBean private SignedCsrfService signedCsrfService;
 
   @Test
-  void anonymousHomeUsesAsiaSeoulDayBoundaryCapsAtFiveAndExcludesPrivateFields() throws Exception {
-    List<SaleSummaryRow> sixToday =
+  void anonymousHomeQueriesOnSaleAndScheduledCapsAtFiveAndExcludesPrivateFields() throws Exception {
+    List<SaleSummaryRow> sixOnSale =
         IntStream.rangeClosed(1, 6)
             .mapToObj(i ->
                 saleRow(
                     800L + i,
-                    LocalDateTime.of(2026, 12, 21, 15, 0),
+                    LocalDateTime.of(2026, 12, 20, 15, 0),
                     LocalDateTime.of(2026, 12, 22, 10, 0)))
             .toList();
     List<SaleSummaryRow> sixUpcoming =
@@ -95,13 +96,13 @@ class PublicHomeControllerMockMvcTest {
             .mapToObj(i ->
                 saleRow(
                     900L + i,
-                    LocalDateTime.of(2026, 12, 22, 16, 0),
+                    LocalDateTime.of(2026, 12, 21, 18, 0),
                     LocalDateTime.of(2026, 12, 23, 10, 0)))
             .toList();
     List<TradeSummaryRow> sixTrades =
         IntStream.rangeClosed(1, 6).mapToObj(i -> tradeRow(100L + i, 1101L)).toList();
 
-    when(publicSaleMapper.findHomeSales(any())).thenReturn(sixToday, sixUpcoming);
+    when(publicSaleMapper.findHomeSales(any())).thenReturn(sixOnSale, sixUpcoming);
     when(publicTradeMapper.findPublicTradePosts(any())).thenReturn(sixTrades);
     when(regionService.findRegionResponseById(1101L)).thenReturn(yeoksamRegion());
 
@@ -128,13 +129,13 @@ class PublicHomeControllerMockMvcTest {
 
     ArgumentCaptor<HomeSaleQuery> saleCaptor = ArgumentCaptor.forClass(HomeSaleQuery.class);
     verify(publicSaleMapper, times(2)).findHomeSales(saleCaptor.capture());
-    HomeSaleQuery todayQuery = saleCaptor.getAllValues().get(0);
+    HomeSaleQuery onSaleQuery = saleCaptor.getAllValues().get(0);
     HomeSaleQuery upcomingQuery = saleCaptor.getAllValues().get(1);
-    assertThat(todayQuery.startsFromUtc()).isEqualTo(LocalDateTime.of(2026, 12, 21, 15, 0));
-    assertThat(todayQuery.startsBeforeUtc()).isEqualTo(LocalDateTime.of(2026, 12, 22, 15, 0));
-    assertThat(todayQuery.limit()).isEqualTo(5);
-    assertThat(upcomingQuery.startsFromUtc()).isEqualTo(LocalDateTime.of(2026, 12, 22, 15, 0));
-    assertThat(upcomingQuery.startsBeforeUtc()).isNull();
+    assertThat(onSaleQuery.displayStatus()).isEqualTo(SaleDisplayStatus.ON_SALE);
+    assertThat(onSaleQuery.nowUtc()).isEqualTo(LocalDateTime.of(2026, 12, 21, 15, 30));
+    assertThat(onSaleQuery.limit()).isEqualTo(5);
+    assertThat(upcomingQuery.displayStatus()).isEqualTo(SaleDisplayStatus.SCHEDULED);
+    assertThat(upcomingQuery.nowUtc()).isEqualTo(LocalDateTime.of(2026, 12, 21, 15, 30));
     assertThat(upcomingQuery.limit()).isEqualTo(5);
 
     ArgumentCaptor<TradeListQuery> tradeCaptor = ArgumentCaptor.forClass(TradeListQuery.class);

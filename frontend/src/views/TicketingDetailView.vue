@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { UiBadge, UiButton, UiStateView, UiStickyActionBar } from '../components/ui';
+import { suppressOverlayHistoryBack } from '../components/ui/overlay';
 import {
   fetchSaleCertification,
   fetchSaleDetail,
@@ -278,11 +279,13 @@ function handlePrimaryCta() {
 }
 
 function handleReserved(session: ActiveOrderReservationSession) {
+  suppressOverlayHistoryBack();
   quantitySheetOpen.value = false;
   void router.push(`/ticketing/${encodeURIComponent(session.reservation.sale_id)}/order`);
 }
 
 function handleRequireLoginFromQuantity() {
+  suppressOverlayHistoryBack();
   quantitySheetOpen.value = false;
   void router.push(`/login?redirect=${encodeURIComponent(route.fullPath)}`);
 }

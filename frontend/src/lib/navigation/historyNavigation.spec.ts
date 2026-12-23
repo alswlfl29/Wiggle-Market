@@ -4,6 +4,7 @@ import {
   goBack,
   hasInternalBackHistory,
   installHistoryNavigation,
+  isAppRouterNavigating,
   isIsolatedBackTargetPath,
   resetOneWayFlowState,
 } from './index';
@@ -174,6 +175,22 @@ describe('historyNavigation (goBack)', () => {
     await goBack(router, '/');
 
     expect(router.currentRoute.value.fullPath).toBe('/messages?perspective=AUTHOR');
+  });
+
+  it('keeps router navigation tracking active until all installHistoryNavigation holders release', async () => {
+    const router = createTestRouter();
+    const releaseSecondary = installHistoryNavigation(router);
+    releaseSecondary();
+
+    let navigatingDuringGuard = false;
+    router.beforeEach(() => {
+      navigatingDuringGuard = isAppRouterNavigating();
+      return true;
+    });
+
+    await router.push('/ticketing');
+    expect(navigatingDuringGuard).toBe(true);
+    expect(isAppRouterNavigating()).toBe(false);
   });
 
   it('classifies isolated callback and checkout paths accurately', () => {
