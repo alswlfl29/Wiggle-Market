@@ -1,4 +1,5 @@
 import { readonly, ref } from 'vue';
+import { fetchMyProfile } from '../api/authApi';
 import type { AuthExchangeSignupRequiredData, MemberProfile, SignupContext } from '../types';
 
 const AUTH_CHANNEL_NAME = 'wm-auth-session';
@@ -9,13 +10,17 @@ const currentMember = ref<MemberProfile | null>(null);
 const signupContext = ref<SignupContext | null>(null);
 const logoutSequence = ref(0);
 const logoutRequiresRedirect = ref(false);
+const sessionChecked = ref(false);
 
 let broadcastChannel: BroadcastChannel | null = null;
+let pendingSessionPromise: Promise<MemberProfile | null> | null = null;
 
 function invalidateSession(remote = false): void {
   logoutRequiresRedirect.value = remote || currentMember.value !== null;
   currentMember.value = null;
   signupContext.value = null;
+  sessionChecked.value = true;
+  pendingSessionPromise = null;
   logoutSequence.value += 1;
 }
 
@@ -42,9 +47,42 @@ function ensureBroadcastChannel(): BroadcastChannel | null {
 
 export function setAuthenticatedMember(member: MemberProfile | null): void {
   currentMember.value = member;
+  sessionChecked.value = true;
   if (member) {
     signupContext.value = null;
   }
+}
+
+export async function ensureAuthSession(): Promise<MemberProfile | null> {
+  if (currentMember.value) {
+    sessionChecked.value = true;
+    return currentMember.value;
+  }
+  if (sessionChecked.value) {
+    return null;
+  }
+  if (!pendingSessionPromise) {
+    pendingSessionPromise = fetchMyProfile()
+      .then((profile) => {
+        setAuthenticatedMember(profile);
+        return profile;
+      })
+      .catch(() => {
+        sessionChecked.value = true;
+        return null;
+      })
+      .finally(() => {
+        pendingSessionPromise = null;
+      });
+  }
+  return pendingSessionPromise;
+}
+
+export function resetAuthSessionState(): void {
+  currentMember.value = null;
+  signupContext.value = null;
+  sessionChecked.value = false;
+  pendingSessionPromise = null;
 }
 
 export function setSignupContextFromExchange(data: AuthExchangeSignupRequiredData): void {

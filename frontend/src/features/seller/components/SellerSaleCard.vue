@@ -3,7 +3,16 @@ import { computed, ref, watch } from 'vue';
 import type { ExploreSaleSummary } from '../../explore/types';
 import { getSaleDisplayStatusLabel, isSafeExploreImageUrl } from '../../explore/utils/listQuery';
 import { formatKrw, formatSalePeriod } from '../../ticketing/utils/formatters';
-const props = defineProps<{ sale: ExploreSaleSummary }>();
+
+const props = withDefaults(
+  defineProps<{
+    sale: ExploreSaleSummary;
+    compact?: boolean;
+  }>(),
+  {
+    compact: false,
+  },
+);
 const failed = ref(false);
 const imageUrl = computed(() => props.sale.representative_image?.content_url);
 watch(imageUrl, () => {
@@ -11,14 +20,14 @@ watch(imageUrl, () => {
 });
 </script>
 <template>
-  <div class="seller-sale-card">
+  <div class="seller-sale-card" :class="{ 'seller-sale-card--compact': compact }">
     <div class="seller-sale-card__image">
       <img
         v-if="isSafeExploreImageUrl(imageUrl) && !failed"
         :src="imageUrl!"
         alt=""
-        width="88"
-        height="88"
+        width="92"
+        height="92"
         loading="lazy"
         @error="failed = true"
       />
@@ -29,7 +38,9 @@ watch(imageUrl, () => {
       <p>{{ getSaleDisplayStatusLabel(sale.display_status) }}</p>
       <p>판매글 번호 {{ sale.id }}</p>
       <strong>{{ formatKrw(sale.unit_price) }}</strong>
-      <p class="seller-sale-card__period">{{ formatSalePeriod(sale.starts_at, sale.ends_at) }}</p>
+      <p v-if="!compact" class="seller-sale-card__period">
+        {{ formatSalePeriod(sale.starts_at, sale.ends_at) }}
+      </p>
       <slot />
     </div>
   </div>
@@ -37,13 +48,14 @@ watch(imageUrl, () => {
 <style scoped>
 .seller-sale-card {
   display: flex;
+  align-items: flex-start;
   gap: var(--wm-space-4);
   text-align: left;
   color: var(--wm-color-ink);
 }
 .seller-sale-card__image {
-  width: 88px;
-  height: 88px;
+  width: 92px;
+  height: 92px;
   flex-shrink: 0;
   border-radius: var(--wm-radius-card);
   overflow: hidden;
@@ -79,7 +91,10 @@ p {
 strong {
   display: block;
   margin-top: var(--wm-space-2);
-  font-size: var(--wm-text-title-size);
+  font-size: var(--wm-text-h2-size);
+  line-height: var(--wm-text-h2-line);
+  font-weight: 700;
+  color: var(--wm-color-ink);
 }
 .seller-sale-card__period {
   margin-top: var(--wm-space-1);

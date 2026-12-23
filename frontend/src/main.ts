@@ -10,10 +10,16 @@ import { isApiError } from './types/apiError';
 import { initAuthCleanup } from './features/auth/initAuthCleanup';
 import { sanitizeInternalPath } from './features/auth/utils/returnTo';
 import { setUnauthorizedHandler } from './lib/http';
-import router from './router';
+import router, { isSellerRoutePath } from './router';
 import './styles/main.css';
 
-const AUTH_EXEMPT_PATHS = new Set(['/login', '/auth/callback', '/signup/member', '/seller/login']);
+const AUTH_EXEMPT_PATHS = new Set([
+  '/login',
+  '/auth/callback',
+  '/signup/member',
+  '/signup/seller',
+  '/seller/login',
+]);
 
 let profileCheck: AbortController | null = null;
 
@@ -27,7 +33,8 @@ watch(
     const current = router.currentRoute.value;
     if (AUTH_EXEMPT_PATHS.has(current.path)) return;
     const redirect = sanitizeInternalPath(current.fullPath);
-    void router.replace({ path: '/login', query: redirect ? { redirect } : {} });
+    const loginPath = isSellerRoutePath(current.path) ? '/seller/login' : '/login';
+    void router.replace({ path: loginPath, query: redirect ? { redirect } : {} });
   },
   { flush: 'sync' },
 );
@@ -45,7 +52,8 @@ setUnauthorizedHandler((error) => {
   if (safeRedirect && safeRedirect !== '/') {
     query.redirect = safeRedirect;
   }
-  void router.replace({ path: '/login', query });
+  const loginPath = isSellerRoutePath(currentRoute.path) ? '/seller/login' : '/login';
+  void router.replace({ path: loginPath, query });
 });
 
 async function recheckAuthOnResume() {

@@ -1,7 +1,16 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
-import { UiButton, UiChip, UiDialog, UiSearchField, UiStateView } from '../components/ui';
+import logoSvg from '../assets/Logo.svg';
+import {
+  UiButton,
+  UiChip,
+  UiDialog,
+  UiIconButton,
+  UiSearchField,
+  UiStateView,
+  UiTopNavigation,
+} from '../components/ui';
 import { useAuthSession } from '../features/auth/composables/useAuthSession';
 import { fetchSellerSales } from '../features/seller/api/sellerSaleApi';
 import SellerSaleCard from '../features/seller/components/SellerSaleCard.vue';
@@ -29,6 +38,7 @@ import { sellerListError } from '../features/seller/utils/sellerListError';
 const route = useRoute();
 const router = useRouter();
 const { currentMember } = useAuthSession();
+const isScrolled = ref(false);
 const tab = computed<SellerTab>(() =>
   route.path === '/seller/questions'
     ? 'questions'
@@ -36,7 +46,12 @@ const tab = computed<SellerTab>(() =>
       ? 'orders'
       : 'products',
 );
+const isProductsTab = computed(() => tab.value === 'products');
 const title = computed(() => SELLER_TABS.find((item) => item.key === tab.value)!.title);
+const sellerRegionName = computed(() => {
+  const region = currentMember.value?.region?.trim();
+  return region && region.length > 0 ? region : null;
+});
 const filters = computed(() => readSellerFilters(route.query, tab.value));
 const keyword = ref('');
 const fromDate = ref('');
@@ -54,6 +69,23 @@ const notice = ref('');
 let active: AbortController | null = null;
 let restoreFrame = 0;
 let loadVersion = 0;
+
+const displayedProductCount = computed(() => {
+  if (!counts.value) {
+    return items.value.length;
+  }
+  const activeOption = SALE_STATUS_FILTERS.find(
+    (option) => option.value === (filters.value.display_status ?? ''),
+  );
+  return activeOption ? counts.value[activeOption.count] : counts.value.all;
+});
+
+function updateScrollState() {
+  if (typeof window === 'undefined') {
+    return;
+  }
+  isScrolled.value = window.scrollY > 4;
+}
 
 async function load(append = false, restorePages = 1, restoreScroll = 0) {
   if (append && (loading.value || loadingMore.value || !hasNext.value)) return;
@@ -142,12 +174,9 @@ function applyPeriod() {
 function clearFilters() {
   void router.replace({ path: route.path, query: {} });
 }
-function changeTab(next: (typeof SELLER_TABS)[number]) {
-  if (next.key === tab.value) return;
-  void router.push({
-    path: next.path,
-    query: sellerFiltersQuery({ ...filters.value, question_filter: 'ALL' }),
-  });
+function openQuestionsTab() {
+  if (tab.value === 'questions') return;
+  void router.push('/seller/questions');
 }
 function openSale(sale: SellerSale) {
   if (tab.value === 'products') {
@@ -203,7 +232,12 @@ onBeforeRouteLeave((to) => {
     });
   } else clearSellerListPosition();
 });
+onMounted(() => {
+  updateScrollState();
+  window.addEventListener('scroll', updateScrollState, { passive: true });
+});
 onBeforeUnmount(() => {
+  window.removeEventListener('scroll', updateScrollState);
   loadVersion++;
   active?.abort();
   cancelAnimationFrame(restoreFrame);
@@ -211,37 +245,78 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="seller-sales" aria-labelledby="seller-sales-title">
-    <nav class="seller-sales__tabs" aria-label="업체 관리 메뉴">
-      <UiChip
-        v-for="item in SELLER_TABS"
-        :key="item.key"
-        :label="item.label"
-        :selected="tab === item.key"
-        :show-checkmark="false"
-        :aria-current="tab === item.key ? 'page' : undefined"
-        @click="changeTab(item)"
-      />
-      <UiChip
-        label="업체 정보"
-        :selected="false"
-        :show-checkmark="false"
-        @click="router.push('/seller/profile')"
-      />
-    </nav>
-    <h1 id="seller-sales-title">{{ title }}</h1>
+  <section
+    class="seller-sales"
+    :class="{ 'seller-sales--with-fab': isProductsTab }"
+    :aria-label="title"
+  >
+    <div class="seller-sales__header-bleed">
+      <UiTopNavigation align="left" :elevated="isScrolled" aria-label="판매업체 상단 내비게이션">
+        <template #title>
+          <span class="seller-sales__brand" data-testid="seller-brand">
+            <img :src="logoSvg" alt="꼬물장터" class="seller-sales__brand-logo" />
+          </span>
+        </template>
+        <template #trailing>
+          <span
+            v-if="sellerRegionName"
+            class="seller-sales__region-pill"
+            data-testid="seller-member-region"
+          >
+            {{ sellerRegionName }}
+          </span>
+          <UiIconButton
+            variant="ghost"
+            tone="neutral"
+            size="medium"
+            v-bind="{ ariaLabel: 'Q&A 관리' }"
+            data-testid="seller-header-questions"
+            @click="openQuestionsTab"
+          >
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" aria-hidden="true">
+              <path
+                d="M4 5.5C4 4.67157 4.67157 4 5.5 4H18.5C19.3284 4 20 4.67157 20 5.5V15.5C20 16.3284 19.3284 17 18.5 17H9L5 20V17H5.5C4.67157 17 4 16.3284 4 15.5V5.5Z"
+                fill="currentColor"
+              />
+              <line
+                x1="8"
+                y1="9"
+                x2="16"
+                y2="9"
+                stroke="#FFFFFF"
+                stroke-width="1.6"
+                stroke-linecap="round"
+              />
+              <line
+                x1="8"
+                y1="12.5"
+                x2="13.5"
+                y2="12.5"
+                stroke="#FFFFFF"
+                stroke-width="1.6"
+                stroke-linecap="round"
+              />
+            </svg>
+          </UiIconButton>
+        </template>
+      </UiTopNavigation>
+    </div>
+
+    <h1 v-if="!isProductsTab" id="seller-sales-title" class="seller-sales__title">{{ title }}</h1>
+
     <template v-if="error?.state !== 'forbidden'">
       <UiSearchField
         v-model="keyword"
-        placeholder="상품명·판매글 번호 검색"
-        aria-label="상품명·판매글 번호 검색"
+        placeholder="상품명·게시글 번호 검색"
+        aria-label="상품명·게시글 번호 검색"
         :maxlength="100"
         allow-empty-submit
         :prevent-duplicate-submit="false"
         @search="search"
         @clear="search('')"
       />
-      <form class="seller-sales__period" @submit.prevent="applyPeriod">
+
+      <form v-if="!isProductsTab" class="seller-sales__period" @submit.prevent="applyPeriod">
         <label
           >판매 시작일<input v-model="fromDate" type="date" aria-label="판매 시작일 이후"
         /></label>
@@ -251,11 +326,23 @@ onBeforeUnmount(() => {
       <p v-if="validationError" role="alert" class="seller-sales__validation">
         {{ validationError }}
       </p>
-      <div class="seller-sales__filters" role="group" aria-label="판매 상태 필터">
+
+      <div
+        class="seller-sales__filters"
+        :class="{ 'seller-sales__filters--scroll': isProductsTab }"
+        role="group"
+        aria-label="판매 상태 필터"
+      >
         <UiChip
           v-for="option in SALE_STATUS_FILTERS"
           :key="option.value"
-          :label="`${option.label}${counts ? ` ${counts[option.count]}` : ''}`"
+          :label="
+            isProductsTab
+              ? option.shortLabel
+              : `${option.label}${counts ? ` ${counts[option.count]}` : ''}`
+          "
+          variant="filled"
+          tone="brand"
           :selected="(filters.display_status ?? '') === option.value"
           :show-checkmark="false"
           size="small"
@@ -263,6 +350,7 @@ onBeforeUnmount(() => {
           @click="applyFilters({ display_status: option.value || null })"
         />
       </div>
+
       <div
         v-if="tab === 'questions'"
         class="seller-sales__filters"
@@ -284,28 +372,34 @@ onBeforeUnmount(() => {
         한 판매글에 답변 대기와 답변 완료 문의가 함께 있을 수 있어요.
       </p>
     </template>
+
     <UiStateView v-if="loading" state="loading" title="판매글을 불러오는 중" />
     <UiStateView v-else-if="error" v-bind="error" @action="errorAction" />
     <UiStateView
       v-else-if="!items.length"
       state="empty"
       title="조건에 맞는 판매글이 없어요"
-      description="검색어와 판매 시작 기간, 필터를 바꿔 보세요."
+      description="검색어와 필터를 바꿔 보세요."
       action-label="검색 조건 초기화"
       @action="clearFilters"
     />
     <template v-else>
-      <p class="seller-sales__hint">
-        {{
-          tab === 'products'
-            ? '수정할 판매글을 선택해 주세요.'
-            : `선택한 판매글의 ${tab === 'orders' ? '주문' : 'Q&A'}로 이동해요.`
-        }}
+      <p v-if="isProductsTab" class="seller-sales__total" data-testid="seller-product-count">
+        등록 상품 <strong>{{ displayedProductCount }}</strong>건
       </p>
+      <p v-else class="seller-sales__hint">
+        {{ `선택한 판매글의 ${tab === 'orders' ? '주문' : 'Q&A'}로 이동해요.` }}
+      </p>
+
       <ul class="seller-sales__list">
-        <li v-for="sale in items" :key="sale.id" :data-sale-id="sale.id">
+        <li
+          v-for="sale in items"
+          :key="sale.id"
+          class="seller-sales__list-item"
+          :data-sale-id="sale.id"
+        >
           <button type="button" class="seller-sales__sale" @click="openSale(sale)">
-            <SellerSaleCard :sale="sale">
+            <SellerSaleCard :sale="sale" :compact="isProductsTab">
               <p v-if="tab === 'orders'" class="seller-sales__counts">
                 <span>주문 {{ sale.order_counts.all }}건</span> ·
                 <span>결제 완료 {{ sale.order_counts.paid }}건</span> ·
@@ -316,19 +410,11 @@ onBeforeUnmount(() => {
                 <span>답변 대기 {{ sale.question_counts.waiting }}건</span> ·
                 <span>답변 완료 {{ sale.question_counts.answered }}건</span>
               </p>
-              <p
-                v-if="
-                  tab === 'products' &&
-                  (sale.display_status !== 'SCHEDULED' || sale.order_counts.all > 0)
-                "
-                class="seller-sales__hint"
-              >
-                수정 불가 · 판매 시작 전·주문 없는 판매글만 수정 가능
-              </p>
             </SellerSaleCard>
           </button>
         </li>
       </ul>
+
       <div v-if="moreError" role="alert" class="seller-sales__more-error">
         추가 판매글을 불러오지 못했어요.<UiButton
           variant="outlined"
@@ -346,13 +432,18 @@ onBeforeUnmount(() => {
         >더 보기</UiButton
       >
     </template>
-    <UiButton
-      v-if="tab === 'products' && !error && !loading"
-      tone="action"
-      full-width
+
+    <button
+      v-if="isProductsTab && !error && !loading"
+      type="button"
+      class="seller-sales__fab"
+      data-testid="seller-register-fab"
       @click="router.push('/seller/products/new')"
-      >상품 등록하기</UiButton
     >
+      <span class="seller-sales__fab-plus" aria-hidden="true">+</span>
+      <span>상품 등록</span>
+    </button>
+
     <UiDialog
       :open="Boolean(notice)"
       title="상품 수정 안내"
@@ -369,17 +460,51 @@ onBeforeUnmount(() => {
   flex-direction: column;
   gap: var(--wm-space-4);
 }
-.seller-sales__tabs,
+.seller-sales--with-fab {
+  padding-bottom: 72px;
+}
+.seller-sales__header-bleed {
+  margin: calc(var(--wm-space-4) * -1) calc(var(--wm-gutter) * -1) 0;
+}
+.seller-sales__brand {
+  display: inline-flex;
+  align-items: center;
+}
+.seller-sales__brand-logo {
+  display: block;
+  height: 26px;
+  width: auto;
+}
+.seller-sales__region-pill {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 var(--wm-space-2);
+  font-size: var(--wm-text-label-size);
+  line-height: var(--wm-text-label-line);
+  font-weight: 600;
+  color: var(--wm-color-sub);
+}
+.seller-sales__title {
+  margin: var(--wm-space-1) 0 0;
+  font-weight: 700;
+  font-size: var(--wm-text-h1-size);
+  line-height: var(--wm-text-h1-line);
+  color: var(--wm-color-ink);
+}
 .seller-sales__filters {
   display: flex;
   gap: var(--wm-space-2);
   flex-wrap: wrap;
 }
-h1 {
-  margin: var(--wm-space-5) 0 0;
-  font-weight: 700;
-  font-size: var(--wm-text-h1-size);
-  line-height: var(--wm-text-h1-line);
+.seller-sales__filters--scroll {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  padding-bottom: 2px;
+  scrollbar-width: none;
+}
+.seller-sales__filters--scroll::-webkit-scrollbar {
+  display: none;
 }
 .seller-sales__period {
   display: flex;
@@ -408,6 +533,16 @@ h1 {
   background: var(--wm-color-white);
   font: inherit;
 }
+.seller-sales__total {
+  margin: 0;
+  font-size: var(--wm-text-label-size);
+  line-height: var(--wm-text-label-line);
+  color: var(--wm-color-sub);
+}
+.seller-sales__total strong {
+  font-weight: 700;
+  color: var(--wm-color-ink);
+}
 .seller-sales__hint {
   margin: 0;
   font-size: var(--wm-text-caption-size);
@@ -423,6 +558,9 @@ h1 {
   padding: 0;
   margin: 0;
   list-style: none;
+}
+.seller-sales__list-item + .seller-sales__list-item {
+  border-top: 1px solid var(--wm-color-line);
 }
 .seller-sales__sale {
   width: 100%;
@@ -452,5 +590,46 @@ h1 {
   flex-direction: column;
   gap: var(--wm-space-2);
   color: var(--wm-color-error);
+}
+.seller-sales__fab {
+  position: fixed;
+  bottom: calc(var(--wm-bottom-nav-height) + var(--wm-safe-area-bottom) + var(--wm-space-4));
+  right: max(var(--wm-gutter), calc(50% - var(--wm-shell-max-width) / 2 + var(--wm-gutter)));
+  z-index: 20;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--wm-space-2);
+  min-height: 48px;
+  padding: 0 var(--wm-space-5);
+  border: 0;
+  border-radius: var(--wm-radius-full);
+  background-color: var(--wm-color-brand-primary);
+  color: var(--wm-color-on-brand);
+  font: inherit;
+  font-size: var(--wm-text-body-size);
+  line-height: 1;
+  font-weight: 700;
+  box-shadow: 0 4px 12px rgba(34, 34, 34, 0.14);
+  cursor: pointer;
+  transition: background-color var(--wm-transition-fast);
+}
+.seller-sales__fab:hover,
+.seller-sales__fab:active {
+  background-color: var(--wm-color-brand-secondary);
+}
+.seller-sales__fab:focus-visible {
+  outline: var(--wm-focus-width) solid var(--wm-color-focus-ring);
+  outline-offset: var(--wm-focus-offset);
+}
+.seller-sales__fab-plus {
+  font-size: 20px;
+  line-height: 1;
+  font-weight: 700;
+}
+@media (max-width: 359px) {
+  .seller-sales__header-bleed {
+    margin: calc(var(--wm-space-4) * -1) calc(var(--wm-gutter-narrow) * -1) 0;
+  }
 }
 </style>

@@ -1,7 +1,65 @@
-import { createRouter, createWebHistory } from 'vue-router';
+import { createRouter, createWebHistory, type RouteLocationRaw } from 'vue-router';
+import { ensureAuthSession } from '../features/auth/composables/useAuthSession';
+import type { MemberRole } from '../features/auth/types';
 import '../layouts/navigation';
 
-export default createRouter({
+const AUTH_ROUTE_PATHS = new Set([
+  '/login',
+  '/seller/login',
+  '/auth/callback',
+  '/signup/member',
+  '/signup/seller',
+]);
+
+export function isAuthRoutePath(path: string): boolean {
+  return AUTH_ROUTE_PATHS.has(path);
+}
+
+export function isSellerRoutePath(path: string): boolean {
+  return (path === '/seller' || path.startsWith('/seller/')) && path !== '/seller/login';
+}
+
+export function isAdminRoutePath(path: string): boolean {
+  return path === '/admin' || path.startsWith('/admin/');
+}
+
+export function resolveRoleRouteRedirect(
+  toPath: string,
+  _toFullPath: string,
+  role: MemberRole | null | undefined,
+): RouteLocationRaw | null {
+  if (isAuthRoutePath(toPath)) {
+    return null;
+  }
+
+  if (isSellerRoutePath(toPath)) {
+    if (role === 'MEMBER') {
+      return '/';
+    }
+    if (role === 'ADMIN') {
+      return '/my';
+    }
+    return null;
+  }
+
+  if (isAdminRoutePath(toPath)) {
+    if (role === 'SELLER') {
+      return '/seller';
+    }
+    if (role === 'MEMBER') {
+      return '/';
+    }
+    return null;
+  }
+
+  if (role === 'SELLER') {
+    return '/seller';
+  }
+
+  return null;
+}
+
+const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
   scrollBehavior(to, from, savedPosition) {
     if (savedPosition) {
@@ -163,19 +221,40 @@ export default createRouter({
       path: '/seller',
       name: 'seller-home',
       component: () => import('../views/SellerSalesView.vue'),
-      meta: { title: '상품 관리', showBack: true, backTo: '/', showBottomNav: false },
+      meta: {
+        title: '꼬물장터',
+        showTopNav: false,
+        showBack: false,
+        showBottomNav: true,
+        navMode: 'seller',
+        navKey: 'seller-products',
+      },
     },
     {
       path: '/seller/orders',
       name: 'seller-orders',
       component: () => import('../views/SellerSalesView.vue'),
-      meta: { title: '주문 관리', showBack: true, backTo: '/', showBottomNav: false },
+      meta: {
+        title: '주문 관리',
+        showTopNav: false,
+        showBack: false,
+        showBottomNav: true,
+        navMode: 'seller',
+        navKey: 'seller-orders',
+      },
     },
     {
       path: '/seller/questions',
       name: 'seller-questions',
       component: () => import('../views/SellerSalesView.vue'),
-      meta: { title: 'Q&A 관리', showBack: true, backTo: '/', showBottomNav: false },
+      meta: {
+        title: 'Q&A 관리',
+        showTopNav: false,
+        showBack: false,
+        showBottomNav: true,
+        navMode: 'seller',
+        navKey: 'seller-questions',
+      },
     },
     {
       path: '/seller/profile',
@@ -184,9 +263,11 @@ export default createRouter({
       meta: {
         title: '업체 정보',
         description: '판매업체 공개 스토어 정보와 비공개 판매자 정보를 조회·수정하는 영역입니다.',
-        showBack: true,
-        backTo: '/seller',
-        showBottomNav: false,
+        showTopNav: true,
+        showBack: false,
+        showBottomNav: true,
+        navMode: 'seller',
+        navKey: 'seller-profile',
       },
     },
     {
@@ -199,6 +280,8 @@ export default createRouter({
         backTo: '/seller/orders',
         preferHistoryBack: true,
         showBottomNav: false,
+        navMode: 'seller',
+        navKey: 'seller-orders',
       },
     },
     {
@@ -211,6 +294,8 @@ export default createRouter({
         backTo: '/seller/orders',
         preferHistoryBack: true,
         showBottomNav: false,
+        navMode: 'seller',
+        navKey: 'seller-orders',
       },
     },
     {
@@ -223,6 +308,8 @@ export default createRouter({
         backTo: '/seller/questions',
         preferHistoryBack: true,
         showBottomNav: false,
+        navMode: 'seller',
+        navKey: 'seller-questions',
       },
     },
     {
@@ -235,6 +322,8 @@ export default createRouter({
         backTo: '/seller/questions',
         preferHistoryBack: true,
         showBottomNav: false,
+        navMode: 'seller',
+        navKey: 'seller-questions',
       },
     },
     {
@@ -250,6 +339,8 @@ export default createRouter({
         preferHistoryBack: true,
         showBottomNav: false,
         hasStickyAction: true,
+        navMode: 'seller',
+        navKey: 'seller-products',
       },
     },
     {
@@ -264,6 +355,8 @@ export default createRouter({
         backTo: '/seller',
         showBottomNav: false,
         hasStickyAction: true,
+        navMode: 'seller',
+        navKey: 'seller-products',
       },
     },
     {
@@ -694,3 +787,14 @@ export default createRouter({
     },
   ],
 });
+
+router.beforeEach(async (to) => {
+  if (isAuthRoutePath(to.path)) {
+    return true;
+  }
+  const member = await ensureAuthSession();
+  const redirect = resolveRoleRouteRedirect(to.path, to.fullPath, member?.role ?? null);
+  return redirect ?? true;
+});
+
+export default router;

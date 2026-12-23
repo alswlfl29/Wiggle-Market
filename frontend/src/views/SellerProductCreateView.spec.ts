@@ -731,4 +731,20 @@ describe('SellerProductCreateView', () => {
     expect(wrapper.find('[data-testid="product-description-step"]').exists()).toBe(true);
     expect(wrapper.find('[data-testid="description-image-stat"]').text()).toContain('1 / 100개');
   });
+
+  it('scrolls to top when advancing to the next registration step', async () => {
+    const scrollToSpy = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+    const { wrapper } = await mountView();
+
+    await wrapper.find('[data-category-id="101"]').trigger('click');
+    await flushPromises();
+
+    scrollToSpy.mockClear();
+    await wrapper.find('[data-testid="step-next-button"]').trigger('click');
+    await flushPromises();
+
+    expect(wrapper.text()).toContain('2 단계 상품명·가격·판매기간·재고');
+    expect(scrollToSpy).toHaveBeenCalledWith({ top: 0, left: 0, behavior: 'auto' });
+    scrollToSpy.mockRestore();
+  });
 });

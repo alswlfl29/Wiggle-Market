@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, watch } from 'vue';
+import { computed, nextTick, onMounted, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { UiButton, UiStateView, UiStickyActionBar, UiTopNavigation } from '../components/ui';
 import BasicSaleStep from '../features/sellerProducts/components/BasicSaleStep.vue';
@@ -336,6 +336,13 @@ function initFromRoute() {
     void loadSellerProfile();
   }
 }
+
+watch([currentStepIndex, certificationSubView, reviewSubView, descriptionPreviewOpen], async () => {
+  await nextTick();
+  if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
+    window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+  }
+});
 
 onMounted(() => {
   initFromRoute();

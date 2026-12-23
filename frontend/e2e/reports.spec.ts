@@ -503,7 +503,7 @@ test.describe('reports create, complete, and my reports (390x844)', () => {
 
     activeProfile = SELLER_PROFILE;
     await page.goto('/my/reports');
-    await expect(page.getByTestId('my-reports-error')).toContainText('일반 회원 전용 메뉴예요');
+    await expect(page).toHaveURL(/\/seller$/);
 
     activeProfile = MEMBER_PROFILE;
     await page.goto('/my/reports/9999');

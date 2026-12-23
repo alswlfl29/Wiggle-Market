@@ -1,6 +1,6 @@
 import type { RouteLocationNormalized } from 'vue-router';
 import { describe, expect, it } from 'vitest';
-import router from './index';
+import router, { resolveRoleRouteRedirect } from './index';
 
 function route(path: string, hash = ''): RouteLocationNormalized {
   return { path, hash } as RouteLocationNormalized;
@@ -37,4 +37,54 @@ describe('router scrollBehavior', () => {
 
     expect(scrollBehavior(route('/ticketing'), route('/ticketing'), null)).toBe(false);
   });
+});
+
+describe('resolveRoleRouteRedirect', () => {
+  it.each(['/', '/ticketing', '/trades', '/messages', '/my', '/orders'])(
+    'redirects SELLER away from member page %s to /seller',
+    (path) => {
+      expect(resolveRoleRouteRedirect(path, path, 'SELLER')).toBe('/seller');
+    },
+  );
+
+  it.each([
+    '/seller',
+    '/seller/orders',
+    '/seller/questions',
+    '/seller/profile',
+    '/seller/products/new',
+    '/seller/sales/801/edit',
+  ])('allows SELLER on seller page %s', (path) => {
+    expect(resolveRoleRouteRedirect(path, path, 'SELLER')).toBeNull();
+  });
+
+  it.each([
+    '/seller',
+    '/seller/orders',
+    '/seller/questions',
+    '/seller/profile',
+    '/seller/products/new',
+  ])('redirects MEMBER away from seller page %s to /', (path) => {
+    expect(resolveRoleRouteRedirect(path, path, 'MEMBER')).toBe('/');
+  });
+
+  it.each(['/', '/ticketing', '/trades', '/messages', '/my', '/orders'])(
+    'allows MEMBER on member page %s',
+    (path) => {
+      expect(resolveRoleRouteRedirect(path, path, 'MEMBER')).toBeNull();
+    },
+  );
+
+  it('leaves unauthenticated seller route handling to page-level auth guards', () => {
+    expect(resolveRoleRouteRedirect('/seller', '/seller?q=test', null)).toBeNull();
+  });
+
+  it.each(['/login', '/seller/login', '/auth/callback', '/signup/member', '/signup/seller'])(
+    'allows auth route %s regardless of role',
+    (path) => {
+      expect(resolveRoleRouteRedirect(path, path, 'SELLER')).toBeNull();
+      expect(resolveRoleRouteRedirect(path, path, 'MEMBER')).toBeNull();
+      expect(resolveRoleRouteRedirect(path, path, null)).toBeNull();
+    },
+  );
 });

@@ -7,12 +7,12 @@ export const SELLER_TABS = [
   { key: 'questions', label: 'Q&A', title: 'Q&A 관리', path: '/seller/questions' },
 ] as const;
 export const SALE_STATUS_FILTERS = [
-  { value: '', label: '전체', count: 'all' },
-  { value: 'SCHEDULED', label: '판매 예정', count: 'scheduled' },
-  { value: 'ON_SALE', label: '판매 중', count: 'on_sale' },
-  { value: 'SOLD_OUT', label: '품절', count: 'sold_out' },
-  { value: 'ENDED', label: '종료', count: 'ended' },
-  { value: 'RESTRICTED', label: '판매 제한', count: 'restricted' },
+  { value: '', label: '전체', shortLabel: '전체', count: 'all' },
+  { value: 'SCHEDULED', label: '판매 예정', shortLabel: '예정', count: 'scheduled' },
+  { value: 'ON_SALE', label: '판매 중', shortLabel: '판매 중', count: 'on_sale' },
+  { value: 'ENDED', label: '종료', shortLabel: '종료', count: 'ended' },
+  { value: 'SOLD_OUT', label: '품절', shortLabel: '품절', count: 'sold_out' },
+  { value: 'RESTRICTED', label: '판매 제한', shortLabel: '판매 제한', count: 'restricted' },
 ] as const;
 export const QUESTION_FILTERS = [
   { value: 'ALL', label: '전체' },
