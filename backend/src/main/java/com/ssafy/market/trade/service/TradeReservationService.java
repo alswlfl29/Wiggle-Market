@@ -7,6 +7,8 @@ import com.ssafy.market.common.error.ApiException;
 import com.ssafy.market.common.error.CommonErrorCode;
 import com.ssafy.market.common.error.FieldErrorItem;
 import com.ssafy.market.common.web.ServerTime;
+import com.ssafy.market.message.service.ConversationStreamPublisher;
+import com.ssafy.market.message.service.StreamMessagePayload;
 import com.ssafy.market.trade.domain.ConversationLockRow;
 import com.ssafy.market.trade.domain.NewSystemMessageCommand;
 import com.ssafy.market.trade.domain.NewTradeReservationCommand;
@@ -57,6 +59,7 @@ public class TradeReservationService {
   private final TradeReservationMapper tradeReservationMapper;
   private final MemberRoleMapper memberRoleMapper;
   private final Clock clock;
+  private final ConversationStreamPublisher streamPublisher;
 
   /**
    * TRADE-08: 실제 대화 상대 거래 확정과 단일 예약 생성.
@@ -185,6 +188,14 @@ public class TradeReservationService {
             SYSTEM_BODY_RESERVED,
             formattedNow,
             SYSTEM_EVENT_RESERVED);
+    streamPublisher.publishAfterCommit(
+        StreamMessagePayload.system(
+            messageCommand.getId(),
+            lockedConversation.id(),
+            nextSequence,
+            SYSTEM_BODY_RESERVED,
+            SYSTEM_EVENT_RESERVED,
+            formattedNow));
     TradeReservationConfirmResponse response =
         new TradeReservationConfirmResponse(
             reservationResponse, TradeStatus.RESERVED.name(), systemMessageResponse);
@@ -364,6 +375,16 @@ public class TradeReservationService {
       throw new ApiException(CommonErrorCode.INTERNAL_ERROR);
     }
 
+    String formattedNow = formatUtc(now);
+    streamPublisher.publishAfterCommit(
+        StreamMessagePayload.system(
+            messageCommand.getId(),
+            lockedConversation.id(),
+            nextSequence,
+            body,
+            systemEvent,
+            formattedNow));
+
     return new TradeSystemMessageResponse(
         Long.toString(messageCommand.getId()),
         Long.toString(lockedConversation.id()),
@@ -371,7 +392,7 @@ public class TradeReservationService {
         null,
         Long.toString(nextSequence),
         body,
-        formatUtc(now),
+        formattedNow,
         systemEvent);
   }
 

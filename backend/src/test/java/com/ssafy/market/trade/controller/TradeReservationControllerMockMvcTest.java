@@ -21,6 +21,7 @@ import com.ssafy.market.common.config.WebCommonConfig;
 import com.ssafy.market.common.error.GlobalExceptionHandler;
 import com.ssafy.market.common.response.ApiResponseWrappingAdvice;
 import com.ssafy.market.common.web.RequestTrackingFilter;
+import com.ssafy.market.message.service.ConversationStreamPublisher;
 import com.ssafy.market.trade.domain.ConversationLockRow;
 import com.ssafy.market.trade.domain.NewSystemMessageCommand;
 import com.ssafy.market.trade.domain.NewTradeReservationCommand;
@@ -69,6 +70,7 @@ class TradeReservationControllerMockMvcTest {
   @MockitoBean private MemberJwtService memberJwtService;
   @MockitoBean private MemberRoleMapper memberRoleMapper;
   @MockitoBean private SignedCsrfService signedCsrfService;
+  @MockitoBean private ConversationStreamPublisher streamPublisher;
 
   @Test
   void confirmsReservationAndReturns201WithWrappedContract() throws Exception {

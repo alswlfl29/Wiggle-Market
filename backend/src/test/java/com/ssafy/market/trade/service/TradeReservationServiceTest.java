@@ -8,6 +8,7 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.ssafy.market.auth.security.AuthenticatedMember;
@@ -15,6 +16,8 @@ import com.ssafy.market.auth.security.MemberRole;
 import com.ssafy.market.auth.security.MemberRoleMapper;
 import com.ssafy.market.common.error.ApiException;
 import com.ssafy.market.common.error.CommonErrorCode;
+import com.ssafy.market.message.service.ConversationStreamPublisher;
+import com.ssafy.market.message.service.StreamMessagePayload;
 import com.ssafy.market.trade.domain.ConversationLockRow;
 import com.ssafy.market.trade.domain.NewSystemMessageCommand;
 import com.ssafy.market.trade.domain.NewTradeReservationCommand;
@@ -38,6 +41,7 @@ import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -56,6 +60,7 @@ class TradeReservationServiceTest {
   @Mock private TradePostMapper tradePostMapper;
   @Mock private TradeReservationMapper tradeReservationMapper;
   @Mock private MemberRoleMapper memberRoleMapper;
+  @Mock private ConversationStreamPublisher streamPublisher;
 
   private TradeReservationService service;
 
@@ -66,7 +71,8 @@ class TradeReservationServiceTest {
             tradePostMapper,
             tradeReservationMapper,
             memberRoleMapper,
-            Clock.fixed(FIXED_INSTANT, ZoneOffset.UTC));
+            Clock.fixed(FIXED_INSTANT, ZoneOffset.UTC),
+            streamPublisher);
   }
 
   @Test
@@ -123,6 +129,14 @@ class TradeReservationServiceTest {
     order.verify(tradePostMapper).lockTradePostById(101L);
     order.verify(tradeReservationMapper).lockReservationsByPostId(101L);
     order.verify(tradeReservationMapper).lockConversationById(401L);
+
+    ArgumentCaptor<StreamMessagePayload> payloadCaptor =
+        ArgumentCaptor.forClass(StreamMessagePayload.class);
+    verify(streamPublisher).publishAfterCommit(payloadCaptor.capture());
+    assertThat(payloadCaptor.getValue())
+        .isEqualTo(
+            StreamMessagePayload.system(
+                512L, 401L, 13L, "거래가 예약되었습니다.", "RESERVED", "2026-12-22T08:00:00.123456Z"));
   }
 
   @Test
@@ -156,6 +170,7 @@ class TradeReservationServiceTest {
     verify(tradeReservationMapper, never()).insertReservation(any());
     verify(tradeReservationMapper, never()).insertSystemMessage(any());
     verify(tradeReservationMapper, never()).markPostReserved(eq(101L), any());
+    verifyNoInteractions(streamPublisher);
   }
 
   @Test
@@ -350,6 +365,14 @@ class TradeReservationServiceTest {
     order.verify(tradePostMapper).lockTradePostById(101L);
     order.verify(tradeReservationMapper).lockReservationsByPostId(101L);
     order.verify(tradeReservationMapper).lockConversationByPostAndRequester(101L, 8L);
+
+    ArgumentCaptor<StreamMessagePayload> payloadCaptor =
+        ArgumentCaptor.forClass(StreamMessagePayload.class);
+    verify(streamPublisher).publishAfterCommit(payloadCaptor.capture());
+    assertThat(payloadCaptor.getValue())
+        .isEqualTo(
+            StreamMessagePayload.system(
+                513L, 401L, 13L, "거래 예약이 취소되었습니다.", "CANCELLED", "2026-12-22T08:00:00.123456Z"));
   }
 
   @Test
@@ -384,6 +407,7 @@ class TradeReservationServiceTest {
     verify(tradeReservationMapper, never()).markReservationCancelled(eq(211L), eq(7L), any());
     verify(tradeReservationMapper, never()).markPostAvailable(eq(101L), any());
     verify(tradeReservationMapper, never()).insertSystemMessage(any());
+    verifyNoInteractions(streamPublisher);
   }
 
   @Test
@@ -446,6 +470,14 @@ class TradeReservationServiceTest {
     order.verify(tradePostMapper).lockTradePostById(101L);
     order.verify(tradeReservationMapper).lockReservationsByPostId(101L);
     order.verify(tradeReservationMapper).lockConversationByPostAndRequester(101L, 8L);
+
+    ArgumentCaptor<StreamMessagePayload> payloadCaptor =
+        ArgumentCaptor.forClass(StreamMessagePayload.class);
+    verify(streamPublisher).publishAfterCommit(payloadCaptor.capture());
+    assertThat(payloadCaptor.getValue())
+        .isEqualTo(
+            StreamMessagePayload.system(
+                514L, 401L, 13L, "거래가 완료되었습니다.", "COMPLETED", "2026-12-22T08:00:00.123456Z"));
   }
 
   @Test
@@ -476,6 +508,7 @@ class TradeReservationServiceTest {
     verify(tradeReservationMapper, never()).markReservationCompleted(eq(211L), any());
     verify(tradeReservationMapper, never()).markPostCompleted(eq(101L), any());
     verify(tradeReservationMapper, never()).insertSystemMessage(any());
+    verifyNoInteractions(streamPublisher);
   }
 
   @Test

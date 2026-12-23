@@ -11,12 +11,18 @@ import com.ssafy.market.message.dto.request.SendMessageRequest;
 import com.ssafy.market.message.dto.response.ConversationMessageResponse;
 import com.ssafy.market.message.dto.response.ConversationSeenResponse;
 import com.ssafy.market.message.dto.response.MessageHistoryResponse;
+import com.ssafy.market.message.service.ConversationStreamBroker;
+import com.ssafy.market.message.service.ConversationStreamTarget;
 import com.ssafy.market.message.service.MessageSendResult;
 import com.ssafy.market.message.service.MessageService;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
+import java.nio.charset.StandardCharsets;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Profile;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -26,6 +32,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 @RestController
 @Profile("!bootstrap")
@@ -34,6 +41,21 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/conversations/{conversationId}")
 public class MessageController {
   private final MessageService service;
+  private final ConversationStreamBroker streamBroker;
+
+  @GetMapping(value = "/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+  public SseEmitter stream(
+      @PathVariable String conversationId,
+      HttpServletRequest request,
+      HttpServletResponse response) {
+    long memberId = memberId(request);
+    ConversationStreamTarget target = service.prepareStream(memberId, conversationId);
+    response.setCharacterEncoding(StandardCharsets.UTF_8.name());
+    response.setContentType("text/event-stream;charset=UTF-8");
+    response.setHeader(HttpHeaders.CACHE_CONTROL, "no-cache");
+    response.setHeader("X-Accel-Buffering", "no");
+    return streamBroker.subscribe(target.conversationId(), memberId, target.lastSequence());
+  }
 
   @GetMapping("/messages")
   public MessageHistoryResponse history(

@@ -39,12 +39,14 @@ class MessageServiceTest {
   private static final String UUID = "0a7a2534-b628-47b8-9127-c012e53f20af";
   private static final LocalDateTime TIME = LocalDateTime.of(2026, 12, 14, 1, 0);
   private MessageMapper mapper;
+  private ConversationStreamPublisher streamPublisher;
   private MessageService service;
 
   @BeforeEach
   void setup() {
     mapper = mock(MessageMapper.class);
-    service = new MessageService(mapper);
+    streamPublisher = mock(ConversationStreamPublisher.class);
+    service = new MessageService(mapper, streamPublisher);
   }
 
   @Test
@@ -69,6 +71,21 @@ class MessageServiceTest {
     assertThat(command.getValue().getBody()).isEqualTo("hello");
     assertThat(command.getValue().getSequenceNo()).isEqualTo(13);
     verify(mapper, never()).saveSeen(anyLong(), anyBoolean(), anyLong());
+    var payloadCaptor = ArgumentCaptor.forClass(StreamMessagePayload.class);
+    verify(streamPublisher).publishAfterCommit(payloadCaptor.capture());
+    assertThat(payloadCaptor.getValue())
+        .isEqualTo(
+            new StreamMessagePayload(
+                513L,
+                401L,
+                "USER",
+                8L,
+                "sender",
+                13L,
+                "hello",
+                null,
+                "2026-12-14T01:00:00.000000Z",
+                UUID));
   }
 
   @Test
@@ -80,6 +97,7 @@ class MessageServiceTest {
     assertThat(result.message().sequenceNo()).isEqualTo("12");
     verify(mapper, never()).insertMessage(any());
     verify(mapper, never()).advanceConversation(anyLong(), anyLong(), any());
+    verifyNoInteractions(streamPublisher);
   }
 
   @Test
@@ -95,6 +113,7 @@ class MessageServiceTest {
     assertError(
         () -> service.send(8, "401", request("hello")), CommonErrorCode.IDEMPOTENCY_CONFLICT);
     verify(mapper, never()).advanceConversation(anyLong(), anyLong(), any());
+    verifyNoInteractions(streamPublisher);
   }
 
   @Test
@@ -105,6 +124,7 @@ class MessageServiceTest {
     when(mapper.insertMessage(any())).thenThrow(new DuplicateKeyException("synthetic"));
     assertThat(service.send(8, "401", request("hello")).created()).isFalse();
     verify(mapper, never()).advanceConversation(anyLong(), anyLong(), any());
+    verifyNoInteractions(streamPublisher);
   }
 
   @Test
@@ -119,6 +139,7 @@ class MessageServiceTest {
     assertError(
         () -> service.send(8, "401", request("hello")), CommonErrorCode.IDEMPOTENCY_CONFLICT);
     verify(mapper, never()).advanceConversation(anyLong(), anyLong(), any());
+    verifyNoInteractions(streamPublisher);
   }
 
   @Test
@@ -273,6 +294,24 @@ class MessageServiceTest {
         .thenThrow(new DataAccessResourceFailureException("synthetic"));
     assertError(
         () -> service.send(8, "401", request("hello")), CommonErrorCode.SERVICE_UNAVAILABLE);
+  }
+
+  @Test
+  void prepareStreamReturnsTargetForParticipantAndRejectsInvalidOrMissingOrDbError() {
+    participant(12, 4);
+    assertThat(service.prepareStream(8, "401")).isEqualTo(new ConversationStreamTarget(401, 12));
+
+    assertError(() -> service.prepareStream(9, "401"), CommonErrorCode.RESOURCE_NOT_FOUND);
+    when(mapper.findParticipantAuthorId(402, 8)).thenReturn(Optional.of(7L));
+    when(mapper.findConversation(402)).thenReturn(Optional.empty());
+    assertError(() -> service.prepareStream(8, "402"), CommonErrorCode.RESOURCE_NOT_FOUND);
+
+    assertError(() -> service.prepareStream(8, "0"), CommonErrorCode.INVALID_INPUT);
+    assertError(() -> service.prepareStream(8, "abc"), CommonErrorCode.INVALID_INPUT);
+
+    when(mapper.findParticipantAuthorId(401, 8))
+        .thenThrow(new DataAccessResourceFailureException("synthetic"));
+    assertError(() -> service.prepareStream(8, "401"), CommonErrorCode.SERVICE_UNAVAILABLE);
   }
 
   private void participant(long last, long seen) {
