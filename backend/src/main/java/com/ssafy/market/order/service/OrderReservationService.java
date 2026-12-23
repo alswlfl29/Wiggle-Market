@@ -47,7 +47,7 @@ public class OrderReservationService {
 
   public OrderReservationResult createReservation(
       long buyerId, CreateOrderReservationRequest request) {
-    long saleId = parsePositiveId(request.saleId());
+    long saleId = parsePositiveId(request.saleId(), "sale_id", "양의 정수 판매 ID를 입력해 주세요.");
     int quantity = request.quantity();
     String clientRequestId = request.clientRequestId();
 
@@ -84,6 +84,92 @@ public class OrderReservationService {
       }
     }
     throw new ApiException(CommonErrorCode.SERVICE_UNAVAILABLE);
+  }
+
+  public OrderReservation releaseReservation(long buyerId, String rawReservationId) {
+    long reservationId =
+        parsePositiveId(rawReservationId, "reservation_id", "양의 정수 확보 ID를 입력해 주세요.");
+
+    OrderReservation target =
+        mapper
+            .findById(reservationId)
+            .filter(reservation -> reservation.buyerId() == buyerId)
+            .orElseThrow(() -> new ApiException(CommonErrorCode.RESOURCE_NOT_FOUND));
+
+    for (int attempt = 1; attempt <= MAX_LOCK_RETRY_ATTEMPTS; attempt++) {
+      try {
+        return transactionOperations.execute(
+            status -> releaseAtomically(buyerId, target.saleId(), reservationId));
+      } catch (PessimisticLockingFailureException ex) {
+        if (attempt == MAX_LOCK_RETRY_ATTEMPTS) {
+          throw new ApiException(CommonErrorCode.SERVICE_UNAVAILABLE);
+        }
+      }
+    }
+    throw new ApiException(CommonErrorCode.SERVICE_UNAVAILABLE);
+  }
+
+  private OrderReservation releaseAtomically(long buyerId, long saleId, long reservationId) {
+    // Lock order: sales -> sale_member_usage -> order_reservations
+    mapper
+        .lockSaleById(saleId)
+        .orElseThrow(() -> new ApiException(CommonErrorCode.RESOURCE_NOT_FOUND));
+
+    mapper
+        .lockSaleMemberUsage(saleId, buyerId)
+        .orElseThrow(() -> new ApiException(CommonErrorCode.INTERNAL_ERROR));
+
+    OrderReservation locked =
+        mapper
+            .lockReservationById(reservationId)
+            .filter(
+                reservation -> reservation.buyerId() == buyerId && reservation.saleId() == saleId)
+            .orElseThrow(() -> new ApiException(CommonErrorCode.RESOURCE_NOT_FOUND));
+
+    if (locked.state() == OrderReservationState.RELEASED) {
+      return locked;
+    }
+    if (locked.state() == OrderReservationState.CONSUMED) {
+      throw new ApiException(OrderErrorCode.RESERVATION_NOT_AVAILABLE);
+    }
+
+    LocalDateTime now =
+        LocalDateTime.ofInstant(Instant.now(clock).truncatedTo(ChronoUnit.MICROS), ZoneOffset.UTC);
+    LocalDateTime releasedAt = now.isBefore(locked.createdAt()) ? locked.createdAt() : now;
+
+    int released = mapper.releaseHeldReservation(locked.id(), releasedAt);
+    if (released != 1) {
+      throw new ApiException(CommonErrorCode.INTERNAL_ERROR);
+    }
+
+    int saleUpdated = mapper.decrementSaleHeldQuantity(locked.saleId(), locked.quantity());
+    int memberUpdated =
+        mapper.decrementMemberHeldQuantity(locked.saleId(), locked.buyerId(), locked.quantity());
+    if (saleUpdated != 1 || memberUpdated != 1) {
+      log.error(
+          "Held quantity underflow while releasing reservation: reservationId={}, saleId={},"
+              + " buyerId={}, quantity={}, saleUpdated={}, memberUpdated={}",
+          locked.id(),
+          locked.saleId(),
+          locked.buyerId(),
+          locked.quantity(),
+          saleUpdated,
+          memberUpdated);
+      throw new ApiException(CommonErrorCode.INTERNAL_ERROR);
+    }
+
+    return new OrderReservation(
+        locked.id(),
+        locked.buyerId(),
+        locked.saleId(),
+        locked.quantity(),
+        locked.clientRequestId(),
+        OrderReservationState.RELEASED,
+        locked.expiresAt(),
+        locked.consumedAt(),
+        releasedAt,
+        locked.createdAt(),
+        releasedAt);
   }
 
   private OrderReservationResult reserveAtomically(
@@ -198,22 +284,22 @@ public class OrderReservationService {
     return new OrderReservationResult(existing, false);
   }
 
-  private long parsePositiveId(String rawSaleId) {
+  private long parsePositiveId(String rawId, String field, String message) {
     try {
-      long parsed = Long.parseLong(rawSaleId);
+      long parsed = Long.parseLong(rawId);
       if (parsed <= 0) {
-        throw invalidSaleId();
+        throw invalidId(field, message);
       }
       return parsed;
     } catch (NumberFormatException ex) {
-      throw invalidSaleId();
+      throw invalidId(field, message);
     }
   }
 
-  private ApiException invalidSaleId() {
+  private ApiException invalidId(String field, String message) {
     return new ApiException(
         CommonErrorCode.INVALID_INPUT,
         CommonErrorCode.INVALID_INPUT.defaultMessage(),
-        List.of(new FieldErrorItem("sale_id", "INVALID_FORMAT", "양의 정수 판매 ID를 입력해 주세요.")));
+        List.of(new FieldErrorItem(field, "INVALID_FORMAT", message)));
   }
 }

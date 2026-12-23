@@ -8,6 +8,7 @@ import com.ssafy.market.order.domain.ProductLockTarget;
 import com.ssafy.market.order.domain.ReservationHeldTotals;
 import com.ssafy.market.order.domain.SaleLockTarget;
 import com.ssafy.market.order.domain.SaleMemberUsage;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 import org.apache.ibatis.annotations.Mapper;
@@ -18,6 +19,10 @@ public interface OrderReservationMapper {
 
   Optional<OrderReservation> findByBuyerIdAndClientRequestId(
       @Param("buyerId") long buyerId, @Param("clientRequestId") String clientRequestId);
+
+  Optional<OrderReservation> findById(@Param("reservationId") long reservationId);
+
+  Optional<OrderReservation> lockReservationById(@Param("reservationId") long reservationId);
 
   Optional<Long> findProductIdBySaleId(@Param("saleId") long saleId);
 
@@ -44,6 +49,16 @@ public interface OrderReservationMapper {
   int incrementSaleHeldQuantity(@Param("saleId") long saleId, @Param("quantity") int quantity);
 
   int incrementMemberHeldQuantity(
+      @Param("saleId") long saleId,
+      @Param("memberId") long memberId,
+      @Param("quantity") int quantity);
+
+  int releaseHeldReservation(
+      @Param("reservationId") long reservationId, @Param("releasedAt") LocalDateTime releasedAt);
+
+  int decrementSaleHeldQuantity(@Param("saleId") long saleId, @Param("quantity") int quantity);
+
+  int decrementMemberHeldQuantity(
       @Param("saleId") long saleId,
       @Param("memberId") long memberId,
       @Param("quantity") int quantity);
