@@ -90,7 +90,7 @@ function handleGoMemberLogin() {
         <span>네이버로 업체 로그인</span>
       </UiButton>
 
-      <UiButton
+      <!-- <UiButton
         tone="neutral"
         variant="text"
         size="medium"
@@ -100,7 +100,7 @@ function handleGoMemberLogin() {
         @click="startSellerNaverAuth"
       >
         판매업체 가입하기
-      </UiButton>
+      </UiButton> -->
 
       <UiButton
         tone="neutral"
