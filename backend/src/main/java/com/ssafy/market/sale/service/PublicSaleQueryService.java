@@ -69,6 +69,10 @@ public class PublicSaleQueryService {
           CommonErrorCode.INVALID_INPUT, CommonErrorCode.INVALID_INPUT.defaultMessage(), errors);
     }
 
+    if (displayStatus == SaleDisplayStatus.RESTRICTED) {
+      return new PageResponse<>(List.of(), page, size, false);
+    }
+
     List<Long> categoryIds = null;
     if (categoryId != null) {
       categoryIds = categoryService.findCategoryIdsIncludingChildren(categoryId);

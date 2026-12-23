@@ -204,6 +204,16 @@ class PublicSaleControllerMockMvcTest {
   }
 
   @Test
+  void restrictedDisplayStatusReturnsEmptyPageWithoutQueryingMapper() throws Exception {
+    mockMvc
+        .perform(get("/api/v1/sales").param("display_status", "RESTRICTED"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.items").isEmpty())
+        .andExpect(jsonPath("$.data.has_next").value(false));
+    verifyNoInteractions(publicSaleMapper);
+  }
+
+  @Test
   void unknownCategoryReturnsEmptyPageWithoutQueryingMapper() throws Exception {
     when(categoryService.findCategoryIdsIncludingChildren(9999L)).thenReturn(List.of());
     mockMvc
