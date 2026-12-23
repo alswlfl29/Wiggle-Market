@@ -49,6 +49,32 @@ export function setOverlayNavigationGuard(guard: () => boolean): void {
   isNavigationInFlight = guard;
 }
 
+/**
+ * 현재 열려 있는 오버레이를 닫으면서 라우트 이동을 수행할 때
+ * 가상 히스토리 정리용 `window.history.back()` 호출을 억제한다.
+ * (`history.back()`이 비동기 `popstate`를 발생시켜 새 화면의 이탈 방지 가드를
+ * 트리거하는 레이스 컨디션을 원천 차단한다.)
+ */
+export function suppressOverlayHistoryBack(): void {
+  for (const entry of activeOverlays) {
+    if (entry.hasHistoryEntry) {
+      entry.closedByPopState = true;
+    }
+  }
+  if (typeof window !== 'undefined' && typeof window.history?.replaceState === 'function') {
+    const state = window.history.state as Record<string, unknown> | null;
+    if (state && OVERLAY_STATE_KEY in state) {
+      const cleanedState = { ...state };
+      delete cleanedState[OVERLAY_STATE_KEY];
+      try {
+        window.history.replaceState(cleanedState, '', window.location.href);
+      } catch {
+        // ignore history state cleanup failure
+      }
+    }
+  }
+}
+
 function readCurrentOverlayHistoryId(): string | null {
   if (typeof window === 'undefined') {
     return null;

@@ -12,6 +12,7 @@ export interface GoBackOptions {
 interface RouterNavigationTracker {
   distinctBackStack: string[];
   navigatingViaBack: boolean;
+  installCount: number;
   inFlightCount: number;
   originalPush: Router['push'] | null;
   originalReplace: Router['replace'] | null;
@@ -75,6 +76,7 @@ function getOrCreateTracker(router: Router): RouterNavigationTracker {
   const tracker: RouterNavigationTracker = {
     distinctBackStack: [],
     navigatingViaBack: false,
+    installCount: 0,
     inFlightCount: 0,
     originalPush: null,
     originalReplace: null,
@@ -90,6 +92,7 @@ function getOrCreateTracker(router: Router): RouterNavigationTracker {
  */
 export function installHistoryNavigation(router: Router): () => void {
   const tracker = getOrCreateTracker(router);
+  tracker.installCount += 1;
   if (!tracker.originalPush) {
     const originalPush = router.push.bind(router);
     tracker.originalPush = router.push;
@@ -134,7 +137,16 @@ export function installHistoryNavigation(router: Router): () => void {
       }
     });
   }
+  let released = false;
   return () => {
+    if (released) {
+      return;
+    }
+    released = true;
+    tracker.installCount = Math.max(0, tracker.installCount - 1);
+    if (tracker.installCount > 0) {
+      return;
+    }
     if (tracker.originalPush) {
       router.push = tracker.originalPush;
       tracker.originalPush = null;

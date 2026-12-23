@@ -189,11 +189,17 @@
     LEFT JOIN files f
       ON f.id = pi.file_id
     WHERE NOT <include refid="restrictedCondition" />
-      AND #{nowUtc} &lt; s.ends_at
-      AND s.starts_at &gt;= #{startsFromUtc}
-      <if test="startsBeforeUtc != null">
-        AND s.starts_at &lt; #{startsBeforeUtc}
-      </if>
+      <choose>
+        <when test="displayStatus.name() == 'ON_SALE'">
+          AND #{nowUtc} &gt;= s.starts_at
+          AND #{nowUtc} &lt; s.ends_at
+          AND (s.supply_quantity - s.held_quantity - s.sold_quantity) &gt; 0
+        </when>
+        <when test="displayStatus.name() == 'SCHEDULED'">
+          AND #{nowUtc} &lt; s.starts_at
+          AND #{nowUtc} &lt; s.ends_at
+        </when>
+      </choose>
       <if test="categoryIds != null and !categoryIds.isEmpty()">
         AND s.category_id IN
         <foreach collection="categoryIds" item="categoryId" open="(" separator="," close=")">

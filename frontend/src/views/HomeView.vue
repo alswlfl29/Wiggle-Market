@@ -372,7 +372,7 @@ onBeforeUnmount(() => {
       v-if="loading"
       state="loading"
       title="홈 화면을 불러오는 중"
-      description="오늘의 티켓팅과 우리 동네 나눔·중고 소식을 준비하고 있어요."
+      description="현재 판매 중인 티켓팅과 우리 동네 나눔·중고 소식을 준비하고 있어요."
       :skeleton-count="4"
       data-testid="home-loading"
     />
@@ -402,12 +402,14 @@ onBeforeUnmount(() => {
     />
 
     <template v-else>
-      <!-- 오늘 열리는 티켓팅 -->
+      <!-- 현재 판매 중인 티켓팅 -->
       <section class="wm-home__section" aria-labelledby="home-today-sales-heading">
         <div class="wm-home__section-header">
-          <h2 id="home-today-sales-heading" class="wm-home__section-title">오늘 열리는 티켓팅</h2>
+          <h2 id="home-today-sales-heading" class="wm-home__section-title">
+            현재 판매 중인 티켓팅
+          </h2>
           <RouterLink
-            to="/ticketing"
+            to="/ticketing?display_status=ON_SALE"
             class="wm-home__section-more"
             data-testid="home-today-sales-more"
           >
@@ -424,7 +426,7 @@ onBeforeUnmount(() => {
           />
         </div>
         <div v-else class="wm-home__section-empty" data-testid="home-today-sales-empty">
-          <p class="wm-home__section-empty-text">오늘 열리는 티켓팅 상품이 아직 없어요.</p>
+          <p class="wm-home__section-empty-text">현재 판매 중인 티켓팅 상품이 아직 없어요.</p>
           <RouterLink to="/ticketing" class="wm-home__section-empty-link">
             전체 티켓팅 보기
           </RouterLink>

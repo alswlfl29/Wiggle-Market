@@ -146,6 +146,10 @@ describe('HomeView', () => {
 
     expect(wrapper.get('[data-testid="home-header-login"]').text()).toBe('로그인');
     expect(wrapper.get('[data-testid="home-trade-region"]').text()).toBe('전체 지역');
+    expect(wrapper.text()).toContain('현재 판매 중인 티켓팅');
+    expect(wrapper.get('[data-testid="home-today-sales-more"]').attributes('href')).toBe(
+      '/ticketing?display_status=ON_SALE',
+    );
     expect(wrapper.text()).toContain('아기 블록 기본 세트');
     expect(wrapper.text()).toContain('24,000원');
     expect(wrapper.text()).toContain('오늘 18:00까지 판매 중');

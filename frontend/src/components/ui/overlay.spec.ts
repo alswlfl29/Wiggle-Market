@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { registerOverlay, setOverlayNavigationGuard } from './overlay';
+import { registerOverlay, setOverlayNavigationGuard, suppressOverlayHistoryBack } from './overlay';
 
 describe('overlay history integration', () => {
   afterEach(() => {
@@ -57,6 +57,25 @@ describe('overlay history integration', () => {
       onEscape: () => {},
       onPopState: () => true,
     });
+
+    unregister();
+    await Promise.resolve();
+    expect(backSpy).not.toHaveBeenCalled();
+  });
+
+  it('skips history.back() and clears overlay state when suppressOverlayHistoryBack is called before closing', async () => {
+    const backSpy = vi.spyOn(window.history, 'back').mockImplementation(() => {});
+
+    const unregister = registerOverlay({
+      getContainer: () => null,
+      onEscape: () => {},
+      onPopState: () => true,
+    });
+
+    expect((window.history.state as Record<string, unknown> | null)?.__wmOverlayId).toBeTruthy();
+
+    suppressOverlayHistoryBack();
+    expect((window.history.state as Record<string, unknown> | null)?.__wmOverlayId).toBeUndefined();
 
     unregister();
     await Promise.resolve();

@@ -28,9 +28,7 @@ import com.ssafy.market.trade.dto.response.TradeSummaryResponse;
 import com.ssafy.market.trade.mapper.PublicTradeMapper;
 import java.time.Clock;
 import java.time.Instant;
-import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -50,7 +48,6 @@ import org.springframework.transaction.annotation.Transactional;
 public class PublicHomeQueryService {
 
   public static final int MAX_SECTION_ITEMS = 5;
-  private static final ZoneId SEOUL_ZONE = ZoneId.of("Asia/Seoul");
   private static final Pattern POSITIVE_ID_PATTERN = Pattern.compile("^[1-9][0-9]*$");
 
   private final PublicSaleMapper publicSaleMapper;
@@ -81,22 +78,16 @@ public class PublicHomeQueryService {
     }
 
     Instant now = clock.instant();
-    LocalDate seoulToday = now.atZone(SEOUL_ZONE).toLocalDate();
-    LocalDateTime todayStartUtc =
-        LocalDateTime.ofInstant(seoulToday.atStartOfDay(SEOUL_ZONE).toInstant(), ZoneOffset.UTC);
-    LocalDateTime tomorrowStartUtc =
-        LocalDateTime.ofInstant(
-            seoulToday.plusDays(1).atStartOfDay(SEOUL_ZONE).toInstant(), ZoneOffset.UTC);
     LocalDateTime nowUtc = LocalDateTime.ofInstant(now, ZoneOffset.UTC);
 
     List<SaleSummaryResponse> todaySales =
         loadHomeSales(
-            new HomeSaleQuery(
-                categoryIds, todayStartUtc, tomorrowStartUtc, nowUtc, MAX_SECTION_ITEMS),
+            new HomeSaleQuery(categoryIds, SaleDisplayStatus.ON_SALE, nowUtc, MAX_SECTION_ITEMS),
             now);
     List<SaleSummaryResponse> upcomingSales =
         loadHomeSales(
-            new HomeSaleQuery(categoryIds, tomorrowStartUtc, null, nowUtc, MAX_SECTION_ITEMS), now);
+            new HomeSaleQuery(categoryIds, SaleDisplayStatus.SCHEDULED, nowUtc, MAX_SECTION_ITEMS),
+            now);
     List<TradeSummaryResponse> nearbyTrades =
         loadNearbyTrades(requestedRegionId, categoryIds, authCookieToken);
 

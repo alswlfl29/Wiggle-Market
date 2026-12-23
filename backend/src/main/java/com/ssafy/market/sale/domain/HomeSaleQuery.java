@@ -4,8 +4,4 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 public record HomeSaleQuery(
-    List<Long> categoryIds,
-    LocalDateTime startsFromUtc,
-    LocalDateTime startsBeforeUtc,
-    LocalDateTime nowUtc,
-    int limit) {}
+    List<Long> categoryIds, SaleDisplayStatus displayStatus, LocalDateTime nowUtc, int limit) {}
