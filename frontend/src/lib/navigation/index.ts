@@ -3,6 +3,7 @@ export {
   goBack,
   hasInternalBackHistory,
   installHistoryNavigation,
+  isAppRouterNavigating,
   useGoBack,
   type GoBackOptions,
 } from './historyNavigation';

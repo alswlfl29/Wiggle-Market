@@ -134,10 +134,12 @@ function goToLogin() {
   if (title.value.length > 0 || body.value.length > 0) {
     saveQuestionDraft(draftKey.value, title.value, body.value);
   }
+  allowNextNavigation();
   void router.push(`/login?redirect=${encodeURIComponent(route.fullPath)}`);
 }
 
 function goToQnaList() {
+  allowNextNavigation();
   void router.push(qnaListPath.value);
 }
 

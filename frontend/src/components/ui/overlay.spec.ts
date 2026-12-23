@@ -1,12 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { registerOverlay } from './overlay';
+import { registerOverlay, setOverlayNavigationGuard } from './overlay';
 
 describe('overlay history integration', () => {
   afterEach(() => {
+    setOverlayNavigationGuard(() => false);
     vi.restoreAllMocks();
   });
 
-  it('pushes virtual history on open and closes only the overlay on popstate', () => {
+  it('pushes virtual history on open and closes only the overlay on popstate', async () => {
     const pushSpy = vi.spyOn(window.history, 'pushState');
     const backSpy = vi.spyOn(window.history, 'back').mockImplementation(() => {});
     const onPopState = vi.fn(() => true);
@@ -29,10 +30,11 @@ describe('overlay history integration', () => {
 
     // popstate로 닫힌 뒤 unregister 호출 시 history.back()을 중복 호출하지 않는다.
     unregister();
+    await Promise.resolve();
     expect(backSpy).not.toHaveBeenCalled();
   });
 
-  it('calls history.back() when closed directly via UI button to clean up virtual history', () => {
+  it('calls history.back() when closed directly via UI button to clean up virtual history', async () => {
     const backSpy = vi.spyOn(window.history, 'back').mockImplementation(() => {});
 
     const unregister = registerOverlay({
@@ -42,10 +44,26 @@ describe('overlay history integration', () => {
     });
 
     unregister();
+    await Promise.resolve();
     expect(backSpy).toHaveBeenCalledTimes(1);
   });
 
-  it('closes only the topmost overlay on popstate when overlays are nested', () => {
+  it('skips history.back() when closing an overlay triggers a route navigation', async () => {
+    const backSpy = vi.spyOn(window.history, 'back').mockImplementation(() => {});
+    setOverlayNavigationGuard(() => true);
+
+    const unregister = registerOverlay({
+      getContainer: () => null,
+      onEscape: () => {},
+      onPopState: () => true,
+    });
+
+    unregister();
+    await Promise.resolve();
+    expect(backSpy).not.toHaveBeenCalled();
+  });
+
+  it('closes only the topmost overlay on popstate when overlays are nested', async () => {
     const backSpy = vi.spyOn(window.history, 'back').mockImplementation(() => {});
     const onPopA = vi.fn(() => true);
     const onPopB = vi.fn(() => true);
@@ -71,14 +89,16 @@ describe('overlay history integration', () => {
     expect(onPopA).not.toHaveBeenCalled();
 
     unregisterB();
+    await Promise.resolve();
     expect(backSpy).not.toHaveBeenCalled();
 
     // A를 UI 닫기 버튼으로 닫으면 history.back() 1회 호출
     unregisterA();
+    await Promise.resolve();
     expect(backSpy).toHaveBeenCalledTimes(1);
   });
 
-  it('restores virtual history when onPopState rejects closing (e.g. loading)', () => {
+  it('restores virtual history when onPopState rejects closing (e.g. loading)', async () => {
     const pushSpy = vi.spyOn(window.history, 'pushState');
     const backSpy = vi.spyOn(window.history, 'back').mockImplementation(() => {});
     const onPopState = vi.fn(() => false);
@@ -100,6 +120,7 @@ describe('overlay history integration', () => {
     );
 
     unregister();
+    await Promise.resolve();
     expect(backSpy).toHaveBeenCalledTimes(1);
   });
 });

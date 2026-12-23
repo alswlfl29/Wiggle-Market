@@ -12,10 +12,18 @@ export interface GoBackOptions {
 interface RouterNavigationTracker {
   distinctBackStack: string[];
   navigatingViaBack: boolean;
+  inFlightCount: number;
+  originalPush: Router['push'] | null;
+  originalReplace: Router['replace'] | null;
   removeAfterEach: (() => void) | null;
 }
 
 const routerTrackers = new WeakMap<Router, RouterNavigationTracker>();
+let activeRouterInFlightCount = 0;
+
+export function isAppRouterNavigating(): boolean {
+  return activeRouterInFlightCount > 0;
+}
 
 function extractPath(fullPath: string): string {
   return fullPath.split(/[?#]/)[0] ?? fullPath;
@@ -67,6 +75,9 @@ function getOrCreateTracker(router: Router): RouterNavigationTracker {
   const tracker: RouterNavigationTracker = {
     distinctBackStack: [],
     navigatingViaBack: false,
+    inFlightCount: 0,
+    originalPush: null,
+    originalReplace: null,
     removeAfterEach: null,
   };
   routerTrackers.set(router, tracker);
@@ -79,6 +90,34 @@ function getOrCreateTracker(router: Router): RouterNavigationTracker {
  */
 export function installHistoryNavigation(router: Router): () => void {
   const tracker = getOrCreateTracker(router);
+  if (!tracker.originalPush) {
+    const originalPush = router.push.bind(router);
+    tracker.originalPush = router.push;
+    router.push = ((to) => {
+      tracker.inFlightCount += 1;
+      activeRouterInFlightCount += 1;
+      return Promise.resolve(originalPush(to)).finally(() => {
+        if (tracker.inFlightCount > 0) {
+          tracker.inFlightCount -= 1;
+          activeRouterInFlightCount = Math.max(0, activeRouterInFlightCount - 1);
+        }
+      });
+    }) as Router['push'];
+  }
+  if (!tracker.originalReplace) {
+    const originalReplace = router.replace.bind(router);
+    tracker.originalReplace = router.replace;
+    router.replace = ((to) => {
+      tracker.inFlightCount += 1;
+      activeRouterInFlightCount += 1;
+      return Promise.resolve(originalReplace(to)).finally(() => {
+        if (tracker.inFlightCount > 0) {
+          tracker.inFlightCount -= 1;
+          activeRouterInFlightCount = Math.max(0, activeRouterInFlightCount - 1);
+        }
+      });
+    }) as Router['replace'];
+  }
   if (!tracker.removeAfterEach) {
     tracker.removeAfterEach = router.afterEach((to, from) => {
       if (tracker.navigatingViaBack) {
@@ -96,8 +135,20 @@ export function installHistoryNavigation(router: Router): () => void {
     });
   }
   return () => {
+    if (tracker.originalPush) {
+      router.push = tracker.originalPush;
+      tracker.originalPush = null;
+    }
+    if (tracker.originalReplace) {
+      router.replace = tracker.originalReplace;
+      tracker.originalReplace = null;
+    }
     tracker.removeAfterEach?.();
     tracker.removeAfterEach = null;
+    if (tracker.inFlightCount > 0) {
+      activeRouterInFlightCount = Math.max(0, activeRouterInFlightCount - tracker.inFlightCount);
+      tracker.inFlightCount = 0;
+    }
   };
 }
 

@@ -202,8 +202,18 @@ describe('resolveOneWayFlowRedirect', () => {
     ).toBeNull();
   });
 
-  it('redirects away from terminated payment and completed cancel pages', () => {
+  it('redirects away from terminated payment and completed cancel pages during SPA navigation', () => {
     markOrderFlowTerminated('501', 'completed');
+    const spaFromDetail = {
+      path: '/orders/501',
+      name: 'order-detail',
+      matched: [{} as RouteLocationNormalized['matched'][number]],
+    };
+    const spaFromFailCallback = {
+      path: '/orders/501/payment/fail',
+      name: 'order-payment-fail',
+      matched: [{} as RouteLocationNormalized['matched'][number]],
+    };
 
     expect(
       resolveOneWayFlowRedirect(
@@ -214,7 +224,7 @@ describe('resolveOneWayFlowRedirect', () => {
           query: {},
           hash: '',
         },
-        { path: '/orders/501', name: 'order-detail' },
+        spaFromDetail,
         { role: 'MEMBER' },
       ),
     ).toEqual({ path: '/orders/501', replace: true });
@@ -228,10 +238,25 @@ describe('resolveOneWayFlowRedirect', () => {
           query: {},
           hash: '',
         },
-        null,
+        spaFromDetail,
         { role: 'MEMBER' },
       ),
     ).toEqual({ path: '/orders/501', replace: true });
+
+    // 초기 직접 진입(matched 없음)은 서버 최신 상태 조회로 판단하므로 리다이렉트하지 않는다
+    expect(
+      resolveOneWayFlowRedirect(
+        {
+          path: '/orders/501/payment',
+          name: 'order-payment',
+          params: { orderId: '501' },
+          query: {},
+          hash: '',
+        },
+        null,
+        { role: 'MEMBER' },
+      ),
+    ).toBeNull();
 
     // 콜백에서 실패 안내로 직행하는 1회성 전환은 허용
     expect(
@@ -243,7 +268,7 @@ describe('resolveOneWayFlowRedirect', () => {
           query: { phase: 'failed', reason: 'USER_CANCEL' },
           hash: '',
         },
-        { path: '/orders/501/payment/fail', name: 'order-payment-fail' },
+        spaFromFailCallback,
         { role: 'MEMBER' },
       ),
     ).toBeNull();
@@ -258,7 +283,7 @@ describe('resolveOneWayFlowRedirect', () => {
           query: {},
           hash: '',
         },
-        null,
+        spaFromDetail,
         { role: 'MEMBER' },
       ),
     ).toEqual({ path: '/orders/502', replace: true });

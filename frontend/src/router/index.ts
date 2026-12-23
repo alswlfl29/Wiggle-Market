@@ -4,6 +4,7 @@ import {
   type RouteLocationNormalized,
   type RouteLocationRaw,
 } from 'vue-router';
+import { setOverlayNavigationGuard } from '../components/ui/overlay';
 import { ensureAuthSession } from '../features/auth/composables/useAuthSession';
 import type { MemberRole } from '../features/auth/types';
 import {
@@ -14,6 +15,7 @@ import {
 import { getActiveOrderReservationForSale } from '../features/ticketing/store/orderReservationStore';
 import {
   installHistoryNavigation,
+  isAppRouterNavigating,
   isOrderCancelCompleted,
   isOrderFlowTerminated,
   isSaleOrderConsumed,
@@ -98,9 +100,11 @@ function hasCallbackExchangeParams(to: RouteLocationNormalized): boolean {
  */
 export function resolveOneWayFlowRedirect(
   to: Pick<RouteLocationNormalized, 'path' | 'name' | 'params' | 'query' | 'hash'>,
-  from: Pick<RouteLocationNormalized, 'path' | 'name'> | null,
+  from: Pick<RouteLocationNormalized, 'path' | 'name' | 'matched'> | null,
   member: { role: MemberRole } | null | undefined,
 ): RouteLocationRaw | null {
+  const isSpaNavigation = Boolean(from && from.matched && from.matched.length > 0);
+
   // 1. 로그인 / OAuth 콜백 / 가입 경로: 이미 인증된 사용자의 뒤로가기 재진입 차단
   if (member) {
     if (to.path === '/login' || to.path === '/seller/login') {
@@ -125,11 +129,13 @@ export function resolveOneWayFlowRedirect(
     }
   }
 
-  // 3. 이미 완료/취소/종료된 결제 진행·콜백 화면 재진입 차단
+  // 3. 이미 완료/취소/종료된 결제 진행·콜백 화면 SPA 재진입 차단
+  // (주소창 직접 입력/새로고침 초기 진입은 서버 최신 상태 조회로 판단한다.)
   if (
-    to.name === 'order-payment' ||
-    to.name === 'order-payment-success' ||
-    to.name === 'order-payment-fail'
+    isSpaNavigation &&
+    (to.name === 'order-payment' ||
+      to.name === 'order-payment-success' ||
+      to.name === 'order-payment-fail')
   ) {
     const orderId = String(to.params.orderId ?? '');
     if (orderId && isOrderFlowTerminated(orderId)) {
@@ -144,8 +150,8 @@ export function resolveOneWayFlowRedirect(
     }
   }
 
-  // 4. 이미 취소 완료된 주문 취소 화면 재진입 차단
-  if (to.name === 'order-cancel') {
+  // 4. 이미 취소 완료된 주문 취소 화면 SPA 재진입 차단
+  if (isSpaNavigation && to.name === 'order-cancel') {
     const orderId = String(to.params.orderId ?? '');
     if (orderId && isOrderCancelCompleted(orderId)) {
       return { path: `/orders/${encodeURIComponent(orderId)}`, replace: true };
@@ -907,6 +913,7 @@ const router = createRouter({
 });
 
 installHistoryNavigation(router);
+setOverlayNavigationGuard(isAppRouterNavigating);
 
 router.beforeEach(async (to, from) => {
   const member = await ensureAuthSession();

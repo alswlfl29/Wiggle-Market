@@ -38,6 +38,16 @@ const activeOverlays: InternalOverlayEntry[] = [];
 let keydownListenerAttached = false;
 let popstateListenerAttached = false;
 let overlayIdSeq = 0;
+let isNavigationInFlight: () => boolean = () => false;
+
+/**
+ * 라우터가 네비게이션을 진행 중인지 알려주는 가드를 등록한다.
+ * 오버레이를 닫으면서 동시에 라우트 이동이 시작된 경우 `history.back()`이
+ * 새 라우트 이동을 되돌리는 레이스 컨디션을 방지한다.
+ */
+export function setOverlayNavigationGuard(guard: () => boolean): void {
+  isNavigationInFlight = guard;
+}
 
 function readCurrentOverlayHistoryId(): string | null {
   if (typeof window === 'undefined') {
@@ -159,11 +169,20 @@ export function registerOverlay(entry: OverlayEntry): () => void {
     if (
       internalEntry.hasHistoryEntry &&
       !internalEntry.closedByPopState &&
-      readCurrentOverlayHistoryId() === internalEntry.overlayId &&
       typeof window !== 'undefined' &&
       typeof window.history?.back === 'function'
     ) {
-      window.history.back();
+      const targetOverlayId = internalEntry.overlayId;
+      const targetUrl = internalEntry.pushedUrl;
+      void Promise.resolve().then(() => {
+        if (
+          !isNavigationInFlight() &&
+          readCurrentOverlayHistoryId() === targetOverlayId &&
+          window.location.href === targetUrl
+        ) {
+          window.history.back();
+        }
+      });
     }
     if (activeOverlays.length === 0) {
       if (keydownListenerAttached) {

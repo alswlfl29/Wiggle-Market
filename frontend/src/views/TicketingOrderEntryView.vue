@@ -88,7 +88,7 @@ async function finishOrder(result: OrderResult) {
 }
 function continueToConfirmation() {
   if (!checkout.value.validate() || !hasActiveHeldReservation.value) return;
-  void router.replace(`/ticketing/${encodeURIComponent(saleId.value)}/order/confirm`);
+  void router.push(`/ticketing/${encodeURIComponent(saleId.value)}/order/confirm`);
 }
 let timerId: number | null = null;
 
