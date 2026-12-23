@@ -242,7 +242,17 @@ export function useMessageConversation(conversationId: Ref<string>) {
       });
       if (alive(s) && !stream.signal.aborted) reconnect(s);
     } catch (failure) {
-      if (stream.signal.aborted || handleError(s, failure)) return;
+      if (stream.signal.aborted) return;
+      if (isApiError(failure) && failure.status === 404 && failure.code === 'STREAM_ERROR') {
+        try {
+          await refreshDetail(s);
+          if (alive(s)) state.value = 'ready';
+          return;
+        } catch (detailFailure) {
+          if (handleError(s, detailFailure)) return;
+        }
+      }
+      if (handleError(s, failure)) return;
       reconnect(s);
     }
   }

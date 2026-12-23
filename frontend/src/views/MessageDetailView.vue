@@ -1,14 +1,22 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { UiBadge, UiButton, UiStateView, UiTextArea } from '../components/ui';
 import { useMessageConversation } from '../features/messages/composables/useMessageConversation';
 import { formatMessageTradePrice } from '../features/messages/utils/messageListState';
+import { fetchTradeDetail } from '../features/trade/api/tradeDetailApi';
+import TradeConversationActionPanel from '../features/trade/components/TradeConversationActionPanel.vue';
+import type { TradeDetail } from '../features/trade/types';
 import {
   buildLoginRedirectPath,
   getTradeStatusBadge,
   isSafeTradeImageUrl,
 } from '../features/trade/utils/tradeDetailState';
+import {
+  consumeConversationTradeFeedback,
+  recordLatestReservationId,
+  resolveConversationTradePanelState,
+} from '../features/trade/utils/tradeReservationState';
 
 const route = useRoute();
 const router = useRouter();
@@ -37,6 +45,78 @@ const {
   start,
   currentMember,
 } = useMessageConversation(conversationId);
+
+const tradeDetail = ref<TradeDetail | null>(null);
+const tradeFeedback = ref<{ tone: 'positive' | 'normal'; message: string } | null>(null);
+const composerFormRef = ref<HTMLFormElement | null>(null);
+let tradeDetailAbort: AbortController | null = null;
+let tradeDetailToken = 0;
+
+watch(
+  conversationId,
+  (id) => {
+    tradeFeedback.value = id ? consumeConversationTradeFeedback(id) : null;
+  },
+  { immediate: true },
+);
+
+watch(
+  () => ({
+    postId: detail.value?.post.id ?? null,
+    deleted: detail.value?.post.deleted ?? true,
+    reservationId: detail.value?.reservation?.id ?? null,
+  }),
+  async ({ postId, deleted, reservationId }, prev) => {
+    if (postId && reservationId) {
+      recordLatestReservationId(postId, reservationId);
+    }
+    if (!postId || deleted) {
+      tradeDetailAbort?.abort();
+      tradeDetail.value = null;
+      return;
+    }
+    if (
+      prev &&
+      prev.postId === postId &&
+      prev.deleted === deleted &&
+      tradeDetail.value?.id === postId
+    ) {
+      return;
+    }
+    tradeDetailAbort?.abort();
+    tradeDetailAbort = new AbortController();
+    const signal = tradeDetailAbort.signal;
+    const token = ++tradeDetailToken;
+    try {
+      const fetched = await fetchTradeDetail(postId, signal);
+      if (token === tradeDetailToken && !signal.aborted) {
+        tradeDetail.value = fetched;
+      }
+    } catch {
+      if (token === tradeDetailToken && !signal.aborted) {
+        tradeDetail.value = null;
+      }
+    }
+  },
+  { immediate: true },
+);
+
+onBeforeUnmount(() => {
+  tradeDetailAbort?.abort();
+});
+
+const isAuthor = computed(() => {
+  if (tradeDetail.value && detail.value && tradeDetail.value.id === detail.value.post.id) {
+    return Boolean(tradeDetail.value.viewer.is_author);
+  }
+  if (!detail.value) return false;
+  return Boolean(detail.value.can_confirm || detail.value.can_cancel || detail.value.can_complete);
+});
+
+const panelState = computed(() =>
+  detail.value ? resolveConversationTradePanelState(detail.value, isAuthor.value) : null,
+);
+
 const badge = computed(() => (detail.value ? getTradeStatusBadge(detail.value.post.status) : null));
 const thumbnail = computed(() => {
   const url = detail.value?.post.representative_image?.content_url;
@@ -81,6 +161,20 @@ function errorAction() {
   else if (errorStatus.value === 404) void router.push('/messages');
   else void start();
 }
+function navigateTradeAction(subPath: string) {
+  if (!conversationId.value) return;
+  void router.push(`/messages/${encodeURIComponent(conversationId.value)}/${subPath}`);
+}
+function handleRequestViaMessage() {
+  if (canSend.value && !draft.value.trim()) {
+    draft.value =
+      panelState.value?.mode === 'BUYER_RESERVED_THIS'
+        ? '일정 변경 또는 예약 취소 문의드려요.'
+        : '거래 확정 부탁드려요.';
+  }
+  const textarea = composerFormRef.value?.querySelector('textarea');
+  textarea?.focus();
+}
 </script>
 
 <template>
@@ -117,6 +211,7 @@ function errorAction() {
         v-if="!detail.post.deleted"
         :to="`/trades/${detail.post.id}`"
         class="wm-conversation__post"
+        data-testid="message-open-post-detail"
       >
         <img v-if="thumbnail" :src="thumbnail" alt="게시글 대표 이미지" />
         <div>
@@ -128,12 +223,33 @@ function errorAction() {
               :tone="badge.tone"
               :variant="badge.variant"
               size="small"
+              data-testid="trade-summary-status-badge"
             />
           </div>
           <strong>{{ formatMessageTradePrice(detail.post.trade_type, detail.post.price) }}</strong>
         </div>
       </RouterLink>
       <div v-else class="wm-conversation__post"><strong>삭제된 게시글</strong></div>
+      <div
+        v-if="tradeFeedback"
+        class="wm-conversation__feedback"
+        :class="{ 'wm-conversation__feedback--positive': tradeFeedback.tone === 'positive' }"
+        role="status"
+        data-testid="conversation-trade-feedback"
+      >
+        {{ tradeFeedback.message }}
+      </div>
+      <TradeConversationActionPanel
+        v-if="panelState"
+        :conversation="detail"
+        :panel-state="panelState"
+        @open-confirm="navigateTradeAction('confirm')"
+        @open-reservation="navigateTradeAction('reservation')"
+        @open-complete-confirm="navigateTradeAction('complete-confirm')"
+        @open-cancel-confirm="navigateTradeAction('cancel-confirm')"
+        @open-complete-detail="navigateTradeAction('complete')"
+        @request-via-message="handleRequestViaMessage"
+      />
       <p class="wm-conversation__notice">{{ notice }}</p>
       <div
         v-if="banner"
@@ -178,6 +294,7 @@ function errorAction() {
             v-if="message.kind === 'SYSTEM'"
             class="wm-conversation__system"
             data-testid="system-message"
+            :data-system-event="message.system_event ?? undefined"
           >
             <strong>{{
               message.system_event ? systemTitles[message.system_event] : '거래 안내'
@@ -188,6 +305,7 @@ function errorAction() {
             v-else
             class="wm-conversation__bubble"
             :class="{ 'wm-conversation__bubble--mine': message.sender?.id === currentMember?.id }"
+            data-testid="message-user-bubble"
           >
             <p>{{ message.body }}</p>
             <time :datetime="message.created_at">{{ formatTime(message.created_at) }}</time>
@@ -209,7 +327,7 @@ function errorAction() {
         >
       </div>
       <p v-if="!detail.can_send" class="wm-conversation__notice">현재 쪽지를 보낼 수 없어요.</p>
-      <form class="wm-conversation__composer" @submit.prevent="send()">
+      <form ref="composerFormRef" class="wm-conversation__composer" @submit.prevent="send()">
         <UiTextArea
           v-model="draft"
           aria-label="쪽지 내용"
@@ -228,6 +346,7 @@ function errorAction() {
           tone="action"
           :disabled="!canSend || !validDraft || !!pending"
           :loading="sending"
+          data-testid="message-send-button"
           >전송</UiButton
         >
       </form>
@@ -334,5 +453,18 @@ function errorAction() {
 }
 .wm-conversation__send-error {
   color: var(--wm-color-error);
+}
+.wm-conversation__feedback {
+  padding: var(--wm-space-3) var(--wm-space-4);
+  border-radius: var(--wm-radius-card);
+  background-color: var(--wm-color-gray);
+  border: 1px solid var(--wm-color-line);
+  font-size: var(--wm-text-caption-size);
+  line-height: var(--wm-text-caption-line);
+  color: var(--wm-color-ink);
+}
+.wm-conversation__feedback--positive {
+  background-color: var(--wm-color-positive-surface, var(--wm-color-brand-surface));
+  border-color: var(--wm-color-positive);
 }
 </style>

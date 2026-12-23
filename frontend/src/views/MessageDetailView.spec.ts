@@ -16,6 +16,9 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock('../features/auth/api/authApi', () => ({ fetchMyProfile: api.profile }));
 vi.mock('../features/messages/api/messageListApi', () => ({ fetchConversationDetail: api.detail }));
+vi.mock('../features/trade/api/tradeDetailApi', () => ({
+  fetchTradeDetail: vi.fn().mockRejectedValue(new Error('not mocked')),
+}));
 vi.mock('../features/messages/api/messageDetailApi', () => ({
   fetchMessages: api.history,
   sendMessage: api.send,
