@@ -15,6 +15,7 @@ import org.springframework.batch.core.job.JobExecution;
 import org.springframework.batch.core.job.parameters.JobParameters;
 import org.springframework.batch.core.job.parameters.JobParametersBuilder;
 import org.springframework.batch.core.launch.JobOperator;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Service;
@@ -31,6 +32,7 @@ public class TicketingLogBatchRunner {
   private final Clock clock;
   private final AtomicBoolean running = new AtomicBoolean(false);
 
+  @Autowired
   public TicketingLogBatchRunner(
       @Qualifier("ticketingBatchJobOperator") JobOperator jobOperator,
       @Qualifier("ticketingLogCollectionJob") Job ticketingLogCollectionJob,
