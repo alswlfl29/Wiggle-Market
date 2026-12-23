@@ -16,6 +16,7 @@ vi.mock('../features/seller/api/sellerProfileApi', () => ({
 
 vi.mock('../features/auth/api/authApi', () => ({
   fetchMyProfile: (...args: unknown[]) => fetchMyProfileMock(...args),
+  logoutAuth: vi.fn(() => Promise.resolve()),
 }));
 
 vi.mock('../features/auth/utils/addressSearch', () => ({

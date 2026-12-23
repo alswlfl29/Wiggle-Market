@@ -46,6 +46,30 @@ function createLayoutRouter() {
         component: PageStub,
         meta: { title: '마이페이지', showBack: true, backTo: '/', showBottomNav: true },
       },
+      {
+        path: '/seller',
+        component: PageStub,
+        meta: {
+          title: '꼬물장터',
+          showTopNav: false,
+          showBack: false,
+          showBottomNav: true,
+          navMode: 'seller',
+          navKey: 'seller-products',
+        },
+      },
+      {
+        path: '/seller/profile',
+        component: PageStub,
+        meta: {
+          title: '업체 정보',
+          showTopNav: true,
+          showBack: false,
+          showBottomNav: true,
+          navMode: 'seller',
+          navKey: 'seller-profile',
+        },
+      },
     ],
   });
 }
@@ -100,6 +124,37 @@ describe('AppLayout', () => {
     expect(wrapper.get('[data-testid="sticky-action-bar"]').classes()).toContain(
       'wm-sticky-action-bar--above-nav',
     );
+    wrapper.unmount();
+  });
+
+  it('renders seller bottom navigation items on seller routes', async () => {
+    const router = createLayoutRouter();
+    await router.push('/seller');
+    await router.isReady();
+
+    const wrapper = mount(AppLayout, {
+      global: { plugins: [router] },
+      slots: {
+        default: '<p>판매업체 메인</p>',
+      },
+    });
+
+    const navLabels = wrapper.findAll('[data-testid="bottom-navigation"] a').map((el) => el.text());
+    expect(navLabels).toEqual(['상품', '주문', 'Q&A', '업체 정보']);
+    expect(
+      wrapper
+        .get('[data-testid="bottom-navigation"] a[data-nav-key="seller-products"]')
+        .attributes('data-active'),
+    ).toBe('true');
+
+    await router.push('/seller/profile');
+    await flushPromises();
+
+    expect(
+      wrapper
+        .get('[data-testid="bottom-navigation"] a[data-nav-key="seller-profile"]')
+        .attributes('data-active'),
+    ).toBe('true');
     wrapper.unmount();
   });
 });

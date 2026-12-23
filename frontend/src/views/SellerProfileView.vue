@@ -4,13 +4,13 @@ import { useRoute, useRouter } from 'vue-router';
 import {
   UiBadge,
   UiButton,
-  UiChip,
+  UiDialog,
   UiStateView,
   UiTextArea,
   UiTextField,
   UiToast,
 } from '../components/ui';
-import { fetchMyProfile } from '../features/auth/api/authApi';
+import { fetchMyProfile, logoutAuth } from '../features/auth/api/authApi';
 import RegionSearchSheet from '../features/auth/components/RegionSearchSheet.vue';
 import {
   setAuthenticatedMember,
@@ -23,7 +23,6 @@ import {
   updateMySellerProfile,
 } from '../features/seller/api/sellerProfileApi';
 import type { SellerSelfProfile } from '../features/seller/types';
-import { SELLER_TABS } from '../features/seller/utils/sellerListQuery';
 import {
   buildSellerProfilePatchPayload,
   createEmptySellerProfileFieldErrors,
@@ -42,13 +41,15 @@ import { isApiError } from '../types/apiError';
 
 const route = useRoute();
 const router = useRouter();
-const { currentMember } = useAuthSession();
+const { currentMember, clearAuthSession } = useAuthSession();
 
 const profile = ref<SellerSelfProfile | null>(null);
 const loading = ref(true);
 const loadError = ref<SellerProfileLoadErrorState | null>(null);
 const saving = ref(false);
 const addressSheetOpen = ref(false);
+const logoutDialogOpen = ref(false);
+const loggingOut = ref(false);
 
 const bannerMessage = ref<{ tone: 'error' | 'info'; text: string } | null>(null);
 const toast = reactive({
@@ -202,6 +203,31 @@ function handleResetDraft() {
   bannerMessage.value = null;
 }
 
+function openLogoutDialog() {
+  if (loggingOut.value) {
+    return;
+  }
+  logoutDialogOpen.value = true;
+}
+
+async function confirmLogout() {
+  if (loggingOut.value) {
+    return;
+  }
+  loggingOut.value = true;
+  try {
+    await logoutAuth();
+    clearAuthSession({ broadcast: true });
+    logoutDialogOpen.value = false;
+    await router.replace('/seller/login');
+  } catch {
+    logoutDialogOpen.value = false;
+    showToast('로그아웃 처리에 실패했어요. 잠시 후 다시 시도해 주세요.', 'negative');
+  } finally {
+    loggingOut.value = false;
+  }
+}
+
 async function handleSubmit() {
   if (saving.value || !profile.value) {
     return;
@@ -316,18 +342,6 @@ onBeforeUnmount(() => {
 
 <template>
   <section class="wm-seller-profile" aria-labelledby="seller-profile-heading">
-    <nav class="wm-seller-profile__tabs" aria-label="업체 관리 메뉴">
-      <UiChip
-        v-for="item in SELLER_TABS"
-        :key="item.key"
-        :label="item.label"
-        :selected="false"
-        :show-checkmark="false"
-        @click="router.push(item.path)"
-      />
-      <UiChip label="업체 정보" :selected="true" :show-checkmark="false" aria-current="page" />
-    </nav>
-
     <header class="wm-seller-profile__header">
       <h1 id="seller-profile-heading" class="wm-seller-profile__title">업체 정보 관리</h1>
       <p class="wm-seller-profile__subtitle">
@@ -667,6 +681,18 @@ onBeforeUnmount(() => {
           변경 사항 저장
         </UiButton>
       </div>
+      <div class="wm-seller-profile__footer">
+        <UiButton
+          variant="text"
+          tone="neutral"
+          size="medium"
+          :loading="loggingOut"
+          data-testid="seller-logout-button"
+          @click="openLogoutDialog"
+        >
+          로그아웃
+        </UiButton>
+      </div>
     </form>
 
     <RegionSearchSheet
@@ -674,6 +700,18 @@ onBeforeUnmount(() => {
       sheet-title="판매자 주소 검색"
       require-postal-code
       @select-address="handleSelectAddress"
+    />
+
+    <UiDialog
+      v-model:open="logoutDialogOpen"
+      title="로그아웃할까요?"
+      description="현재 기기에서 로그아웃하고 판매업체 로그인 화면으로 이동합니다."
+      variant="confirm"
+      confirm-label="로그아웃"
+      cancel-label="취소"
+      confirm-tone="danger"
+      :loading="loggingOut"
+      @confirm="confirmLogout"
     />
 
     <UiToast v-model:open="toast.open" :message="toast.message" :variant="toast.variant" />
@@ -890,5 +928,11 @@ onBeforeUnmount(() => {
   flex-direction: column;
   gap: var(--wm-space-2);
   margin-top: var(--wm-space-2);
+}
+
+.wm-seller-profile__footer {
+  display: flex;
+  justify-content: center;
+  padding: var(--wm-space-2) 0;
 }
 </style>

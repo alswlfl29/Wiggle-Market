@@ -9,7 +9,7 @@ import {
   type UiTopNavigationAlign,
   type UiTopNavigationVariant,
 } from '../components/ui';
-import { APP_BOTTOM_NAV_ITEMS } from './navigation';
+import { APP_BOTTOM_NAV_ITEMS, SELLER_BOTTOM_NAV_ITEMS } from './navigation';
 
 export interface AppLayoutProps {
   title?: string;
@@ -34,7 +34,7 @@ const props = withDefaults(defineProps<AppLayoutProps>(), {
   topNavVariant: undefined,
   showBottomNav: undefined,
   hasStickyAction: undefined,
-  bottomNavItems: () => APP_BOTTOM_NAV_ITEMS,
+  bottomNavItems: undefined,
   activeNavKey: undefined,
   noPadding: false,
 });
@@ -67,6 +67,12 @@ const resolvedHasStickyAction = computed(
     (Boolean(slots['sticky-action']) || Boolean(route?.meta?.hasStickyAction)),
 );
 const resolvedActiveNavKey = computed(() => props.activeNavKey ?? route?.meta?.navKey);
+const resolvedBottomNavItems = computed<UiBottomNavItem[]>(() => {
+  if (props.bottomNavItems) {
+    return props.bottomNavItems;
+  }
+  return route?.meta?.navMode === 'seller' ? SELLER_BOTTOM_NAV_ITEMS : APP_BOTTOM_NAV_ITEMS;
+});
 
 const mainClasses = computed(() => [
   'wm-app-main',
@@ -170,7 +176,7 @@ onBeforeUnmount(() => {
 
       <UiBottomNavigation
         v-if="resolvedShowBottomNav"
-        :items="bottomNavItems"
+        :items="resolvedBottomNavItems"
         :active-key="resolvedActiveNavKey"
       />
     </div>

@@ -110,24 +110,16 @@ describe('seller sale selection', () => {
     expect(wrapper.text()).toContain('Q&A 5건 · 답변 대기 2건 · 답변 완료 3건');
     wrapper.unmount();
   });
-  it('retains search, period and status when switching tabs and drops question_filter outside Q&A', async () => {
-    const { wrapper, router } = await screen(
-      '/seller/questions?q=801&from=2026-12-01&to=2026-12-22&display_status=ENDED&question_filter=HAS_WAITING',
-    );
-    await wrapper.get('nav').findAll('button')[1]!.trigger('click');
+  it('renders seller main UI with brand header, product count, and floating register button', async () => {
+    const { wrapper, router } = await screen('/seller');
+    expect(wrapper.find('[data-testid="seller-brand"]').exists()).toBe(true);
+    expect(wrapper.get('[data-testid="seller-product-count"]').text()).toContain('등록 상품 12건');
+    expect(wrapper.get('[data-status="SCHEDULED"]').text()).toBe('예정');
+    expect(wrapper.get('[data-testid="seller-register-fab"]').text()).toContain('상품 등록');
+
+    await wrapper.get('[data-testid="seller-header-questions"]').trigger('click');
     await flushPromises();
-    expect(router.currentRoute.value.path).toBe('/seller/orders');
-    expect(router.currentRoute.value.query).toEqual({
-      q: '801',
-      from: '2026-12-01',
-      to: '2026-12-22',
-      display_status: 'ENDED',
-    });
-    expect(list).toHaveBeenLastCalledWith(
-      expect.objectContaining({ question_filter: 'ALL' }),
-      1,
-      expect.any(AbortSignal),
-    );
+    expect(router.currentRoute.value.path).toBe('/seller/questions');
     wrapper.unmount();
   });
   it('revalidates data while restoring URL filters and draft after returning from a sale', async () => {

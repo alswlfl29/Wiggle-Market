@@ -1,7 +1,16 @@
 <script lang="ts">
 import type { RouteLocationRaw } from 'vue-router';
 
-export type UiBottomNavIconName = 'home' | 'ticketing' | 'trade' | 'messages' | 'my';
+export type UiBottomNavIconName =
+  | 'home'
+  | 'ticketing'
+  | 'trade'
+  | 'messages'
+  | 'my'
+  | 'seller-products'
+  | 'seller-orders'
+  | 'seller-questions'
+  | 'seller-profile';
 
 export interface UiBottomNavItem {
   key: string;
@@ -174,6 +183,54 @@ function handleSelect(item: UiBottomNavItem, event: MouseEvent) {
             >
               <path
                 d="M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9.41l-3.7 3.24A1 1 0 0 1 4 20.5V6a2 2 0 0 1 2-2Z"
+              />
+            </svg>
+
+            <svg
+              v-else-if="item.icon === 'seller-products'"
+              viewBox="0 0 24 24"
+              width="22"
+              height="22"
+              fill="currentColor"
+            >
+              <path
+                d="M4 5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v2a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5Zm1 5h14v9a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-9Zm4.5 2a1 1 0 0 0 0 2h5a1 1 0 1 0 0-2h-5Z"
+              />
+            </svg>
+
+            <svg
+              v-else-if="item.icon === 'seller-orders'"
+              viewBox="0 0 24 24"
+              width="22"
+              height="22"
+              fill="currentColor"
+            >
+              <path
+                d="M6 3a2 2 0 0 0-2 2v14.77a1 1 0 0 0 1.55.83L7.5 19.3l2 1.33a1 1 0 0 0 1.1 0l1.4-.93 1.4.93a1 1 0 0 0 1.1 0l2-1.33 1.95 1.3A1 1 0 0 0 20 19.77V5a2 2 0 0 0-2-2H6Zm2.5 5a1 1 0 0 1 1-1h5a1 1 0 1 1 0 2h-5a1 1 0 0 1-1-1Zm0 4a1 1 0 0 1 1-1h5a1 1 0 1 1 0 2h-5a1 1 0 0 1-1-1Zm0 4a1 1 0 0 1 1-1h3a1 1 0 1 1 0 2h-3a1 1 0 0 1-1-1Z"
+              />
+            </svg>
+
+            <svg
+              v-else-if="item.icon === 'seller-questions'"
+              viewBox="0 0 24 24"
+              width="22"
+              height="22"
+              fill="currentColor"
+            >
+              <path
+                d="M4 5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H9.2l-3.6 2.7A.75.75 0 0 1 4.4 15.1V13H6a2 2 0 0 1-2-2V5Zm14.5 3H19a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-.5v2.1a.75.75 0 0 1-1.2.6L14.2 17H11a2 2 0 0 1-1.9-1.38l.1-.12H15a3.5 3.5 0 0 0 3.5-3.5V8Z"
+              />
+            </svg>
+
+            <svg
+              v-else-if="item.icon === 'seller-profile'"
+              viewBox="0 0 24 24"
+              width="22"
+              height="22"
+              fill="currentColor"
+            >
+              <path
+                d="M5.12 4A2 2 0 0 0 3.2 5.45L2.12 9.2A3 3 0 0 0 5 13h.5v6a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2v-6h.5a3 3 0 0 0 2.88-3.8l-1.08-3.75A2 2 0 0 0 18.88 4H5.12ZM10 15h4v4h-4v-4Z"
               />
             </svg>
 
