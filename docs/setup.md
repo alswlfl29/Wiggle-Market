@@ -114,6 +114,12 @@ DB 쓰기 검증이 허용된 환경에서 `frontend/` 의존성과 Chromium을 
 - 승인된 합성 데이터로 동일 UUID 8개 동시 요청의 단일 저장, 다른 UUID 8개 동시 전송, 다른 본문/다른 대화 UUID 경합, 발신자별 UUID 독립성, 기존 SYSTEM Mapper와 USER 동시 저장, 연속 순번/최근 시각, 트랜잭션 롤백, 페이지 전체 복구/빈 after, seen 역순·범위·SYSTEM/내발신 제외, 65536 코드 포인트 본문, 비참여자 거부, 완료/삭제 글의 기존 대화 전송을 실제 서비스·MyBatis·DB에서 확인했다.
 - 생성한 회원 3명·카테고리/지역 각 1개·거래글/대화 각 2개·예약 1개와 쪽지만 ID로 삭제했고 검증용 회원 잔여 0을 확인했다. 기존 데이터·스키마는 변경하지 않으며 사용한 자동 증가 번호의 빈 구간은 남는다. 실제 HTTP 네트워크/SSE 구독은 이 검증 범위에 포함하지 않는다.
 
+### 쪽지 상세·전송·누락 복구 화면 (#140)
+
+- `frontend/`: `pnpm lint`, `pnpm format:check`, `pnpm build` 통과. `pnpm test` 385개 통과 후, 최종 검토에서 시스템 메시지·재연결 시 거래 상태/전송 권한 갱신을 보완하고 관련 `MessageDetailView.spec.ts`, `messageDetailApi.spec.ts` 20개와 대상 ESLint·수정본 빌드를 다시 통과했다.
+- Chromium API 대역: `pnpm exec playwright test --config /private/tmp/wiggle-market-140-playwright.config.mjs message-detail.spec.ts messages.spec.ts navigation-layout.spec.ts` 14개 통과. 임시 설정은 기존 Playwright 설정의 검증 서버만 `127.0.0.1:4189`로 분리했다. 기본 설정에서는 같은 파일들을 `pnpm test:e2e -- message-detail.spec.ts messages.spec.ts navigation-layout.spec.ts`로 실행할 수 있다.
+- UUID 재시도·입력 보존, 복구 페이지 커서·빈 after·ID 중복 제거·렌더 후 seen, 재연결·시스템/본인 메시지·이전 이력, 이탈/로그아웃/401·403·404 중단을 대역으로 검증했다. 실제 서버·DB·SSE 연동은 미실행이며, 기준 `main`에는 MSG-07 `/stream` 백엔드 구현이 없다.
+
 ### CI와 사람 검토
 
 로컬 설치·검증이 재현되면 같은 런타임·잠금 파일·명령으로 `.github/workflows/ci.yml`을 구성하고 PR·기본 브랜치 업로드 시 검증합니다. 빈 검사로 통과 처리하지 않으며 의도적인 실패가 감지되는지 확인한 뒤 필수 체크를 설정합니다.

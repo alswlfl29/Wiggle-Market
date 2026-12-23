@@ -477,7 +477,7 @@ export default createRouter({
     {
       path: '/messages/:conversationId',
       name: 'message-detail',
-      component: () => import('../views/RouteShellView.vue'),
+      component: () => import('../views/MessageDetailView.vue'),
       meta: {
         title: '쪽지 대화',
         description: '거래 상대와 약속을 정하는 쪽지 대화방 영역입니다.',

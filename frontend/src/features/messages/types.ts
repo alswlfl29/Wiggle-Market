@@ -49,3 +49,18 @@ export interface MessageListErrorState {
 export interface ReservationScopeMap {
   [conversationId: string]: ConversationReservationScope;
 }
+
+export interface Message extends ConversationMessageSummary {
+  kind: 'USER' | 'SYSTEM';
+  body: string;
+  system_event: 'RESERVED' | 'CANCELLED' | 'COMPLETED' | null;
+  client_request_id?: string;
+}
+
+export interface MessageHistory {
+  items: Message[];
+  has_more: boolean;
+  next_after_sequence: string;
+  next_before_sequence: string | null;
+  last_sequence: string;
+}
