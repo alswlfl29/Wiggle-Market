@@ -211,16 +211,15 @@ for (const status of [401, 403, 404]) {
       });
     });
     await page.goto('/messages/201');
-    await expect(
-      page.getByText(
-        status === 401
-          ? '로그인이 필요해요'
-          : status === 403
-            ? '이 화면을 볼 수 없어요'
-            : '대화방을 찾을 수 없어요',
-        { exact: true },
-      ),
-    ).toBeVisible();
+    if (status === 401) {
+      await expect(page).toHaveURL(/\/login\?redirect=\/messages\/201/);
+    } else {
+      await expect(
+        page.getByText(status === 403 ? '이 화면을 볼 수 없어요' : '대화방을 찾을 수 없어요', {
+          exact: true,
+        }),
+      ).toBeVisible();
+    }
     await expect(page.getByRole('textbox', { name: '쪽지 내용' })).toHaveCount(0);
     await page.waitForTimeout(1300);
     expect(calls).toBe(1);
@@ -248,7 +247,7 @@ test('stops recovery on cross-tab logout and discards a late page', async ({ pag
     channel.postMessage({ type: 'LOGOUT' });
     channel.close();
   });
-  await expect(page.getByText('로그인이 필요해요', { exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/\/login/);
   release();
   await expect(page.locator('[data-message-id]')).toHaveCount(0);
   await expect(page.getByRole('textbox', { name: '쪽지 내용' })).toHaveCount(0);

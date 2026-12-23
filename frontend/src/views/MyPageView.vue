@@ -129,16 +129,20 @@ async function confirmLogout() {
   }
 }
 
-watch(logoutVersion, () => {
-  if (member.value) {
+watch(
+  logoutVersion,
+  () => {
+    activeController?.abort();
+    loading.value = false;
     member.value = null;
     loadError.value = {
       kind: 'unauthenticated',
       title: '로그인이 필요해요',
       description: '마이페이지와 내 활동 내역을 확인하려면 로그인해 주세요.',
     };
-  }
-});
+  },
+  { flush: 'sync' },
+);
 
 onMounted(() => {
   void loadProfile();

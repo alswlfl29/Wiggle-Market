@@ -55,6 +55,15 @@ DB 없는 골격 실행은 `SPRING_PROFILES_ACTIVE=bootstrap ./mvnw spring-boot:
 - `./mvnw -Dtest=MemberProfileMapperReadOnlyIT -Dspring.config.import=optional:file:<기존 .env>[.properties] test`로 실제 MySQL SELECT 및 닉네임/지역/동시 변경 SQL의 EXPLAIN 1개 통과. 회원·거래글 쓰기는 수행하지 않았다. 중복 경합은 DuplicateKeyException 대역 검증이며 실제 DB 동시 쓰기·브라우저 탭 검증은 미실행이다.
 - [AUTH-08 로컬 계약](API/인증회원/profile-contract.md) 참조. 사칭·비속어 금지 목록·판정은 사용자 결정(2026-12-23)에 따라 이번 구현 범위에서 보류한다. 로그아웃의 탭 알림·캐시/SSE 정리는 #141 범위다.
 
+### 회원 프로필 화면·탭 인증 정리 (#141)
+
+- 2026-12-23 · Node 24.14.1: `frontend/`에서 `pnpm lint`, `pnpm format:check`, `pnpm build` 통과. 최종 `pnpm test` 81개 파일·414개 테스트 통과. 최종 검토에서 추가한 HTTP 요청 일괄 취소·배송지 초안 초기화는 관련 테스트 및 빌드를 다시 실행해 확인했다.
+- Chromium API 대역 E2E: `pnpm test:e2e e2e/member-profile.spec.ts e2e/mypage.spec.ts e2e/messages.spec.ts e2e/message-detail.spec.ts e2e/auth-signup.spec.ts` 대상 23개 시나리오 통과. 접근성 레이블과 로그아웃 이동 기대값 수정 후 `member-profile.spec.ts`·`message-detail.spec.ts` 11개를 재실행해 모두 통과했다. 닉네임/지역 단독 수정·주소 취소·실패 입력 유지·다중 탭 로그아웃/만료·개인 저장소 정리·SSE 복구 중단·탭 재활성화 시 인증 확인을 포함한다.
+- 실제 검증(2026-12-23): `backend/`에서 `./mvnw -Dtest=MemberProfileMySqlE2eIT -Dprofile141.mysql.write=true -Dspring.config.import=optional:file:<기존 .env 절대 경로>[.properties] test` 실행. Chromium → Vite(5189) → 실제 Tomcat(무작위 포트) → 로컬 MySQL 흐름으로, API 대역 없이 8개 시나리오 묶음을 확인했다. 401/403/400, 현재 닉네임 유지, 중복 409와 입력 유지, 닉네임 저장·새로고침, 실제 동시 변경 200/409, 만료 쿠키의 401·다중 탭 정리, 실제 로그아웃 204·쿠키 삭제·개인 캐시 및 후속 요청 중단이 통과했다.
+- 외부 실호출: 카카오 CDN·주소 검색 위젯·검색 결과 선택 → 지역 매핑 → DB 저장·새로고침, 네이버 `pstatic.net` 공개 기본 이미지 디코딩, 네이버 인증 시작 302 및 실제 제공자 로그인 화면 로드를 확인했다. 네이버 실계정 로그인·동의·토큰 교환은 미실행이다. 합성 회원의 쿠키는 앱의 기존 JWT/CSRF 발급 서비스로 만들었으며 OAuth 성공 검증을 대신하지 않는다.
+- **전체 실연동 검사 실패/차단:** `GET /api/v1/conversations/{conversation_id}/stream`이 실제 서버에서 `404 RESOURCE_NOT_FOUND`를 반환하고 현재 백엔드에 `MSG-07` 엔드포인트가 없다. 실제 SSE 연결 수립·연결 종료는 검증할 수 없으며 통과로 처리하지 않는다. 다른 시나리오를 계속 검증한 뒤 JUnit 래퍼도 실패 1개로 종료했다. 백엔드 SSE 신규 구현은 이번 검증에 포함하지 않았다.
+- 합성 회원·카테고리·지역·거래글·대화만 생성하고 생성 ID만 정리했다(잔여 0). 기존 7개 테이블의 행별 지문 보존 및 기존 거래글 지역 불변을 확인했다. 기존 데이터·스키마·다른 서버는 변경하지 않았으며 사용한 자동 증가 번호의 공백은 남는다. 사진 편집 추가와 금지어 판정은 도입하지 않는다.
+
 ### 비공개 질문·업체 답변 MySQL 쓰기·경합 검증 (#97·#125)
 
 `QuestionMySqlIT`는 로컬 `wiggle_market`의 실제 MySQL 검증이며 기본 `verify`에는 포함되지 않습니다. 테스트 데이터 생성·정리가 허용된 환경에서 DB 환경변수 또는 로컬 `.env`를 준비하고 `backend/`에서 실행합니다. 다른 작업 폴더의 설정을 재사용할 때는 해당 파일을 `spring.config.import`로 명시하며 시크릿을 복사·기록하지 않습니다.

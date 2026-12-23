@@ -52,13 +52,13 @@ async function processCallback() {
   scrubCallbackUrl();
 
   if (errorCode) {
-    clearAuthSession();
+    clearAuthSession({ broadcast: false });
     await router.replace({ path: '/login', query: { auth_error: errorCode } });
     return;
   }
 
   if (!exchangeCode) {
-    clearAuthSession();
+    clearAuthSession({ broadcast: false });
     await router.replace({ path: '/login', query: { auth_error: 'OAUTH_STATE_INVALID' } });
     return;
   }
@@ -93,7 +93,7 @@ async function processCallback() {
     if (isApiError(error) && error.isCanceled) {
       return;
     }
-    clearAuthSession();
+    clearAuthSession({ broadcast: false });
     loading.value = false;
     if (isApiError(error)) {
       errorTitle.value =

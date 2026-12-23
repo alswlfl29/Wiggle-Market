@@ -4,6 +4,7 @@ import type {
   AuthExchangeData,
   AuthFlow,
   MemberProfile,
+  MemberProfileUpdateRequest,
   MemberSignupRequest,
   MemberSignupResponse,
   SellerSignupRequest,
@@ -68,4 +69,15 @@ export async function fetchMyProfile(signal?: AbortSignal): Promise<MemberProfil
 
 export async function logoutAuth(): Promise<void> {
   await http.post('/auth/logout', undefined, { skipAuthHandler: true });
+}
+
+export async function updateMyProfile(
+  payload: MemberProfileUpdateRequest,
+  signal?: AbortSignal,
+): Promise<MemberProfile> {
+  const response = await http.patch<ApiResponse<MemberProfile>>('/me/profile', payload, {
+    signal,
+    skipAuthHandler: true,
+  });
+  return response.data.data;
 }

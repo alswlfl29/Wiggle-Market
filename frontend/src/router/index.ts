@@ -600,7 +600,7 @@ export default createRouter({
     {
       path: '/my/profile',
       name: 'my-profile',
-      component: () => import('../views/RouteShellView.vue'),
+      component: () => import('../views/MemberProfileView.vue'),
       meta: {
         title: '내 프로필',
         description: '닉네임과 활동지역을 관리하는 영역입니다.',
