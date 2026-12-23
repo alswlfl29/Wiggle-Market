@@ -162,6 +162,34 @@ export interface MyTradePostItem {
   new_message_count?: number;
 }
 
+export type TradeReservationStatus = 'RESERVED' | 'CANCELLED' | 'COMPLETED';
+
+export interface TradeReservationRecord {
+  id: ApiId;
+  post_id: ApiId;
+  reserved_member?: TradeMember | null;
+  status: TradeReservationStatus;
+  created_at?: ApiTimestamp | null;
+  ended_at?: ApiTimestamp | null;
+}
+
+export interface TradeReservationConfirmRequest {
+  conversation_id: ApiId;
+  expected_latest_reservation_id: ApiId | null;
+}
+
+export interface TradeReservationMutationResult {
+  reservation: TradeReservationRecord;
+  post_status: TradeStatus;
+  system_message: ConversationMessageSummary;
+}
+
+export interface MyTradeHistoryItem {
+  post: ConversationPostSummary;
+  reservation: TradeReservationRecord;
+  perspective: ConversationPerspective;
+}
+
 export type TradeFormFieldName =
   | 'trade_type'
   | 'title'
