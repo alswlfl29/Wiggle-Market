@@ -22,6 +22,12 @@ function newDraft() {
     uncertain: false,
   });
 }
+export function clearAllCheckoutDrafts() {
+  for (const draft of drafts.values()) {
+    Object.assign(draft, newDraft());
+  }
+  drafts.clear();
+}
 const key = (id: string) => `wm:order-request:${id}`;
 export function clearCheckoutDraft(id: string) {
   drafts.delete(id);

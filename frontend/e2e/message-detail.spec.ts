@@ -248,7 +248,7 @@ test('stops recovery on cross-tab logout and discards a late page', async ({ pag
     channel.postMessage({ type: 'LOGOUT' });
     channel.close();
   });
-  await expect(page.getByText('로그인이 필요해요', { exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/\/login/);
   release();
   await expect(page.locator('[data-message-id]')).toHaveCount(0);
   await expect(page.getByRole('textbox', { name: '쪽지 내용' })).toHaveCount(0);

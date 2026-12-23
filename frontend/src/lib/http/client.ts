@@ -48,3 +48,16 @@ export function createHttpClient(options: CreateHttpClientOptions = {}): AxiosIn
 }
 
 export const http = createHttpClient();
+
+// Rotate the scope after logout so new public/login requests can proceed.
+let requestScope = new AbortController();
+export function abortHttpRequests(): void {
+  requestScope.abort();
+  requestScope = new AbortController();
+}
+http.interceptors.request.use((config) => {
+  config.signal = config.signal
+    ? AbortSignal.any([config.signal as AbortSignal, requestScope.signal])
+    : requestScope.signal;
+  return config;
+});

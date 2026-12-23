@@ -138,3 +138,9 @@ export interface AddressSearchResultItem {
   bcode: string;
   sigunguCode: string;
 }
+
+export interface MemberProfileUpdateRequest {
+  nickname?: string;
+  region_code?: string;
+  region_level?: RegionLevel;
+}

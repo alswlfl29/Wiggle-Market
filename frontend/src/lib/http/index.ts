@@ -1,4 +1,5 @@
 export {
+  abortHttpRequests,
   createHttpClient,
   http,
   setUnauthorizedHandler,
