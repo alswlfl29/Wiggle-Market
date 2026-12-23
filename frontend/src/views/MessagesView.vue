@@ -428,7 +428,7 @@ function handleSwitchPerspective(nextPerspective: ConversationPerspective) {
   if (typeof window !== 'undefined') {
     saveMessagesScrollPosition(route.fullPath, window.scrollY);
   }
-  updateRouteQuery({ perspective: nextPerspective });
+  updateRouteQuery({ perspective: nextPerspective }, true);
 }
 
 function handleSearchSubmit(value: string) {

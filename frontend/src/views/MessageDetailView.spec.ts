@@ -315,4 +315,147 @@ describe('message detail delivery and rendering', () => {
       expect(api.send).toHaveBeenCalledTimes(1);
     },
   );
+
+  it('shows read divider only for unread messages on entry, auto-scrolls at bottom, and shows button when scrolled up', async () => {
+    const scrollToSpy = vi.fn();
+    const originalScrollTo = window.scrollTo;
+    window.scrollTo = scrollToSpy;
+    try {
+      const room = await api.detail();
+      api.detail.mockResolvedValue({ ...room, seen_sequence: '10' });
+      api.history
+        .mockResolvedValueOnce(
+          history([
+            message('10', { sender: { id: '8', nickname: '나' } }),
+            message('11', { sender: { id: '9', nickname: '상대' } }),
+          ]),
+        )
+        .mockResolvedValueOnce(history([], false, '11'));
+      api.send.mockResolvedValue(message('12', { sender: { id: '8', nickname: '나' } }));
+
+      await setup();
+      await connected();
+
+      const dividers = wrapper.findAll('[data-testid="message-read-divider"]');
+      expect(dividers).toHaveLength(1);
+      expect(dividers[0]?.text()).toBe('여기까지 읽었습니다');
+      expect(
+        wrapper.get('[data-sequence="11"]').find('[data-testid="message-read-divider"]').exists(),
+      ).toBe(true);
+      expect(
+        wrapper.get('[data-sequence="10"]').find('[data-testid="message-read-divider"]').exists(),
+      ).toBe(false);
+
+      // Sending own message clears divider and scrolls to bottom
+      scrollToSpy.mockClear();
+      await wrapper.get('textarea').setValue('답장 보냄');
+      await wrapper.get('form').trigger('submit');
+      await flushPromises();
+      expect(wrapper.find('[data-testid="message-read-divider"]').exists()).toBe(false);
+      expect(scrollToSpy).toHaveBeenCalled();
+
+      // When user is already at the bottom, incoming message auto-scrolls without showing the button
+      scrollToSpy.mockClear();
+      await events('message', message('13', { sender: { id: '9', nickname: '상대' } }));
+      await flushPromises();
+      expect(wrapper.find('[data-testid="message-read-divider"]').exists()).toBe(false);
+      expect(wrapper.find('[data-testid="new-message-notice"]').exists()).toBe(false);
+      expect(scrollToSpy).toHaveBeenCalled();
+
+      // When user scrolls up, incoming message keeps scroll position and shows the button
+      Object.defineProperty(document.documentElement, 'scrollHeight', {
+        configurable: true,
+        value: 1400,
+      });
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: 600 });
+      Object.defineProperty(window, 'scrollY', { configurable: true, value: 100 });
+      window.dispatchEvent(new Event('scroll'));
+
+      scrollToSpy.mockClear();
+      await events('message', message('14', { sender: { id: '9', nickname: '상대' } }));
+      await flushPromises();
+      expect(scrollToSpy).not.toHaveBeenCalled();
+      const newMessageButton = wrapper.find('[data-testid="new-message-notice"]');
+      expect(newMessageButton.exists()).toBe(true);
+      expect(newMessageButton.text()).toBe('새로운 쪽지가 도착했어요');
+
+      const newItemEl = wrapper.get('[data-sequence="14"]').element as HTMLElement;
+      const scrollIntoViewMock = vi.fn();
+      newItemEl.scrollIntoView = scrollIntoViewMock;
+
+      await newMessageButton.trigger('click');
+      await flushPromises();
+      expect(scrollIntoViewMock).toHaveBeenCalledWith({ behavior: 'smooth', block: 'start' });
+      expect(wrapper.find('[data-testid="new-message-notice"]').exists()).toBe(false);
+
+      // Another incoming message while scrolled up shows button again; scrolling to bottom dismisses it
+      await events('message', message('15', { sender: { id: '9', nickname: '상대' } }));
+      await flushPromises();
+      expect(wrapper.find('[data-testid="new-message-notice"]').exists()).toBe(true);
+
+      Object.defineProperty(window, 'scrollY', { configurable: true, value: 800 });
+      window.dispatchEvent(new Event('scroll'));
+      await flushPromises();
+      expect(wrapper.find('[data-testid="new-message-notice"]').exists()).toBe(false);
+    } finally {
+      window.scrollTo = originalScrollTo;
+    }
+  });
+
+  it('scrolls to the read divider when unread messages exist on entry, or to the last message when all read', async () => {
+    const scrollIntoViewSpy = vi.fn();
+    const scrollToSpy = vi.fn();
+    const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
+    const originalScrollTo = window.scrollTo;
+    HTMLElement.prototype.scrollIntoView = scrollIntoViewSpy;
+    window.scrollTo = scrollToSpy;
+    try {
+      const room = await api.detail();
+      api.detail.mockResolvedValue({ ...room, seen_sequence: '10' });
+      api.history
+        .mockResolvedValueOnce(
+          history([
+            message('10', { sender: { id: '8', nickname: '나' } }),
+            message('11', { sender: { id: '9', nickname: '상대' } }),
+          ]),
+        )
+        .mockResolvedValueOnce(history([], false, '11'));
+
+      await setup();
+      await connected();
+
+      expect(scrollIntoViewSpy).toHaveBeenCalledWith({ behavior: 'auto', block: 'center' });
+      const firstCalledTarget = scrollIntoViewSpy.mock.contexts[0] as HTMLElement | undefined;
+      expect(firstCalledTarget?.getAttribute('data-testid')).toBe('message-read-divider');
+
+      wrapper.unmount();
+      scrollIntoViewSpy.mockClear();
+      scrollToSpy.mockClear();
+
+      Object.defineProperty(document.documentElement, 'scrollHeight', {
+        configurable: true,
+        value: 1400,
+      });
+      api.detail.mockResolvedValue({ ...room, seen_sequence: '11' });
+      api.history
+        .mockResolvedValueOnce(
+          history([
+            message('10', { sender: { id: '8', nickname: '나' } }),
+            message('11', { sender: { id: '9', nickname: '상대' } }),
+          ]),
+        )
+        .mockResolvedValueOnce(history([], false, '11'));
+
+      await setup();
+      await connected();
+
+      expect(scrollToSpy).toHaveBeenCalledWith({ top: 1400, behavior: 'auto' });
+      expect(scrollIntoViewSpy).toHaveBeenCalledWith({ behavior: 'auto', block: 'end' });
+      const secondCalledTarget = scrollIntoViewSpy.mock.contexts[0] as HTMLElement | undefined;
+      expect(secondCalledTarget?.getAttribute('data-sequence')).toBe('11');
+    } finally {
+      HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
+      window.scrollTo = originalScrollTo;
+    }
+  });
 });

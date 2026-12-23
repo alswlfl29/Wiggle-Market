@@ -37,6 +37,17 @@ function createLayoutRouter() {
         meta: { title: '나눔·중고', showBack: true, showBottomNav: true },
       },
       {
+        path: '/trades/:id',
+        component: PageStub,
+        meta: {
+          title: '나눔·중고 상세',
+          showBack: true,
+          backTo: '/trades',
+          preferHistoryBack: true,
+          showBottomNav: false,
+        },
+      },
+      {
         path: '/messages',
         component: PageStub,
         meta: { title: '쪽지', showBack: true, backTo: '/', showBottomNav: true },
@@ -45,6 +56,11 @@ function createLayoutRouter() {
         path: '/my',
         component: PageStub,
         meta: { title: '마이페이지', showBack: true, backTo: '/', showBottomNav: true },
+      },
+      {
+        path: '/my/posts',
+        component: PageStub,
+        meta: { title: '내 게시글', showBack: true, backTo: '/my', showBottomNav: true },
       },
       {
         path: '/seller',
@@ -101,7 +117,71 @@ describe('AppLayout', () => {
 
     await wrapper.get('button[aria-label="뒤로 가기"]').trigger('click');
     await flushPromises();
+    expect(router.currentRoute.value.path).toBe('/');
+    wrapper.unmount();
+  });
+
+  it('returns to the actual previous page instead of fixed backTo when history exists', async () => {
+    const router = createLayoutRouter();
+    await router.push('/my/posts');
+    await router.isReady();
+
+    const wrapper = mount(AppLayout, {
+      global: { plugins: [router] },
+      slots: {
+        default: '<p>내 게시글</p>',
+      },
+    });
+
+    await router.push('/trades/42');
+    await flushPromises();
+    expect(router.currentRoute.value.path).toBe('/trades/42');
+
+    await wrapper.get('button[aria-label="뒤로 가기"]').trigger('click');
+    await flushPromises();
+    expect(router.currentRoute.value.path).toBe('/my/posts');
+    wrapper.unmount();
+  });
+
+  it('falls back to route meta backTo when entering a detail page directly without previous history', async () => {
+    const router = createLayoutRouter();
+    await router.push('/ticketing/1');
+    await router.isReady();
+
+    const wrapper = mount(AppLayout, {
+      global: { plugins: [router] },
+      slots: {
+        default: '<p>상품 상세</p>',
+      },
+    });
+
+    await wrapper.get('button[aria-label="뒤로 가기"]').trigger('click');
+    await flushPromises();
     expect(router.currentRoute.value.path).toBe('/ticketing');
+    wrapper.unmount();
+  });
+
+  it('skips same-path query parameter changes and returns to the previous distinct path', async () => {
+    const router = createLayoutRouter();
+    await router.push('/trades');
+    await router.isReady();
+
+    const wrapper = mount(AppLayout, {
+      global: { plugins: [router] },
+      slots: {
+        default: '<p>쪽지 목록</p>',
+      },
+    });
+
+    await router.push('/messages');
+    await router.push('/messages?perspective=AUTHOR');
+    await router.push('/messages?perspective=REQUESTER');
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe('/messages?perspective=REQUESTER');
+
+    await wrapper.get('button[aria-label="뒤로 가기"]').trigger('click');
+    await flushPromises();
+    expect(router.currentRoute.value.path).toBe('/trades');
     wrapper.unmount();
   });
 

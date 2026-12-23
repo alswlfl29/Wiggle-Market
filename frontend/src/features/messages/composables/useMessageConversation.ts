@@ -22,6 +22,7 @@ interface Session {
   applied: bigint;
   acknowledged: bigint;
   seenBusy: boolean;
+  initialLoaded: boolean;
   recovery?: Promise<void>;
   pool: Map<string, Message>;
 }
@@ -67,6 +68,8 @@ export function useMessageConversation(conversationId: Ref<string>) {
   const loadingOlder = ref(false);
   const sending = ref(false);
   const pending = ref<SendMessage | null>(null);
+  const readBoundarySequence = ref<string | null>(null);
+  const initialReady = ref(false);
   let session: Session | null = null;
   let mounted = false;
 
@@ -263,6 +266,8 @@ export function useMessageConversation(conversationId: Ref<string>) {
     messages.value = [];
     draft.value = '';
     pending.value = null;
+    readBoundarySequence.value = null;
+    initialReady.value = false;
     sendError.value = null;
     sending.value = false;
     seenError.value = false;
@@ -288,6 +293,7 @@ export function useMessageConversation(conversationId: Ref<string>) {
       applied: 0n,
       acknowledged: 0n,
       seenBusy: false,
+      initialLoaded: false,
       pool: new Map(),
     };
     session = s;
@@ -304,13 +310,28 @@ export function useMessageConversation(conversationId: Ref<string>) {
       ]);
       if (!alive(s)) return;
       detail.value = room;
-      s.acknowledged = sequence(room.seen_sequence);
+      const initialSeen = sequence(room.seen_sequence);
+      s.acknowledged = initialSeen;
       s.applied = history.items.length ? sequence(history.items[0]?.sequence_no) - 1n : 0n;
       hasOlder.value = history.has_more;
       olderCursor.value = history.next_before_sequence;
       loading.value = false;
       await merge(s, history.items);
-      if (alive(s)) void connect(s);
+      if (alive(s)) {
+        if (
+          initialSeen > 0n &&
+          messages.value.some(
+            (item) =>
+              sequence(item.sequence_no) > initialSeen &&
+              item.sender?.id !== auth.currentMember.value?.id,
+          )
+        ) {
+          readBoundarySequence.value = String(initialSeen);
+        }
+        s.initialLoaded = true;
+        initialReady.value = true;
+        void connect(s);
+      }
     } catch (failure) {
       if (handleError(s, failure)) return;
       stop();
@@ -357,6 +378,7 @@ export function useMessageConversation(conversationId: Ref<string>) {
     if (!request) return;
     sending.value = true;
     sendError.value = null;
+    readBoundarySequence.value = null;
     try {
       const message = await sendMessage(s.id, { ...request }, s.controller.signal);
       if (!alive(s)) return;
@@ -413,6 +435,8 @@ export function useMessageConversation(conversationId: Ref<string>) {
       messages.value = [];
       draft.value = '';
       pending.value = null;
+      readBoundarySequence.value = null;
+      initialReady.value = false;
       loading.value = false;
       errorStatus.value = 401;
       error.value = '로그인이 필요해요';
@@ -447,6 +471,8 @@ export function useMessageConversation(conversationId: Ref<string>) {
     loadingOlder,
     sending,
     pending,
+    readBoundarySequence,
+    initialReady,
     canSend,
     validDraft,
     loadOlder,

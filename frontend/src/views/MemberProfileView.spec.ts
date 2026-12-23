@@ -46,18 +46,35 @@ beforeEach(() => {
   clearAuthSession({ broadcast: false });
   api.fetchMyProfile.mockResolvedValue(profile);
 });
-afterEach(() => wrappers.splice(0).forEach((wrapper) => wrapper.unmount()));
+afterEach(() => {
+  wrappers.splice(0).forEach((wrapper) => wrapper.unmount());
+  document.body.innerHTML = '';
+});
 
 describe('member profile editing', () => {
-  it('preserves current nickname for region-only update and sends only code/level', async () => {
+  it('hides naver avatar helper copy, toggles save button state on edit, and shows modal on save', async () => {
     api.updateMyProfile.mockResolvedValue({ ...profile, region: '서교동' });
     const wrapper = await setup();
-    expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeDefined();
+    expect(wrapper.text()).not.toContain('프로필 사진은 네이버 계정의 사진을 사용해요');
+    const submitButton = wrapper.get('button[type="submit"]');
+    expect(submitButton.attributes('disabled')).toBeDefined();
+    expect(submitButton.attributes('data-state')).toBe('disabled');
+
+    await wrapper.get('input').setValue('새닉네임');
+    expect(submitButton.attributes('disabled')).toBeUndefined();
+    expect(submitButton.attributes('data-state')).toBe('default');
+
+    await wrapper.get('input').setValue('현재회원');
+    expect(submitButton.attributes('disabled')).toBeDefined();
+
     wrapper.findComponent({ name: 'RegionSearchSheet' }).vm.$emit('select', {
       regionCode: '1144012000',
       regionLevel: 'DONG',
       displayName: '서울 마포구 서교동',
     });
+    await flushPromises();
+    expect(submitButton.attributes('disabled')).toBeUndefined();
+
     await wrapper.get('form').trigger('submit');
     await flushPromises();
     expect(api.updateMyProfile.mock.calls[0]?.[0]).toEqual({
@@ -65,8 +82,19 @@ describe('member profile editing', () => {
       region_level: 'DONG',
     });
     expect(wrapper.get('input').element.value).toBe('현재회원');
-    expect(wrapper.text()).toContain('프로필을 저장했어요.');
     expect(wrapper.get('[data-testid="profile-region"]').text()).toBe('서교동');
+    expect(submitButton.attributes('disabled')).toBeDefined();
+
+    const dialog = document.body.querySelector('[role="dialog"]');
+    expect(dialog).not.toBeNull();
+    expect(dialog?.textContent).toContain('프로필을 저장했어요');
+
+    const confirmButton = Array.from(dialog?.querySelectorAll('button') ?? []).find((button) =>
+      button.textContent?.includes('확인'),
+    );
+    confirmButton?.click();
+    await flushPromises();
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull();
   });
   it.each(['12', 'a', '공 백', '010-1234-5678', 'a'.repeat(21)])(
     'rejects invalid nickname %s without request',

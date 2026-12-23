@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
-import { UiButton, UiStateView, UiTextField } from '../components/ui';
+import { UiButton, UiDialog, UiStateView, UiTextField } from '../components/ui';
 import { fetchMyProfile, updateMyProfile } from '../features/auth/api/authApi';
 import RegionSearchSheet from '../features/auth/components/RegionSearchSheet.vue';
 import { useAuthSession } from '../features/auth/composables/useAuthSession';
@@ -27,7 +27,7 @@ const saving = ref(false);
 const status = ref<'ready' | 'unauthenticated' | 'forbidden' | 'error'>('ready');
 const nicknameError = ref('');
 const saveError = ref('');
-const saved = ref(false);
+const savedModalOpen = ref(false);
 const avatarFailed = ref(false);
 let controller: AbortController | null = null;
 
@@ -36,7 +36,9 @@ const avatar = computed(() => {
   return !avatarFailed.value && isSafeTradeImageUrl(url) ? url : null;
 });
 const changed = computed(
-  () => nickname.value !== member.value?.nickname || selectedRegion.value !== null,
+  () =>
+    Boolean(member.value) &&
+    (nickname.value !== member.value!.nickname || selectedRegion.value !== null),
 );
 
 function resetPrivateData() {
@@ -49,7 +51,7 @@ function resetPrivateData() {
   loading.value = false;
   nicknameError.value = '';
   saveError.value = '';
-  saved.value = false;
+  savedModalOpen.value = false;
   status.value = 'unauthenticated';
 }
 
@@ -91,7 +93,7 @@ async function save() {
   if (!member.value || saving.value || !changed.value) return;
   nicknameError.value = '';
   saveError.value = '';
-  saved.value = false;
+  savedModalOpen.value = false;
   if (!/^[가-힣ㄱ-ㅎㅏ-ㅣa-zA-Z0-9_]{2,20}$/.test(nickname.value) || /^\d+$/.test(nickname.value)) {
     nicknameError.value =
       '닉네임은 한글·영문·숫자·밑줄 2~20자로 입력해 주세요. 숫자만 사용할 수 없어요.';
@@ -114,7 +116,7 @@ async function save() {
     nickname.value = profile.nickname;
     selectedRegion.value = null;
     setAuthenticatedMember(profile);
-    saved.value = true;
+    savedModalOpen.value = true;
   } catch (error) {
     if (request.signal.aborted || handleAuthError(error)) return;
     if (isApiError(error) && error.code === 'DUPLICATE_NICKNAME') {
@@ -138,7 +140,6 @@ watch(
   () => {
     nicknameError.value = '';
     saveError.value = '';
-    saved.value = false;
   },
   { flush: 'sync' },
 );
@@ -186,7 +187,6 @@ onBeforeUnmount(() => controller?.abort());
           <circle cx="12" cy="8" r="4" />
           <path d="M4 22v-2a8 8 0 0116 0v2" />
         </svg>
-        <p>프로필 사진은 네이버 계정의 사진을 사용해요.</p>
       </div>
       <UiTextField
         v-model="nickname"
@@ -209,12 +209,18 @@ onBeforeUnmount(() => controller?.abort());
         </p>
       </div>
       <p v-if="saveError" role="alert">{{ saveError }}</p>
-      <p v-if="saved" role="status">프로필을 저장했어요.</p>
-      <UiButton type="submit" block :loading="saving" :disabled="!changed || saving"
+      <UiButton type="submit" full-width :loading="saving" :disabled="!changed || saving"
         >저장하기</UiButton
       >
     </form>
     <RegionSearchSheet v-model:open="regionOpen" @select="selectedRegion = $event" />
+    <UiDialog
+      v-model:open="savedModalOpen"
+      variant="alert"
+      title="프로필을 저장했어요"
+      confirm-label="확인"
+      @confirm="savedModalOpen = false"
+    />
   </section>
 </template>
 
@@ -237,7 +243,6 @@ onBeforeUnmount(() => controller?.abort());
   background: var(--wm-color-surface);
   padding: 8px;
 }
-.wm-member-profile__photo p,
 .wm-member-profile__hint {
   color: var(--wm-color-sub);
   font-size: 13px;

@@ -48,6 +48,9 @@ const route = useRoute();
 const router = useRouter();
 
 const isScrolled = ref(false);
+const distinctBackStack: string[] = [];
+let navigatingViaBack = false;
+let removeAfterEach: (() => void) | null = null;
 
 const resolvedShowTopNav = computed(() => props.showTopNav ?? route?.meta?.showTopNav ?? true);
 const resolvedTitle = computed(() => props.title ?? route?.meta?.title ?? '꼬물장터');
@@ -92,33 +95,61 @@ function updateScrollState() {
   isScrolled.value = window.scrollY > 4;
 }
 
+function extractPath(fullPath: string): string {
+  return fullPath.split(/[?#]/)[0] ?? fullPath;
+}
+
+function getHistoryBack(): { supported: boolean; back: string | null } {
+  const routerState = router?.options?.history?.state as { back?: string | null } | undefined;
+  if (routerState && 'back' in routerState) {
+    return {
+      supported: true,
+      back:
+        typeof routerState.back === 'string' && routerState.back.length > 0
+          ? routerState.back
+          : null,
+    };
+  }
+  if (typeof window !== 'undefined') {
+    const windowState = window.history.state as { back?: string | null } | null;
+    if (windowState && 'back' in windowState) {
+      return {
+        supported: true,
+        back:
+          typeof windowState.back === 'string' && windowState.back.length > 0
+            ? windowState.back
+            : null,
+      };
+    }
+  }
+  return { supported: false, back: null };
+}
+
 function handleBack() {
   emit('back');
   if (!router) {
     return;
   }
   const backTo = route?.meta?.backTo;
-  if (
-    route?.meta?.preferHistoryBack &&
-    typeof window !== 'undefined' &&
-    window.history.length > 1
-  ) {
-    const historyBack = (window.history.state as { back?: string | null } | null)?.back;
-    const matchesBackTo =
-      !backTo ||
-      historyBack === backTo ||
-      historyBack?.startsWith(`${backTo}?`) ||
-      historyBack?.startsWith(`${backTo}/`);
-    if (typeof historyBack === 'string' && matchesBackTo) {
-      router.back();
-      return;
-    }
+  const historyState = getHistoryBack();
+  if (historyState.back && extractPath(historyState.back) !== route.path) {
+    distinctBackStack.pop();
+    navigatingViaBack = true;
+    router.back();
+    return;
+  }
+  if (distinctBackStack.length > 0) {
+    const previousDistinctPath = distinctBackStack.pop()!;
+    navigatingViaBack = true;
+    void router.replace(previousDistinctPath);
+    return;
   }
   if (backTo) {
     void router.push(backTo);
     return;
   }
-  if (typeof window !== 'undefined' && window.history.length > 1) {
+  if (!historyState.supported && typeof window !== 'undefined' && window.history.length > 1) {
+    navigatingViaBack = true;
     router.back();
     return;
   }
@@ -128,10 +159,21 @@ function handleBack() {
 onMounted(() => {
   updateScrollState();
   window.addEventListener('scroll', updateScrollState, { passive: true });
+  if (router) {
+    removeAfterEach = router.afterEach((to, from) => {
+      if (navigatingViaBack) {
+        navigatingViaBack = false;
+      } else if (from.matched.length > 0 && to.path !== from.path) {
+        distinctBackStack.push(from.fullPath);
+      }
+    });
+  }
 });
 
 onBeforeUnmount(() => {
   window.removeEventListener('scroll', updateScrollState);
+  removeAfterEach?.();
+  removeAfterEach = null;
 });
 </script>
 

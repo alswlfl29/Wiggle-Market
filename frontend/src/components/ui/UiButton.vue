@@ -262,23 +262,30 @@ function handleClick(event: MouseEvent) {
 }
 
 /* Disabled */
-.wm-button--disabled {
+.wm-button.wm-button--disabled,
+.wm-button.wm-button--disabled:disabled {
   background-color: var(--wm-color-gray);
   border-color: transparent;
   color: var(--wm-color-muted);
   cursor: not-allowed;
 }
 
-.wm-button--outlined.wm-button--disabled {
+.wm-button.wm-button--outlined.wm-button--disabled,
+.wm-button.wm-button--outlined.wm-button--disabled:disabled {
+  background-color: var(--wm-color-white);
   border-color: var(--wm-color-line);
+  color: var(--wm-color-muted);
 }
 
-.wm-button--text.wm-button--disabled {
+.wm-button.wm-button--text.wm-button--disabled,
+.wm-button.wm-button--text.wm-button--disabled:disabled {
   background-color: transparent;
+  color: var(--wm-color-muted);
 }
 
 /* Loading (기존 폭 유지 + #F5F5F5 배경 + 확인 중 라벨) */
-.wm-button--loading {
+.wm-button.wm-button--loading,
+.wm-button.wm-button--loading:disabled {
   background-color: var(--wm-color-gray);
   border-color: var(--wm-color-line);
   color: var(--wm-color-sub);

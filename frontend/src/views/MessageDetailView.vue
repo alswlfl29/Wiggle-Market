@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { UiBadge, UiButton, UiStateView, UiTextArea } from '../components/ui';
 import { useMessageConversation } from '../features/messages/composables/useMessageConversation';
@@ -36,6 +36,8 @@ const {
   loadingOlder,
   sending,
   pending,
+  readBoundarySequence,
+  initialReady,
   canSend,
   validDraft,
   loadOlder,
@@ -49,13 +51,29 @@ const {
 const tradeDetail = ref<TradeDetail | null>(null);
 const tradeFeedback = ref<{ tone: 'positive' | 'normal'; message: string } | null>(null);
 const composerFormRef = ref<HTMLFormElement | null>(null);
+const messageListRef = ref<HTMLOListElement | null>(null);
+const hasNewMessage = ref(false);
+const newMessageStartSequence = ref<string | null>(null);
 let tradeDetailAbort: AbortController | null = null;
 let tradeDetailToken = 0;
+let userInteractedWithScroll = false;
+let pinnedToBottom = true;
+let lastObservedSequence: bigint | null = null;
+let initialScrollFrameId: number | null = null;
+
+function clearNewMessage() {
+  hasNewMessage.value = false;
+  newMessageStartSequence.value = null;
+}
 
 watch(
   conversationId,
   (id) => {
     tradeFeedback.value = id ? consumeConversationTradeFeedback(id) : null;
+    userInteractedWithScroll = false;
+    pinnedToBottom = true;
+    lastObservedSequence = null;
+    clearNewMessage();
   },
   { immediate: true },
 );
@@ -91,6 +109,10 @@ watch(
       const fetched = await fetchTradeDetail(postId, signal);
       if (token === tradeDetailToken && !signal.aborted) {
         tradeDetail.value = fetched;
+        if (initialReady.value && !userInteractedWithScroll) {
+          await nextTick();
+          scheduleInitialReadScroll();
+        }
       }
     } catch {
       if (token === tradeDetailToken && !signal.aborted) {
@@ -101,8 +123,86 @@ watch(
   { immediate: true },
 );
 
+watch(
+  initialReady,
+  async (ready) => {
+    if (!ready) {
+      lastObservedSequence = null;
+      clearNewMessage();
+      return;
+    }
+    const last = messages.value.at(-1);
+    lastObservedSequence = last ? BigInt(last.sequence_no) : 0n;
+    await nextTick();
+    scheduleInitialReadScroll();
+  },
+  { immediate: true },
+);
+
+watch(state, async (nextState) => {
+  if (nextState === 'ready' && initialReady.value && !userInteractedWithScroll) {
+    await nextTick();
+    scheduleInitialReadScroll();
+  }
+});
+
+watch(
+  () => messages.value.at(-1)?.sequence_no ?? null,
+  async (latestSeqStr) => {
+    if (!initialReady.value || !latestSeqStr) return;
+    const latestSeq = BigInt(latestSeqStr);
+    const prevSeq = lastObservedSequence;
+    lastObservedSequence = latestSeq;
+    if (prevSeq === null || latestSeq <= prevSeq) return;
+
+    const appended = messages.value.filter((item) => BigInt(item.sequence_no) > prevSeq);
+    if (appended.length === 0) return;
+
+    const myMemberId = currentMember.value?.id;
+    const hasOwnMessage = appended.some((item) => item.sender?.id === myMemberId);
+    const firstIncoming = appended.find((item) => item.sender?.id !== myMemberId);
+
+    if (hasOwnMessage) {
+      clearNewMessage();
+      pinnedToBottom = true;
+      await nextTick();
+      scrollToBottom('smooth');
+      return;
+    }
+
+    if (firstIncoming && prevSeq > 0n) {
+      if (pinnedToBottom) {
+        await nextTick();
+        scrollToBottom('smooth');
+      } else {
+        if (newMessageStartSequence.value === null) {
+          newMessageStartSequence.value = firstIncoming.sequence_no;
+        }
+        hasNewMessage.value = true;
+      }
+    }
+  },
+);
+
+onMounted(() => {
+  if (typeof window !== 'undefined') {
+    window.addEventListener('scroll', handleWindowScroll, { passive: true });
+    window.addEventListener('wheel', markUserScrollInteraction, { passive: true });
+    window.addEventListener('touchmove', markUserScrollInteraction, { passive: true });
+  }
+});
+
 onBeforeUnmount(() => {
   tradeDetailAbort?.abort();
+  if (typeof window !== 'undefined') {
+    window.removeEventListener('scroll', handleWindowScroll);
+    window.removeEventListener('wheel', markUserScrollInteraction);
+    window.removeEventListener('touchmove', markUserScrollInteraction);
+    if (initialScrollFrameId !== null) {
+      window.cancelAnimationFrame(initialScrollFrameId);
+      initialScrollFrameId = null;
+    }
+  }
 });
 
 const isAuthor = computed(() => {
@@ -178,6 +278,94 @@ function handleRequestViaMessage() {
   }
   const textarea = composerFormRef.value?.querySelector('textarea');
   textarea?.focus();
+}
+function isReadBoundaryBefore(index: number): boolean {
+  if (!readBoundarySequence.value) return false;
+  const boundary = BigInt(readBoundarySequence.value);
+  const current = messages.value[index];
+  if (!current || BigInt(current.sequence_no) <= boundary) return false;
+  const prev = index > 0 ? messages.value[index - 1] : null;
+  return !prev || BigInt(prev.sequence_no) <= boundary;
+}
+function isAtBottom(threshold = 80): boolean {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return true;
+  const remaining = document.documentElement.scrollHeight - (window.scrollY + window.innerHeight);
+  return remaining <= threshold;
+}
+function scrollToBottom(behavior: ScrollBehavior = 'auto') {
+  if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+    window.scrollTo?.({
+      top: document.documentElement.scrollHeight,
+      behavior,
+    });
+  }
+  const lastSeq = messages.value.at(-1)?.sequence_no;
+  const lastEl = lastSeq
+    ? messageListRef.value?.querySelector<HTMLElement>(`[data-sequence="${lastSeq}"]`)
+    : null;
+  lastEl?.scrollIntoView?.({ behavior, block: 'end' });
+}
+function markUserScrollInteraction() {
+  userInteractedWithScroll = true;
+}
+function scrollToInitialReadPosition() {
+  if (!messageListRef.value || messages.value.length === 0) return;
+  const dividerEl = messageListRef.value.querySelector<HTMLElement>(
+    '[data-testid="message-read-divider"]',
+  );
+  if (dividerEl) {
+    dividerEl.scrollIntoView?.({ behavior: 'auto', block: 'center' });
+    pinnedToBottom = isAtBottom(80);
+    return;
+  }
+  scrollToBottom('auto');
+  pinnedToBottom = true;
+}
+function scheduleInitialReadScroll() {
+  scrollToInitialReadPosition();
+  if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+    if (initialScrollFrameId !== null) {
+      window.cancelAnimationFrame(initialScrollFrameId);
+    }
+    initialScrollFrameId = window.requestAnimationFrame(() => {
+      initialScrollFrameId = null;
+      if (!userInteractedWithScroll) {
+        scrollToInitialReadPosition();
+      }
+    });
+  }
+}
+async function handleLoadOlder() {
+  const beforeHeight =
+    typeof document !== 'undefined' ? document.documentElement.scrollHeight : null;
+  await loadOlder();
+  if (beforeHeight !== null && typeof document !== 'undefined' && typeof window !== 'undefined') {
+    await nextTick();
+    const delta = document.documentElement.scrollHeight - beforeHeight;
+    if (delta > 0) {
+      window.scrollBy?.(0, delta);
+    }
+  }
+}
+function handleJumpToNewMessages() {
+  const targetSeq = newMessageStartSequence.value;
+  const firstNewEl = targetSeq
+    ? messageListRef.value?.querySelector<HTMLElement>(`[data-sequence="${targetSeq}"]`)
+    : null;
+  const dividerEl = messageListRef.value?.querySelector<HTMLElement>(
+    '[data-testid="message-read-divider"]',
+  );
+  (firstNewEl ?? dividerEl)?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+  clearNewMessage();
+}
+function handleWindowScroll() {
+  if (typeof window === 'undefined' || typeof document === 'undefined') {
+    return;
+  }
+  pinnedToBottom = isAtBottom(80);
+  if (hasNewMessage.value && isAtBottom(24)) {
+    clearNewMessage();
+  }
 }
 </script>
 
@@ -282,20 +470,33 @@ function handleRequestViaMessage() {
           >다시 연결</UiButton
         >
       </div>
-      <UiButton v-if="hasOlder" variant="text" :loading="loadingOlder" @click="loadOlder"
+      <UiButton v-if="hasOlder" variant="text" :loading="loadingOlder" @click="handleLoadOlder"
         >이전 쪽지 더 보기</UiButton
       >
       <p v-if="olderError" role="alert">이전 대화를 불러오지 못했어요. 다시 시도해 주세요.</p>
       <p v-if="messages.length === 0" class="wm-conversation__notice">
         아직 쪽지가 없어요. 첫 쪽지를 보내 보세요.
       </p>
-      <ol class="wm-conversation__messages" aria-label="쪽지 이력" aria-live="polite">
+      <ol
+        ref="messageListRef"
+        class="wm-conversation__messages"
+        aria-label="쪽지 이력"
+        aria-live="polite"
+      >
         <li
           v-for="(message, index) in messages"
           :key="message.id"
           :data-message-id="message.id"
           :data-sequence="message.sequence_no"
         >
+          <div
+            v-if="isReadBoundaryBefore(index)"
+            class="wm-conversation__read-divider"
+            role="status"
+            data-testid="message-read-divider"
+          >
+            <span>여기까지 읽었습니다</span>
+          </div>
           <p
             v-if="
               index === 0 ||
@@ -342,29 +543,42 @@ function handleRequestViaMessage() {
         >
       </div>
       <p v-if="!detail.can_send" class="wm-conversation__notice">현재 쪽지를 보낼 수 없어요.</p>
-      <form ref="composerFormRef" class="wm-conversation__composer" @submit.prevent="send()">
-        <UiTextArea
-          v-model="draft"
-          aria-label="쪽지 내용"
-          placeholder="쪽지를 입력해 주세요"
-          :rows="2"
-          resize="vertical"
-          :disabled="!canSend"
-          :error="
-            Array.from(draft.trim()).length > 65536
-              ? '쪽지는 65,536자까지 입력할 수 있어요.'
-              : undefined
-          "
-        />
-        <UiButton
-          type="submit"
-          tone="action"
-          :disabled="!canSend || !validDraft || !!pending"
-          :loading="sending"
-          data-testid="message-send-button"
-          >전송</UiButton
+      <div class="wm-conversation__bottom">
+        <button
+          v-if="hasNewMessage"
+          type="button"
+          class="wm-conversation__new-message"
+          role="status"
+          aria-live="polite"
+          data-testid="new-message-notice"
+          @click="handleJumpToNewMessages"
         >
-      </form>
+          새로운 쪽지가 도착했어요
+        </button>
+        <form ref="composerFormRef" class="wm-conversation__composer" @submit.prevent="send()">
+          <UiTextArea
+            v-model="draft"
+            aria-label="쪽지 내용"
+            placeholder="쪽지를 입력해 주세요"
+            :rows="2"
+            resize="vertical"
+            :disabled="!canSend"
+            :error="
+              Array.from(draft.trim()).length > 65536
+                ? '쪽지는 65,536자까지 입력할 수 있어요.'
+                : undefined
+            "
+          />
+          <UiButton
+            type="submit"
+            tone="action"
+            :disabled="!canSend || !validDraft || !!pending"
+            :loading="sending"
+            data-testid="message-send-button"
+            >전송</UiButton
+          >
+        </form>
+      </div>
     </template>
   </section>
 </template>
@@ -374,6 +588,7 @@ function handleRequestViaMessage() {
   display: flex;
   flex-direction: column;
   gap: var(--wm-space-4);
+  padding-bottom: calc(108px + var(--wm-safe-area-bottom));
 }
 .wm-conversation__header {
   display: flex;
@@ -425,6 +640,10 @@ function handleRequestViaMessage() {
   margin: 0;
   padding: 0;
 }
+.wm-conversation__messages > li {
+  scroll-margin-top: 72px;
+  scroll-margin-bottom: calc(116px + var(--wm-safe-area-bottom));
+}
 .wm-conversation__date {
   margin-bottom: var(--wm-space-4);
   font-size: var(--wm-text-caption-size);
@@ -438,7 +657,7 @@ function handleRequestViaMessage() {
 }
 .wm-conversation__bubble--mine {
   margin-left: auto;
-  background: var(--wm-color-brand-primary);
+  background: var(--wm-color-brand-surface);
 }
 .wm-conversation__bubble p,
 .wm-conversation__system p,
@@ -459,14 +678,75 @@ function handleRequestViaMessage() {
   margin-bottom: var(--wm-space-2);
   color: var(--wm-color-ink);
 }
-.wm-conversation__composer {
-  position: sticky;
+.wm-conversation__read-divider {
+  display: flex;
+  justify-content: center;
+  margin-bottom: var(--wm-space-4);
+  scroll-margin-top: 72px;
+}
+.wm-conversation__read-divider span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 14px;
+  border-radius: var(--wm-radius-full);
+  background: var(--wm-color-gray);
+  color: var(--wm-color-sub);
+  font-size: var(--wm-text-caption-size);
+  line-height: var(--wm-text-caption-line);
+  font-weight: 500;
+}
+.wm-conversation__bottom {
+  position: fixed;
   bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 100%;
+  max-width: var(--wm-shell-max-width);
+  box-sizing: border-box;
+  z-index: var(--wm-z-sticky-action);
+  pointer-events: none;
+}
+.wm-conversation__new-message {
+  position: absolute;
+  bottom: calc(100% + var(--wm-space-3));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1;
+  pointer-events: auto;
+  white-space: nowrap;
+  min-height: 36px;
+  padding: var(--wm-space-2) var(--wm-space-4);
+  border: 1px solid var(--wm-color-brand-secondary);
+  border-radius: var(--wm-radius-full);
+  background: var(--wm-color-brand-surface);
+  color: var(--wm-color-ink);
+  font-size: var(--wm-text-label-size);
+  line-height: var(--wm-text-label-line);
+  font-weight: 600;
+  box-shadow: var(--wm-shadow-sm, 0 2px 8px rgba(0, 0, 0, 0.12));
+  cursor: pointer;
+}
+.wm-conversation__new-message:focus-visible {
+  outline: var(--wm-focus-width) solid var(--wm-color-focus-ring);
+  outline-offset: var(--wm-focus-offset);
+}
+.wm-conversation__composer {
+  pointer-events: auto;
+  width: 100%;
+  box-sizing: border-box;
   display: flex;
   align-items: flex-end;
   gap: var(--wm-space-3);
-  padding-block: var(--wm-space-3);
-  background: var(--wm-color-background, white);
+  padding: var(--wm-space-3) var(--wm-gutter) calc(var(--wm-space-3) + var(--wm-safe-area-bottom));
+  border-top: 1px solid var(--wm-color-line);
+  background-color: var(--wm-color-white);
+}
+@media (max-width: 359px) {
+  .wm-conversation__composer {
+    padding-left: var(--wm-gutter-narrow);
+    padding-right: var(--wm-gutter-narrow);
+  }
 }
 .wm-conversation__composer > :first-child {
   flex: 1;
