@@ -27,6 +27,8 @@ import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.ServletRequestBindingException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
+import org.springframework.web.context.request.async.AsyncRequestTimeoutException;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
@@ -227,6 +229,16 @@ public class GlobalExceptionHandler {
       HttpRequestMethodNotSupportedException ex, HttpServletRequest request) {
     logClientError(request, CommonErrorCode.METHOD_NOT_ALLOWED, ex);
     return buildResponse(request, CommonErrorCode.METHOD_NOT_ALLOWED, List.of());
+  }
+
+  @ExceptionHandler({AsyncRequestNotUsableException.class, AsyncRequestTimeoutException.class})
+  public void handleAsyncDisconnect(Exception ex, HttpServletRequest request) {
+    log.debug(
+        "Async request closed: requestId={}, method={}, path={}, exception={}",
+        RequestContext.resolveRequestId(request),
+        request.getMethod(),
+        request.getRequestURI(),
+        ex.getClass().getSimpleName());
   }
 
   @ExceptionHandler(Exception.class)
