@@ -109,12 +109,12 @@ function handleIncrease() {
   updateQuantity(quantity.value + 1);
 }
 
-function closeSheet() {
-  if (submitting.value) {
-    return;
-  }
-  emit('update:open', false);
-}
+// function closeSheet() {
+//   if (submitting.value) {
+//     return;
+//   }
+//   emit('update:open', false);
+// }
 
 function handleOpenChange(nextOpen: boolean) {
   if (!nextOpen && submitting.value) {
@@ -386,7 +386,7 @@ onBeforeUnmount(() => {
           {{ primaryButtonLabel }}
         </UiButton>
 
-        <UiButton
+        <!-- <UiButton
           tone="neutral"
           variant="text"
           size="small"
@@ -395,7 +395,7 @@ onBeforeUnmount(() => {
           @click="closeSheet"
         >
           닫기
-        </UiButton>
+        </UiButton> -->
       </div>
     </template>
   </UiBottomSheet>
