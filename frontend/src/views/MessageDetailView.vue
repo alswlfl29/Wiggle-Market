@@ -165,6 +165,10 @@ function navigateTradeAction(subPath: string) {
   if (!conversationId.value) return;
   void router.push(`/messages/${encodeURIComponent(conversationId.value)}/${subPath}`);
 }
+function navigateToReport() {
+  if (!conversationId.value) return;
+  void router.push(`/messages/${encodeURIComponent(conversationId.value)}/report`);
+}
 function handleRequestViaMessage() {
   if (canSend.value && !draft.value.trim()) {
     draft.value =
@@ -206,7 +210,18 @@ function handleRequestViaMessage() {
       @action="errorAction"
     />
     <template v-else-if="detail">
-      <h1 class="wm-conversation__name">{{ detail.other_member.nickname }}</h1>
+      <div class="wm-conversation__header">
+        <h1 class="wm-conversation__name">{{ detail.other_member.nickname }}</h1>
+        <UiButton
+          type="button"
+          variant="text"
+          size="small"
+          data-testid="message-report-button"
+          @click="navigateToReport"
+        >
+          신고하기
+        </UiButton>
+      </div>
       <RouterLink
         v-if="!detail.post.deleted"
         :to="`/trades/${detail.post.id}`"
@@ -359,6 +374,12 @@ function handleRequestViaMessage() {
   display: flex;
   flex-direction: column;
   gap: var(--wm-space-4);
+}
+.wm-conversation__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--wm-space-2);
 }
 .wm-conversation__name {
   margin: 0;
