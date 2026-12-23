@@ -4,6 +4,7 @@ import static org.hamcrest.Matchers.matchesPattern;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -16,6 +17,7 @@ import com.ssafy.market.auth.security.MemberRoleMapper;
 import com.ssafy.market.auth.security.SignedCsrfService;
 import com.ssafy.market.common.config.WebCommonConfig;
 import com.ssafy.market.common.error.ApiException;
+import com.ssafy.market.common.error.CommonErrorCode;
 import com.ssafy.market.common.error.GlobalExceptionHandler;
 import com.ssafy.market.common.response.ApiResponseWrappingAdvice;
 import com.ssafy.market.common.web.RequestTrackingFilter;
@@ -219,6 +221,95 @@ class OrderReservationControllerMockMvcTest {
                 .content(validBody))
         .andExpect(status().isConflict())
         .andExpect(jsonPath("$.error.code").value("PRODUCT_RESTRICTED"));
+  }
+
+  @Test
+  void releasesReservationOnDeleteAndEnforcesRoleAndErrors() throws Exception {
+    String memberToken = jwtService.issue(7L);
+    String memberCsrf = csrfService.issue(memberToken);
+    when(memberRoleMapper.findCurrentRole(7L)).thenReturn(Optional.of("MEMBER"));
+
+    LocalDateTime createdAt = LocalDateTime.of(2026, 12, 14, 1, 0, 0);
+    LocalDateTime expiresAt = createdAt.plusMinutes(30);
+    LocalDateTime releasedAt = createdAt.plusMinutes(2);
+    OrderReservation released =
+        new OrderReservation(
+            901L,
+            7L,
+            801L,
+            2,
+            UUID_1,
+            OrderReservationState.RELEASED,
+            expiresAt,
+            null,
+            releasedAt,
+            createdAt,
+            releasedAt);
+    when(orderReservationService.releaseReservation(7L, "901")).thenReturn(released);
+
+    mockMvc
+        .perform(
+            delete("/api/v1/order-reservations/901")
+                .cookie(new Cookie("wm_auth", memberToken), new Cookie("wm_csrf", memberCsrf))
+                .header("Origin", ORIGIN)
+                .header("X-CSRF-Token", memberCsrf)
+                .accept(MediaType.APPLICATION_JSON))
+        .andExpect(status().isOk())
+        .andExpect(header().string("Cache-Control", "no-store"))
+        .andExpect(jsonPath("$.data.id").value("901"))
+        .andExpect(jsonPath("$.data.sale_id").value("801"))
+        .andExpect(jsonPath("$.data.quantity").value(2))
+        .andExpect(jsonPath("$.data.state").value("RELEASED"))
+        .andExpect(jsonPath("$.data.created_at").value("2026-12-14T01:00:00.000000Z"))
+        .andExpect(jsonPath("$.data.expires_at").value("2026-12-14T01:30:00.000000Z"))
+        .andExpect(jsonPath("$.meta.request_id").isNotEmpty())
+        .andExpect(jsonPath("$.meta.server_time").value(matchesPattern(UTC_MICROS_REGEX)));
+
+    // Unauthenticated -> 401
+    mockMvc
+        .perform(delete("/api/v1/order-reservations/901").accept(MediaType.APPLICATION_JSON))
+        .andExpect(status().isUnauthorized())
+        .andExpect(jsonPath("$.error.code").value("UNAUTHENTICATED"));
+
+    // SELLER -> 403
+    String sellerToken = jwtService.issue(9L);
+    String sellerCsrf = csrfService.issue(sellerToken);
+    when(memberRoleMapper.findCurrentRole(9L)).thenReturn(Optional.of("SELLER"));
+    mockMvc
+        .perform(
+            delete("/api/v1/order-reservations/901")
+                .cookie(new Cookie("wm_auth", sellerToken), new Cookie("wm_csrf", sellerCsrf))
+                .header("Origin", ORIGIN)
+                .header("X-CSRF-Token", sellerCsrf)
+                .accept(MediaType.APPLICATION_JSON))
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.error.code").value("FORBIDDEN"));
+
+    // Not found / non-owner -> 404
+    when(orderReservationService.releaseReservation(7L, "999"))
+        .thenThrow(new ApiException(CommonErrorCode.RESOURCE_NOT_FOUND));
+    mockMvc
+        .perform(
+            delete("/api/v1/order-reservations/999")
+                .cookie(new Cookie("wm_auth", memberToken), new Cookie("wm_csrf", memberCsrf))
+                .header("Origin", ORIGIN)
+                .header("X-CSRF-Token", memberCsrf)
+                .accept(MediaType.APPLICATION_JSON))
+        .andExpect(status().isNotFound())
+        .andExpect(jsonPath("$.error.code").value("RESOURCE_NOT_FOUND"));
+
+    // Already consumed -> 409 RESERVATION_NOT_AVAILABLE
+    when(orderReservationService.releaseReservation(7L, "902"))
+        .thenThrow(new ApiException(OrderErrorCode.RESERVATION_NOT_AVAILABLE));
+    mockMvc
+        .perform(
+            delete("/api/v1/order-reservations/902")
+                .cookie(new Cookie("wm_auth", memberToken), new Cookie("wm_csrf", memberCsrf))
+                .header("Origin", ORIGIN)
+                .header("X-CSRF-Token", memberCsrf)
+                .accept(MediaType.APPLICATION_JSON))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.error.code").value("RESERVATION_NOT_AVAILABLE"));
   }
 
   static {

@@ -292,6 +292,176 @@ class OrderReservationServiceTest {
         .isEqualTo(CommonErrorCode.INVALID_INPUT);
   }
 
+  @Test
+  void releasesHeldReservationFollowingLockOrderAndDecrementsHeldAggregates() {
+    OrderReservation held =
+        new OrderReservation(
+            901L,
+            BUYER_ID,
+            SALE_ID,
+            2,
+            UUID_1,
+            OrderReservationState.HELD,
+            NOW_UTC.plusMinutes(25),
+            null,
+            null,
+            NOW_UTC.minusMinutes(5),
+            NOW_UTC.minusMinutes(5));
+    when(mapper.findById(901L)).thenReturn(Optional.of(held));
+    when(mapper.lockSaleById(SALE_ID))
+        .thenReturn(
+            Optional.of(
+                new SaleLockTarget(
+                    SALE_ID,
+                    20L,
+                    PRODUCT_ID,
+                    10,
+                    2,
+                    2,
+                    0,
+                    NOW_UTC.minusMinutes(10),
+                    NOW_UTC.plusHours(1))));
+    when(mapper.lockSaleMemberUsage(SALE_ID, BUYER_ID))
+        .thenReturn(Optional.of(new SaleMemberUsage(SALE_ID, BUYER_ID, 2, 0)));
+    when(mapper.lockReservationById(901L)).thenReturn(Optional.of(held));
+    when(mapper.releaseHeldReservation(901L, NOW_UTC)).thenReturn(1);
+    when(mapper.decrementSaleHeldQuantity(SALE_ID, 2)).thenReturn(1);
+    when(mapper.decrementMemberHeldQuantity(SALE_ID, BUYER_ID, 2)).thenReturn(1);
+
+    OrderReservation released = service.releaseReservation(BUYER_ID, "901");
+
+    assertThat(released.state()).isEqualTo(OrderReservationState.RELEASED);
+    assertThat(released.releasedAt()).isEqualTo(NOW_UTC);
+
+    InOrder order = inOrder(mapper);
+    order.verify(mapper).findById(901L);
+    order.verify(mapper).lockSaleById(SALE_ID);
+    order.verify(mapper).lockSaleMemberUsage(SALE_ID, BUYER_ID);
+    order.verify(mapper).lockReservationById(901L);
+    order.verify(mapper).releaseHeldReservation(901L, NOW_UTC);
+    order.verify(mapper).decrementSaleHeldQuantity(SALE_ID, 2);
+    order.verify(mapper).decrementMemberHeldQuantity(SALE_ID, BUYER_ID, 2);
+  }
+
+  @Test
+  void returnsReleasedReservationIdempotentlyWithoutDoubleDecrement() {
+    OrderReservation alreadyReleased =
+        new OrderReservation(
+            901L,
+            BUYER_ID,
+            SALE_ID,
+            2,
+            UUID_1,
+            OrderReservationState.RELEASED,
+            NOW_UTC.plusMinutes(25),
+            null,
+            NOW_UTC.minusMinutes(1),
+            NOW_UTC.minusMinutes(5),
+            NOW_UTC.minusMinutes(1));
+    when(mapper.findById(901L)).thenReturn(Optional.of(alreadyReleased));
+    when(mapper.lockSaleById(SALE_ID))
+        .thenReturn(
+            Optional.of(
+                new SaleLockTarget(
+                    SALE_ID,
+                    20L,
+                    PRODUCT_ID,
+                    10,
+                    2,
+                    0,
+                    0,
+                    NOW_UTC.minusMinutes(10),
+                    NOW_UTC.plusHours(1))));
+    when(mapper.lockSaleMemberUsage(SALE_ID, BUYER_ID))
+        .thenReturn(Optional.of(new SaleMemberUsage(SALE_ID, BUYER_ID, 0, 0)));
+    when(mapper.lockReservationById(901L)).thenReturn(Optional.of(alreadyReleased));
+
+    OrderReservation result = service.releaseReservation(BUYER_ID, "901");
+
+    assertThat(result).isEqualTo(alreadyReleased);
+    verify(mapper, never()).releaseHeldReservation(any(Long.class), any(LocalDateTime.class));
+    verify(mapper, never()).decrementSaleHeldQuantity(any(Long.class), any(Integer.class));
+    verify(mapper, never())
+        .decrementMemberHeldQuantity(any(Long.class), any(Long.class), any(Integer.class));
+  }
+
+  @Test
+  void rejectsConsumedOrNotFoundOrForeignOrInvalidReservationOnRelease() {
+    // CONSUMED -> 409 RESERVATION_NOT_AVAILABLE
+    OrderReservation consumed =
+        new OrderReservation(
+            902L,
+            BUYER_ID,
+            SALE_ID,
+            1,
+            UUID_1,
+            OrderReservationState.CONSUMED,
+            NOW_UTC.plusMinutes(20),
+            NOW_UTC.minusMinutes(2),
+            null,
+            NOW_UTC.minusMinutes(5),
+            NOW_UTC.minusMinutes(2));
+    when(mapper.findById(902L)).thenReturn(Optional.of(consumed));
+    when(mapper.lockSaleById(SALE_ID))
+        .thenReturn(
+            Optional.of(
+                new SaleLockTarget(
+                    SALE_ID,
+                    20L,
+                    PRODUCT_ID,
+                    10,
+                    2,
+                    1,
+                    0,
+                    NOW_UTC.minusMinutes(10),
+                    NOW_UTC.plusHours(1))));
+    when(mapper.lockSaleMemberUsage(SALE_ID, BUYER_ID))
+        .thenReturn(Optional.of(new SaleMemberUsage(SALE_ID, BUYER_ID, 1, 0)));
+    when(mapper.lockReservationById(902L)).thenReturn(Optional.of(consumed));
+
+    assertThatThrownBy(() -> service.releaseReservation(BUYER_ID, "902"))
+        .isInstanceOf(ApiException.class)
+        .extracting(ex -> ((ApiException) ex).errorCode())
+        .isEqualTo(OrderErrorCode.RESERVATION_NOT_AVAILABLE);
+
+    // Foreign owner -> 404 RESOURCE_NOT_FOUND
+    OrderReservation otherBuyerReservation =
+        new OrderReservation(
+            903L,
+            999L,
+            SALE_ID,
+            1,
+            UUID_1,
+            OrderReservationState.HELD,
+            NOW_UTC.plusMinutes(20),
+            null,
+            null,
+            NOW_UTC.minusMinutes(5),
+            NOW_UTC.minusMinutes(5));
+    when(mapper.findById(903L)).thenReturn(Optional.of(otherBuyerReservation));
+    assertThatThrownBy(() -> service.releaseReservation(BUYER_ID, "903"))
+        .isInstanceOf(ApiException.class)
+        .extracting(ex -> ((ApiException) ex).errorCode())
+        .isEqualTo(CommonErrorCode.RESOURCE_NOT_FOUND);
+
+    // Missing -> 404 RESOURCE_NOT_FOUND
+    when(mapper.findById(904L)).thenReturn(Optional.empty());
+    assertThatThrownBy(() -> service.releaseReservation(BUYER_ID, "904"))
+        .isInstanceOf(ApiException.class)
+        .extracting(ex -> ((ApiException) ex).errorCode())
+        .isEqualTo(CommonErrorCode.RESOURCE_NOT_FOUND);
+
+    // Invalid id -> 400 INVALID_INPUT
+    assertThatThrownBy(() -> service.releaseReservation(BUYER_ID, "0"))
+        .isInstanceOf(ApiException.class)
+        .extracting(ex -> ((ApiException) ex).errorCode())
+        .isEqualTo(CommonErrorCode.INVALID_INPUT);
+    assertThatThrownBy(() -> service.releaseReservation(BUYER_ID, "not-a-number"))
+        .isInstanceOf(ApiException.class)
+        .extracting(ex -> ((ApiException) ex).errorCode())
+        .isEqualTo(CommonErrorCode.INVALID_INPUT);
+  }
+
   private void stubValidSaleEnvironment(
       SaleLockTarget sale,
       SaleMemberUsage usage,
