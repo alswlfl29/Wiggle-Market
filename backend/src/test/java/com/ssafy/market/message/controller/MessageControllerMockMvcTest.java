@@ -1,5 +1,6 @@
 package com.ssafy.market.message.controller;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -9,12 +10,17 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.ssafy.market.auth.security.InvalidMemberTokenException;
 import com.ssafy.market.auth.security.MemberAuthInterceptor;
 import com.ssafy.market.auth.security.MemberAuthWebConfig;
 import com.ssafy.market.auth.security.MemberJwtService;
@@ -28,11 +34,13 @@ import com.ssafy.market.message.domain.MessageConversationState;
 import com.ssafy.market.message.domain.MessageRecord;
 import com.ssafy.market.message.domain.NewUserMessage;
 import com.ssafy.market.message.mapper.MessageMapper;
+import com.ssafy.market.message.service.ConversationStreamBroker;
 import com.ssafy.market.message.service.MessageService;
 import jakarta.servlet.http.Cookie;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
@@ -40,6 +48,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 @WebMvcTest(controllers = MessageController.class)
@@ -50,6 +59,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
   RequestTrackingFilter.class,
   ApiResponseWrappingAdvice.class,
   GlobalExceptionHandler.class,
+  ConversationStreamBroker.class,
   MessageService.class
 })
 class MessageControllerMockMvcTest {
@@ -59,10 +69,16 @@ class MessageControllerMockMvcTest {
   private static final String REQUEST =
       "{\"client_request_id\":\"" + UUID + "\",\"body\":\"hello\"}";
   @Autowired private MockMvc mvc;
+  @Autowired private ConversationStreamBroker streamBroker;
   @MockitoBean private MemberJwtService jwt;
   @MockitoBean private MemberRoleMapper roles;
   @MockitoBean private SignedCsrfService csrf;
   @MockitoBean private MessageMapper mapper;
+
+  @AfterEach
+  void tearDown() {
+    streamBroker.shutdown();
+  }
 
   @Test
   void requiresAuthenticationRoleAndCsrf() throws Exception {
@@ -174,6 +190,133 @@ class MessageControllerMockMvcTest {
     mvc.perform(write(post(PATH + "/messages"), REQUEST)).andExpect(status().isNotFound());
     mvc.perform(write(put(PATH + "/seen"), "{\"seen_sequence\":\"0\"}"))
         .andExpect(status().isNotFound());
+  }
+
+  @Test
+  void streamSubscribesWithSseHeadersAndConnectedEvent() throws Exception {
+    authenticate("MEMBER");
+    when(mapper.findParticipantAuthorId(401, 8)).thenReturn(Optional.of(7L));
+    when(mapper.findConversation(401))
+        .thenReturn(Optional.of(new MessageConversationState(401, 8, 12, 0, 5, TIME)));
+
+    MvcResult result =
+        mvc.perform(get(PATH + "/stream").cookie(auth()).accept(MediaType.TEXT_EVENT_STREAM))
+            .andExpect(status().isOk())
+            .andExpect(request().asyncStarted())
+            .andExpect(header().string("Cache-Control", "no-cache"))
+            .andExpect(header().string("X-Accel-Buffering", "no"))
+            .andReturn();
+
+    assertThat(result.getResponse().getContentType())
+        .contains("text/event-stream")
+        .containsIgnoringCase("UTF-8");
+
+    streamBroker.shutdown();
+    mvc.perform(asyncDispatch(result)).andExpect(status().isOk());
+
+    String body = result.getResponse().getContentAsString();
+    assertThat(body)
+        .contains("event:connected")
+        .contains("\"conversation_id\":\"401\"")
+        .contains("\"last_sequence\":\"12\"")
+        .contains("\"server_time\"");
+  }
+
+  @Test
+  void streamReturnsJsonApiErrorResponsesWhenAcceptingEventStream() throws Exception {
+    mvc.perform(get(PATH + "/stream").accept(MediaType.TEXT_EVENT_STREAM))
+        .andExpect(status().isUnauthorized())
+        .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+        .andExpect(jsonPath("$.error.code").value("UNAUTHENTICATED"));
+
+    when(jwt.verify("expired")).thenThrow(new InvalidMemberTokenException(true));
+    mvc.perform(
+            get(PATH + "/stream")
+                .cookie(new Cookie("wm_auth", "expired"))
+                .accept(MediaType.TEXT_EVENT_STREAM))
+        .andExpect(status().isUnauthorized())
+        .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+        .andExpect(jsonPath("$.error.code").value("TOKEN_EXPIRED"));
+
+    authenticate("SELLER");
+    mvc.perform(get(PATH + "/stream").cookie(auth()).accept(MediaType.TEXT_EVENT_STREAM))
+        .andExpect(status().isForbidden())
+        .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+        .andExpect(jsonPath("$.error.code").value("FORBIDDEN"));
+
+    authenticate("MEMBER");
+    mvc.perform(get(PATH + "/stream").cookie(auth()).accept(MediaType.TEXT_EVENT_STREAM))
+        .andExpect(status().isNotFound())
+        .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+        .andExpect(jsonPath("$.error.code").value("RESOURCE_NOT_FOUND"));
+
+    mvc.perform(
+            get("/api/v1/conversations/abc/stream")
+                .cookie(auth())
+                .accept(MediaType.TEXT_EVENT_STREAM))
+        .andExpect(status().isBadRequest())
+        .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+        .andExpect(jsonPath("$.error.code").value("INVALID_INPUT"));
+  }
+
+  @Test
+  void streamDeliversPublishedMessageWithViewerSpecificClientRequestId() throws Exception {
+    authenticate("MEMBER");
+    when(jwt.verify("token-other")).thenReturn(7L);
+    when(roles.findCurrentRole(7L)).thenReturn(Optional.of("MEMBER"));
+    when(mapper.findParticipantAuthorId(401, 8)).thenReturn(Optional.of(7L));
+    when(mapper.findParticipantAuthorId(401, 7)).thenReturn(Optional.of(7L));
+    var state = new MessageConversationState(401, 8, 12, 0, 5, TIME);
+    when(mapper.findConversation(401)).thenReturn(Optional.of(state));
+    when(mapper.lockConversation(401)).thenReturn(Optional.of(state));
+
+    MvcResult senderStream =
+        mvc.perform(get(PATH + "/stream").cookie(auth()).accept(MediaType.TEXT_EVENT_STREAM))
+            .andExpect(status().isOk())
+            .andExpect(request().asyncStarted())
+            .andReturn();
+
+    MvcResult otherStream =
+        mvc.perform(
+                get(PATH + "/stream")
+                    .cookie(new Cookie("wm_auth", "token-other"))
+                    .accept(MediaType.TEXT_EVENT_STREAM))
+            .andExpect(status().isOk())
+            .andExpect(request().asyncStarted())
+            .andReturn();
+
+    var saved = new MessageRecord(512, 401, "USER", 8L, "sender", UUID, 13, "hello", null, TIME);
+    when(mapper.findBySenderAndRequest(8, UUID)).thenReturn(Optional.empty());
+    when(mapper.insertMessage(any()))
+        .thenAnswer(inv -> {
+          inv.<NewUserMessage>getArgument(0).setId(512L);
+          return 1;
+        });
+    when(mapper.advanceConversation(eq(401L), eq(13L), any())).thenReturn(1);
+    when(mapper.findMessage(512)).thenReturn(Optional.of(saved));
+
+    mvc.perform(write(post(PATH + "/messages"), REQUEST))
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.data.sequence_no").value("13"));
+
+    streamBroker.shutdown();
+    mvc.perform(asyncDispatch(senderStream)).andExpect(status().isOk());
+    mvc.perform(asyncDispatch(otherStream)).andExpect(status().isOk());
+
+    String senderBody = senderStream.getResponse().getContentAsString();
+    assertThat(senderBody)
+        .contains("id:13")
+        .contains("event:message")
+        .contains("\"sequence_no\":\"13\"")
+        .contains("\"client_request_id\":\"" + UUID + "\"");
+
+    String otherBody = otherStream.getResponse().getContentAsString();
+    assertThat(otherBody)
+        .contains("id:13")
+        .contains("event:message")
+        .contains("\"sequence_no\":\"13\"")
+        .doesNotContain("client_request_id")
+        .doesNotContain(UUID);
   }
 
   private void authenticate(String role) {

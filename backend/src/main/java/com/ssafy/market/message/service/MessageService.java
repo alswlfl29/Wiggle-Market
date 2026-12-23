@@ -38,6 +38,20 @@ import tools.jackson.databind.JsonNode;
 @Transactional(readOnly = true)
 public class MessageService {
   private final MessageMapper mapper;
+  private final ConversationStreamPublisher streamPublisher;
+
+  @Transactional(readOnly = true)
+  public ConversationStreamTarget prepareStream(long memberId, String rawId) {
+    long id = parseId(rawId);
+    try {
+      requireParticipant(id, memberId);
+      MessageConversationState state =
+          mapper.findConversation(id).orElseThrow(MessageService::notFound);
+      return new ConversationStreamTarget(id, state.lastSequence());
+    } catch (DataAccessException ex) {
+      throw unavailable();
+    }
+  }
 
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public MessageHistoryResponse history(
@@ -98,11 +112,10 @@ public class MessageService {
         return replay(raced, id, body, memberId);
       }
       if (mapper.advanceConversation(id, sequence, now) != 1) throw unavailable();
-      return new MessageSendResult(
-          response(
-              mapper.findMessage(message.getId()).orElseThrow(MessageService::unavailable),
-              memberId),
-          true);
+      MessageRecord saved =
+          mapper.findMessage(message.getId()).orElseThrow(MessageService::unavailable);
+      streamPublisher.publishAfterCommit(StreamMessagePayload.from(saved));
+      return new MessageSendResult(response(saved, memberId), true);
     } catch (DataAccessException ex) {
       throw unavailable();
     }

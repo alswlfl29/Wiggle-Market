@@ -86,6 +86,11 @@ app:
       max-check-delay-seconds: ${APP_PAYMENT_RECOVERY_MAX_CHECK_DELAY_SECONDS:60}
   file:
     storage-dir: ${APP_FILE_STORAGE_DIR:./data/uploads}
+  message:
+    stream:
+      timeout-ms: ${APP_MESSAGE_STREAM_TIMEOUT_MS:1800000}
+      heartbeat-enabled: ${APP_MESSAGE_STREAM_HEARTBEAT_ENABLED:true}
+      heartbeat-interval-ms: ${APP_MESSAGE_STREAM_HEARTBEAT_INTERVAL_MS:20000}
   batch:
     ticketing-log:
       enabled: ${APP_BATCH_TICKETING_LOG_ENABLED:true}
