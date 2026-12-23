@@ -6,7 +6,7 @@ export type ExploreTradeSort = 'LATEST' | 'PRICE_ASC';
 
 export type ExploreSaleDisplayStatus =
   'SCHEDULED' | 'ON_SALE' | 'SOLD_OUT' | 'ENDED' | 'RESTRICTED';
-export type ExploreSaleSort = 'STARTS_ASC' | 'STARTS_DESC';
+export type ExploreSaleSort = 'DEFAULT' | 'STARTS_ASC' | 'STARTS_DESC';
 
 export interface ExploreFileSummary {
   id: ApiId;

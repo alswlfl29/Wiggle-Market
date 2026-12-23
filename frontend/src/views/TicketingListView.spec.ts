@@ -120,6 +120,41 @@ describe('TicketingListView', () => {
 
     expect(fetchSpy.mock.calls[2]![1]).toBe(1);
     expect(fetchSpy.mock.calls[2]![0].displayStatus).toBe('SCHEDULED');
+    expect(fetchSpy.mock.calls[2]![0].sort).toBe('STARTS_ASC');
     expect(router.currentRoute.value.query.display_status).toBe('SCHEDULED');
+  });
+
+  it('hides RESTRICTED filter and shows DEFAULT sort only when ALL status filter is selected', async () => {
+    const fetchSpy = vi
+      .spyOn(exploreApi, 'fetchSales')
+      .mockResolvedValue(createPage([createSale()]));
+
+    const { wrapper } = await mountTicketingList('/ticketing');
+
+    // 판매 제한 필터 제거 확인
+    expect(wrapper.find('[data-sale-status-filter="RESTRICTED"]').exists()).toBe(false);
+    expect(wrapper.text()).not.toContain('판매 제한');
+
+    // 전체 필터에서는 기본순이 노출되고 기본 선택됨
+    const defaultSortBtn = wrapper.find('[data-sale-sort="DEFAULT"]');
+    expect(defaultSortBtn.exists()).toBe(true);
+    expect(defaultSortBtn.attributes('aria-pressed')).toBe('true');
+    expect(fetchSpy.mock.calls[0]![0].sort).toBe('DEFAULT');
+
+    // 개별 상태 필터(판매 중)로 전환 시 기본순 숨김 및 시작 빠른순으로 전환
+    await wrapper.get('[data-sale-status-filter="ON_SALE"]').trigger('click');
+    await flushPromises();
+
+    expect(wrapper.find('[data-sale-sort="DEFAULT"]').exists()).toBe(false);
+    expect(wrapper.get('[data-sale-sort="STARTS_ASC"]').attributes('aria-pressed')).toBe('true');
+    expect(fetchSpy.mock.calls[1]![0].sort).toBe('STARTS_ASC');
+
+    // 다시 전체 필터로 돌아오면 기본순 재노출 및 기본 선택
+    await wrapper.get('[data-sale-status-filter="ALL"]').trigger('click');
+    await flushPromises();
+
+    expect(wrapper.find('[data-sale-sort="DEFAULT"]').exists()).toBe(true);
+    expect(wrapper.get('[data-sale-sort="DEFAULT"]').attributes('aria-pressed')).toBe('true');
+    expect(fetchSpy.mock.calls[2]![0].sort).toBe('DEFAULT');
   });
 });

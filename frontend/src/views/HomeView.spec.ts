@@ -150,6 +150,12 @@ describe('HomeView', () => {
     expect(wrapper.get('[data-testid="home-today-sales-more"]').attributes('href')).toBe(
       '/ticketing?display_status=ON_SALE',
     );
+    const sectionHeadingIds = wrapper.findAll('h2[id]').map((heading) => heading.attributes('id'));
+    expect(sectionHeadingIds).toEqual([
+      'home-today-sales-heading',
+      'home-upcoming-sales-heading',
+      'home-nearby-trades-heading',
+    ]);
     expect(wrapper.text()).toContain('아기 블록 기본 세트');
     expect(wrapper.text()).toContain('24,000원');
     expect(wrapper.text()).toContain('오늘 18:00까지 판매 중');

@@ -26,6 +26,7 @@
 ## 티켓팅 판매 목록 필터 · 2026-12-21
 
 - **PUBLIC-02 · contract-review.md §PUBLIC-02** → 티켓팅 판매 목록 조회(`GET /api/v1/sales`)의 상태 필터는 원문 계약인 `display_status`(`SCHEDULED`/`ON_SALE`/`SOLD_OUT`/`ENDED`/`RESTRICTED`)와 `sort`(`STARTS_ASC` 기본, `STARTS_DESC`)를 유지한다. 상세 변환본 예시에 혼재된 `sales_status`(`soon`/`onSale`) 별칭과 `start_date` 날짜 필터는 사용하지 않고 제거한다. → **2026-12-21 · 사용자 승인 (`#94`)**
+- **PUBLIC-02 · 티켓팅 전체 기본순 정렬 및 판매 제한 제외 (`#272`)** → `GET /api/v1/sales`는 서버에서 `RESTRICTED`(판매 제한) 상품을 전체·필터 조회 모두에서 제외하고, `sort`에 `DEFAULT`(`판매 중 → 판매 예정 → 품절 → 판매 종료`, 동률 시 `starts_at ASC, id ASC`)를 추가한다. 프론트엔드 티켓팅 목록의 `전체` 필터에서만 `기본순`을 기본 정렬로 노출하며 `판매 제한` 상태 필터 칩은 노출하지 않는다. → **2026-12-24 · 사용자 결정 (`#272`)**
 
 ## 프로필 닉네임 금지어 판정 보류 · 2026-12-23
 

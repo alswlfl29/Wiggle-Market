@@ -89,6 +89,7 @@
     LEFT JOIN files f
       ON f.id = pi.file_id
     <where>
+      AND NOT <include refid="restrictedCondition" />
       <if test="keywordLike != null">
         AND (
           s.title LIKE #{keywordLike} ESCAPE '\\'
@@ -111,24 +112,20 @@
       <if test="displayStatus != null">
         <choose>
           <when test="displayStatus.name() == 'RESTRICTED'">
-            AND <include refid="restrictedCondition" />
+            AND 1 = 0
           </when>
           <when test="displayStatus.name() == 'ENDED'">
-            AND NOT <include refid="restrictedCondition" />
             AND #{nowUtc} &gt;= s.ends_at
           </when>
           <when test="displayStatus.name() == 'SCHEDULED'">
-            AND NOT <include refid="restrictedCondition" />
             AND #{nowUtc} &lt; s.starts_at
           </when>
           <when test="displayStatus.name() == 'SOLD_OUT'">
-            AND NOT <include refid="restrictedCondition" />
             AND #{nowUtc} &gt;= s.starts_at
             AND #{nowUtc} &lt; s.ends_at
             AND (s.supply_quantity - s.held_quantity - s.sold_quantity) &lt;= 0
           </when>
           <when test="displayStatus.name() == 'ON_SALE'">
-            AND NOT <include refid="restrictedCondition" />
             AND #{nowUtc} &gt;= s.starts_at
             AND #{nowUtc} &lt; s.ends_at
             AND (s.supply_quantity - s.held_quantity - s.sold_quantity) &gt; 0
@@ -137,6 +134,24 @@
       </if>
     </where>
     <choose>
+      <when test="sort.name() == 'DEFAULT'">
+        ORDER BY
+          CASE
+            WHEN #{nowUtc} &gt;= s.starts_at
+              AND #{nowUtc} &lt; s.ends_at
+              AND (s.supply_quantity - s.held_quantity - s.sold_quantity) &gt; 0
+              THEN 1
+            WHEN #{nowUtc} &lt; s.starts_at
+              THEN 2
+            WHEN #{nowUtc} &gt;= s.starts_at
+              AND #{nowUtc} &lt; s.ends_at
+              AND (s.supply_quantity - s.held_quantity - s.sold_quantity) &lt;= 0
+              THEN 3
+            ELSE 4
+          END ASC,
+          s.starts_at ASC,
+          s.id ASC
+      </when>
       <when test="sort.name() == 'STARTS_DESC'">
         ORDER BY s.starts_at DESC, s.id DESC
       </when>

@@ -46,16 +46,32 @@ export const SALE_STATUS_FILTER_OPTIONS: readonly {
   { key: 'ON_SALE', label: '판매 중' },
   { key: 'SOLD_OUT', label: '품절' },
   { key: 'ENDED', label: '판매 종료' },
-  { key: 'RESTRICTED', label: '판매 제한' },
 ];
 
 export const SALE_SORT_OPTIONS: readonly {
   key: ExploreSaleSort;
   label: string;
 }[] = [
+  { key: 'DEFAULT', label: '기본순' },
   { key: 'STARTS_ASC', label: '시작 빠른순' },
   { key: 'STARTS_DESC', label: '시작 늦은순' },
 ];
+
+export function getSaleSortOptions(displayStatus: ExploreSaleDisplayStatus | null): readonly {
+  key: ExploreSaleSort;
+  label: string;
+}[] {
+  if (displayStatus === null) {
+    return SALE_SORT_OPTIONS;
+  }
+  return SALE_SORT_OPTIONS.filter((option) => option.key !== 'DEFAULT');
+}
+
+export function getDefaultSaleSort(
+  displayStatus: ExploreSaleDisplayStatus | null,
+): ExploreSaleSort {
+  return displayStatus === null ? 'DEFAULT' : 'STARTS_ASC';
+}
 
 function firstQueryValue(raw: unknown): string | null {
   const value = Array.isArray(raw) ? raw[0] : raw;
@@ -101,20 +117,23 @@ function parseTradeSort(raw: unknown): ExploreTradeSort {
 
 function parseSaleDisplayStatus(raw: unknown): ExploreSaleDisplayStatus | null {
   const value = firstQueryValue(raw);
-  if (
-    value === 'SCHEDULED' ||
-    value === 'ON_SALE' ||
-    value === 'SOLD_OUT' ||
-    value === 'ENDED' ||
-    value === 'RESTRICTED'
-  ) {
+  if (value === 'SCHEDULED' || value === 'ON_SALE' || value === 'SOLD_OUT' || value === 'ENDED') {
     return value;
   }
   return null;
 }
 
-function parseSaleSort(raw: unknown): ExploreSaleSort {
+function parseSaleSort(
+  raw: unknown,
+  displayStatus: ExploreSaleDisplayStatus | null,
+): ExploreSaleSort {
   const value = firstQueryValue(raw);
+  if (displayStatus === null) {
+    if (value === 'STARTS_ASC' || value === 'STARTS_DESC' || value === 'DEFAULT') {
+      return value;
+    }
+    return 'DEFAULT';
+  }
   return value === 'STARTS_DESC' ? 'STARTS_DESC' : 'STARTS_ASC';
 }
 
@@ -146,7 +165,7 @@ export function createDefaultSaleFilters(): SaleListFilters {
     displayStatus: null,
     minPrice: null,
     maxPrice: null,
-    sort: 'STARTS_ASC',
+    sort: 'DEFAULT',
   };
 }
 
@@ -249,14 +268,15 @@ export function parseSaleFiltersFromQuery(query: LocationQuery): SaleListFilters
   const minPrice = parseNonNegativeInt(query.min_price, MAX_SALE_PRICE);
   const maxPrice = parseNonNegativeInt(query.max_price, MAX_SALE_PRICE);
   const validRange = minPrice === null || maxPrice === null || minPrice <= maxPrice;
+  const displayStatus = parseSaleDisplayStatus(query.display_status);
 
   return {
     q: normalizeSearchQuery(query.q ?? query.keyword),
     categoryId: parsePositiveId(query.category_id),
-    displayStatus: parseSaleDisplayStatus(query.display_status),
+    displayStatus,
     minPrice: validRange ? minPrice : null,
     maxPrice: validRange ? maxPrice : null,
-    sort: parseSaleSort(query.sort),
+    sort: parseSaleSort(query.sort, displayStatus),
   };
 }
 
@@ -278,7 +298,7 @@ export function serializeSaleFiltersToQuery(filters: SaleListFilters): LocationQ
   if (filters.maxPrice !== null) {
     query.max_price = String(filters.maxPrice);
   }
-  if (filters.sort !== 'STARTS_ASC') {
+  if (filters.sort !== getDefaultSaleSort(filters.displayStatus)) {
     query.sort = filters.sort;
   }
   return query;

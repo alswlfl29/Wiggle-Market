@@ -433,6 +433,27 @@ onBeforeUnmount(() => {
         </div>
       </section>
 
+      <!-- 판매 예정 상품 -->
+      <section class="wm-home__section" aria-labelledby="home-upcoming-sales-heading">
+        <div class="wm-home__section-header">
+          <h2 id="home-upcoming-sales-heading" class="wm-home__section-title">판매 예정 상품</h2>
+          <RouterLink
+            to="/ticketing?display_status=SCHEDULED"
+            class="wm-home__section-more"
+            data-testid="home-upcoming-sales-more"
+          >
+            판매 일정
+          </RouterLink>
+        </div>
+
+        <div v-if="upcomingSales.length > 0" class="wm-home__upcoming-list">
+          <HomeUpcomingSaleCard v-for="sale in upcomingSales" :key="sale.id" :sale="sale" />
+        </div>
+        <div v-else class="wm-home__section-empty" data-testid="home-upcoming-sales-empty">
+          <p class="wm-home__section-empty-text">예정된 판매 상품이 아직 없어요.</p>
+        </div>
+      </section>
+
       <hr class="wm-home__divider" aria-hidden="true" />
 
       <!-- 우리 동네 나눔·중고 -->
@@ -499,27 +520,6 @@ onBeforeUnmount(() => {
           >
             물품 등록
           </UiButton>
-        </div>
-      </section>
-
-      <!-- 판매 예정 상품 -->
-      <section class="wm-home__section" aria-labelledby="home-upcoming-sales-heading">
-        <div class="wm-home__section-header">
-          <h2 id="home-upcoming-sales-heading" class="wm-home__section-title">판매 예정 상품</h2>
-          <RouterLink
-            to="/ticketing?display_status=SCHEDULED"
-            class="wm-home__section-more"
-            data-testid="home-upcoming-sales-more"
-          >
-            판매 일정
-          </RouterLink>
-        </div>
-
-        <div v-if="upcomingSales.length > 0" class="wm-home__upcoming-list">
-          <HomeUpcomingSaleCard v-for="sale in upcomingSales" :key="sale.id" :sale="sale" />
-        </div>
-        <div v-else class="wm-home__section-empty" data-testid="home-upcoming-sales-empty">
-          <p class="wm-home__section-empty-text">예정된 판매 상품이 아직 없어요.</p>
         </div>
       </section>
     </template>

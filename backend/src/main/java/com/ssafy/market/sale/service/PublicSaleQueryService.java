@@ -69,6 +69,10 @@ public class PublicSaleQueryService {
           CommonErrorCode.INVALID_INPUT, CommonErrorCode.INVALID_INPUT.defaultMessage(), errors);
     }
 
+    if (displayStatus == SaleDisplayStatus.RESTRICTED) {
+      return new PageResponse<>(List.of(), page, size, false);
+    }
+
     List<Long> categoryIds = null;
     if (categoryId != null) {
       categoryIds = categoryService.findCategoryIdsIncludingChildren(categoryId);
@@ -201,7 +205,8 @@ public class PublicSaleQueryService {
     SaleSort parsed = SaleSort.parse(rawSort).orElse(null);
     if (parsed == null) {
       errors.add(
-          new FieldErrorItem("sort", "INVALID_VALUE", "정렬은 STARTS_ASC 또는 STARTS_DESC만 허용됩니다."));
+          new FieldErrorItem(
+              "sort", "INVALID_VALUE", "정렬은 DEFAULT, STARTS_ASC 또는 STARTS_DESC만 허용됩니다."));
       return SaleSort.STARTS_ASC;
     }
     return parsed;
