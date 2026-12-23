@@ -38,6 +38,7 @@ import {
 } from '../features/orders/composables/useOrderCheckout';
 import { saveLastOrderRequestId } from '../features/orders/state/paymentSessionStore';
 import type { OrderResult } from '../features/orders/types';
+import { markSaleOrderConsumed } from '../lib/navigation';
 
 const route = useRoute();
 const router = useRouter();
@@ -82,6 +83,7 @@ async function finishOrder(result: OrderResult) {
     clearActiveOrderReservation(reservationId);
     clearCheckoutDraft(reservationId);
   }
+  markSaleOrderConsumed(saleId.value);
   await router.replace(`/orders/${encodeURIComponent(order.id)}${paymentReady ? '/payment' : ''}`);
 }
 function continueToConfirmation() {
@@ -169,8 +171,9 @@ function goBackToDetail() {
     clearActiveOrderReservation(session.value.reservation.id);
     session.value = null;
   }
+  markSaleOrderConsumed(saleId.value);
   allowLeaveWithoutPrompt.value = true;
-  void router.push(`/ticketing/${encodeURIComponent(saleId.value)}`);
+  void router.replace(`/ticketing/${encodeURIComponent(saleId.value)}`);
 }
 
 function cancelLeave() {
@@ -202,6 +205,7 @@ async function confirmLeaveAndRelease() {
       clearActiveOrderReservation(reservationId);
       clearCheckoutDraft(reservationId);
     }
+    markSaleOrderConsumed(saleId.value);
     session.value = null;
     releasing.value = false;
     leaveDialogOpen.value = false;
@@ -485,7 +489,7 @@ onBeforeUnmount(() => {
           <UiButton
             variant="outlined"
             :disabled="checkout.busy || checkout.state.uncertain || !!checkout.state.pending"
-            @click="router.push(`/ticketing/${encodeURIComponent(saleId)}/order`)"
+            @click="router.replace(`/ticketing/${encodeURIComponent(saleId)}/order`)"
             >배송지 수정</UiButton
           >
           <p class="wm-order-policy__desc">

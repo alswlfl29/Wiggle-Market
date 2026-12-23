@@ -185,6 +185,62 @@ describe('AppLayout', () => {
     wrapper.unmount();
   });
 
+  it('returns to author message list instead of /my when backing out of a post conversation list', async () => {
+    const router = createLayoutRouter();
+    await router.push('/my');
+    await router.isReady();
+
+    const wrapper = mount(AppLayout, {
+      global: { plugins: [router] },
+      slots: {
+        default: '<p>쪽지</p>',
+      },
+    });
+
+    await router.push('/messages');
+    await router.replace('/messages?perspective=AUTHOR');
+    await router.push('/messages?perspective=AUTHOR&post_id=101');
+    await flushPromises();
+
+    await wrapper.get('button[aria-label="뒤로 가기"]').trigger('click');
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe('/messages?perspective=AUTHOR');
+
+    await wrapper.get('button[aria-label="뒤로 가기"]').trigger('click');
+    await flushPromises();
+    expect(router.currentRoute.value.path).toBe('/my');
+    wrapper.unmount();
+  });
+
+  it('hides top navigation on tab root routes when showTopNav is false and shows it on message post detail query', async () => {
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        {
+          path: '/messages',
+          component: PageStub,
+          meta: { title: '쪽지', showTopNav: false, showBack: true, showBottomNav: true },
+        },
+      ],
+    });
+    await router.push('/messages');
+    await router.isReady();
+
+    const wrapper = mount(AppLayout, {
+      global: { plugins: [router] },
+      slots: { default: '<p>쪽지</p>' },
+    });
+
+    expect(wrapper.find('header').exists()).toBe(false);
+
+    await router.push('/messages?perspective=AUTHOR&post_id=101');
+    await flushPromises();
+    expect(wrapper.find('header').exists()).toBe(true);
+    expect(wrapper.find('button[aria-label="뒤로 가기"]').exists()).toBe(true);
+
+    wrapper.unmount();
+  });
+
   it('applies combined bottom spacing when both bottom nav and sticky action slot are present', async () => {
     const router = createLayoutRouter();
     await router.push('/');

@@ -21,6 +21,7 @@ import {
   formatOrderDateTime,
   isOrderUnresolved,
 } from '../features/orders/utils/orderState';
+import { markOrderFlowTerminated } from '../lib/navigation';
 import { isApiError } from '../types/apiError';
 
 type CallbackPhase = 'processing' | 'completed' | 'error';
@@ -101,12 +102,21 @@ async function handleServerOrderResult(
     result.order.status === 'PAID'
   ) {
     clearPaymentContext(orderId);
+    markOrderFlowTerminated(orderId, 'completed');
     completedOrder.value = result.order;
     phase.value = 'completed';
     return;
   }
 
   clearPaymentContext(orderId);
+  markOrderFlowTerminated(
+    orderId,
+    result.order.status === 'EXPIRED'
+      ? 'expired'
+      : result.order.status === 'CANCELLED'
+        ? 'cancelled'
+        : 'failed',
+  );
   await router.replace({
     name: 'order-payment',
     params: { orderId },
@@ -211,6 +221,7 @@ async function processCallback() {
       !isOrderUnresolved(recoveredResult.order)
     ) {
       clearPaymentContext(orderId);
+      markOrderFlowTerminated(orderId, 'completed');
       completedOrder.value = recoveredResult.order;
       phase.value = 'completed';
       return;
@@ -399,18 +410,18 @@ function handleErrorSecondaryAction() {
 
 function goOrderDetail() {
   if (!completedOrder.value) {
-    void router.push('/orders');
+    void router.replace('/orders');
     return;
   }
-  void router.push(`/orders/${encodeURIComponent(completedOrder.value.id)}`);
+  void router.replace(`/orders/${encodeURIComponent(completedOrder.value.id)}`);
 }
 
 function goOrders() {
-  void router.push('/orders');
+  void router.replace('/orders');
 }
 
 function goTicketing() {
-  void router.push('/ticketing');
+  void router.replace('/ticketing');
 }
 
 const completedThumbnailUrl = computed(

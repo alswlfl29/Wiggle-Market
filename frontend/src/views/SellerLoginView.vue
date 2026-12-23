@@ -49,7 +49,7 @@ function startSellerNaverAuth() {
 
 function handleGoMemberLogin() {
   const query = safeReturnTo.value ? { redirect: safeReturnTo.value } : undefined;
-  void router.push({ path: '/login', query });
+  void router.replace({ path: '/login', query });
 }
 </script>
 

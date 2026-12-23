@@ -155,6 +155,10 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="wm-mypage" data-testid="mypage-view">
+    <header class="wm-mypage__header">
+      <h1 class="wm-mypage__title">마이페이지</h1>
+    </header>
+
     <UiStateView
       v-if="loading"
       state="loading"
@@ -304,6 +308,20 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   gap: 20px;
+}
+
+.wm-mypage__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.wm-mypage__title {
+  margin: 0;
+  font-size: var(--wm-text-h1-size);
+  line-height: var(--wm-text-h1-line);
+  font-weight: 700;
+  color: var(--wm-color-ink);
 }
 
 .wm-mypage__profile {

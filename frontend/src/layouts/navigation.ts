@@ -83,6 +83,11 @@ declare module 'vue-router' {
     showBack?: boolean;
     backTo?: string;
     preferHistoryBack?: boolean;
+    /**
+     * 결제 완료·취소 완료·신고 접수 완료 등 단방향 플로우 종료 화면 여부.
+     * true이면 뒤로가기 버튼 클릭 시 히스토리 대신 backTo(또는 '/')로 replace 이동한다.
+     */
+    oneWayFlow?: boolean;
     topNavAlign?: UiTopNavigationAlign;
     topNavVariant?: UiTopNavigationVariant;
     showBottomNav?: boolean;

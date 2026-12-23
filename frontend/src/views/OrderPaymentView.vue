@@ -30,6 +30,7 @@ import {
   requestTossTestCardPayment,
 } from '../features/orders/utils/tossPaymentsSdk';
 import { formatRemainingCountdown } from '../features/ticketing/utils/reservationPolicy';
+import { markOrderFlowTerminated } from '../lib/navigation';
 import { isApiError } from '../types/apiError';
 
 type PaymentViewPhase = 'loading' | 'ready' | 'checking' | 'failed' | 'completed' | 'error';
@@ -295,6 +296,7 @@ function applyOrderResult(
   ) {
     paymentSession.value = null;
     clearPaymentContext(result.order.id);
+    markOrderFlowTerminated(result.order.id, 'completed');
     phase.value = 'completed';
     return false;
   }
@@ -310,6 +312,14 @@ function applyOrderResult(
     paymentSession.value = null;
     failureReasonCode.value = reason ?? result.result;
     clearPaymentContext(result.order.id);
+    markOrderFlowTerminated(
+      result.order.id,
+      result.order.status === 'EXPIRED'
+        ? 'expired'
+        : result.order.status === 'CANCELLED'
+          ? 'cancelled'
+          : 'failed',
+    );
     phase.value = 'failed';
     return false;
   }
@@ -345,11 +355,20 @@ async function resolveOrderState(detail: OrderDetail, signal: AbortSignal) {
       polling.stop();
       if (detail.status === 'PAID') {
         clearPaymentContext(detail.id);
+        markOrderFlowTerminated(detail.id, 'completed');
         phase.value = 'completed';
         return;
       }
       failureReasonCode.value = queryReason.value || detail.status;
       clearPaymentContext(detail.id);
+      markOrderFlowTerminated(
+        detail.id,
+        detail.status === 'EXPIRED'
+          ? 'expired'
+          : detail.status === 'CANCELLED'
+            ? 'cancelled'
+            : 'failed',
+      );
       phase.value = 'failed';
       return;
     }
@@ -362,6 +381,7 @@ async function resolveOrderState(detail: OrderDetail, signal: AbortSignal) {
     polling.stop();
     paymentSession.value = null;
     clearPaymentContext(detail.id);
+    markOrderFlowTerminated(detail.id, 'completed');
     phase.value = 'completed';
     return;
   }
@@ -371,6 +391,14 @@ async function resolveOrderState(detail: OrderDetail, signal: AbortSignal) {
     paymentSession.value = null;
     failureReasonCode.value = queryReason.value || detail.status;
     clearPaymentContext(detail.id);
+    markOrderFlowTerminated(
+      detail.id,
+      detail.status === 'EXPIRED'
+        ? 'expired'
+        : detail.status === 'CANCELLED'
+          ? 'cancelled'
+          : 'failed',
+    );
     phase.value = 'failed';
     return;
   }
@@ -399,6 +427,7 @@ async function resolveOrderState(detail: OrderDetail, signal: AbortSignal) {
       paymentSession.value = null;
       failureReasonCode.value = 'EXPIRED';
       clearPaymentContext(detail.id);
+      markOrderFlowTerminated(detail.id, 'expired');
       phase.value = 'failed';
       return;
     }
@@ -419,12 +448,21 @@ async function resolveOrderState(detail: OrderDetail, signal: AbortSignal) {
         if (refreshed.order.status === 'PAID') {
           polling.stop();
           clearPaymentContext(refreshed.order.id);
+          markOrderFlowTerminated(refreshed.order.id, 'completed');
           phase.value = 'completed';
           return;
         }
         polling.stop();
         failureReasonCode.value = refreshed.order.status;
         clearPaymentContext(refreshed.order.id);
+        markOrderFlowTerminated(
+          refreshed.order.id,
+          refreshed.order.status === 'EXPIRED'
+            ? 'expired'
+            : refreshed.order.status === 'CANCELLED'
+              ? 'cancelled'
+              : 'failed',
+        );
         phase.value = 'failed';
         return;
       } catch {
@@ -593,26 +631,26 @@ function handleErrorSecondaryAction() {
 
 function goOrderDetail() {
   if (!order.value) {
-    void router.push('/orders');
+    void router.replace('/orders');
     return;
   }
-  void router.push(`/orders/${encodeURIComponent(order.value.id)}`);
+  void router.replace(`/orders/${encodeURIComponent(order.value.id)}`);
 }
 
 function goOrders() {
-  void router.push('/orders');
+  void router.replace('/orders');
 }
 
 function goProductDetail() {
   if (!order.value?.sale_id) {
-    void router.push('/ticketing');
+    void router.replace('/ticketing');
     return;
   }
-  void router.push(`/ticketing/${encodeURIComponent(order.value.sale_id)}`);
+  void router.replace(`/ticketing/${encodeURIComponent(order.value.sale_id)}`);
 }
 
 function goTicketing() {
-  void router.push('/ticketing');
+  void router.replace('/ticketing');
 }
 
 watch(

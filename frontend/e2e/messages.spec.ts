@@ -210,7 +210,7 @@ test.describe('messages inbox and post conversations (390x844)', () => {
     await expect(page).toHaveURL(/\/messages\?perspective=AUTHOR&post_id=101/);
     await expect(page.getByTestId('conversation-unread-201')).toHaveCount(0);
 
-    await page.getByTestId('back-to-author-posts').click();
+    await page.getByRole('button', { name: '뒤로 가기' }).click();
     await expect(page.getByTestId('author-posts-list')).toBeVisible();
   });
 

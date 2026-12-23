@@ -10,13 +10,108 @@ const FOCUSABLE_SELECTOR = [
 let scrollLockCount = 0;
 let previousBodyOverflow = '';
 
-interface OverlayEntry {
+export interface OverlayEntry {
   getContainer: () => HTMLElement | null;
   onEscape: (event: KeyboardEvent) => void;
+  /**
+   * 브라우저 뒤로가기(`popstate`)로 오버레이 닫기가 요청될 때 호출된다.
+   * `false`를 반환하면 닫기를 거부하고 가상 히스토리 엔트리를 복원한다(예: `loading` 중).
+   */
+  onPopState?: () => boolean | void;
+  /**
+   * 가상 히스토리(`history.pushState`) 사용 여부. 기본값은 `true`.
+   */
+  useHistory?: boolean;
 }
 
-const activeOverlays: OverlayEntry[] = [];
+interface InternalOverlayEntry extends OverlayEntry {
+  overlayId: string;
+  hasHistoryEntry: boolean;
+  closedByPopState: boolean;
+  pushedState: Record<string, unknown> | null;
+  pushedUrl: string;
+}
+
+const OVERLAY_STATE_KEY = '__wmOverlayId';
+
+const activeOverlays: InternalOverlayEntry[] = [];
 let keydownListenerAttached = false;
+let popstateListenerAttached = false;
+let overlayIdSeq = 0;
+let isNavigationInFlight: () => boolean = () => false;
+
+/**
+ * 라우터가 네비게이션을 진행 중인지 알려주는 가드를 등록한다.
+ * 오버레이를 닫으면서 동시에 라우트 이동이 시작된 경우 `history.back()`이
+ * 새 라우트 이동을 되돌리는 레이스 컨디션을 방지한다.
+ */
+export function setOverlayNavigationGuard(guard: () => boolean): void {
+  isNavigationInFlight = guard;
+}
+
+function readCurrentOverlayHistoryId(): string | null {
+  if (typeof window === 'undefined') {
+    return null;
+  }
+  const state = window.history.state as Record<string, unknown> | null;
+  const id = state?.[OVERLAY_STATE_KEY];
+  return typeof id === 'string' && id.length > 0 ? id : null;
+}
+
+function pushOverlayHistoryEntry(entry: InternalOverlayEntry): void {
+  if (
+    typeof window === 'undefined' ||
+    typeof window.history?.pushState !== 'function' ||
+    entry.useHistory === false
+  ) {
+    return;
+  }
+  const baseState =
+    window.history.state && typeof window.history.state === 'object'
+      ? { ...(window.history.state as Record<string, unknown>) }
+      : {};
+  const nextState: Record<string, unknown> = {
+    ...baseState,
+    [OVERLAY_STATE_KEY]: entry.overlayId,
+  };
+  const currentUrl = window.location.href;
+  try {
+    window.history.pushState(nextState, '', currentUrl);
+    entry.hasHistoryEntry = true;
+    entry.pushedState = nextState;
+    entry.pushedUrl = currentUrl;
+  } catch {
+    entry.hasHistoryEntry = false;
+  }
+}
+
+function handleGlobalPopState() {
+  const currentOverlayId = readCurrentOverlayHistoryId();
+  for (let i = activeOverlays.length - 1; i >= 0; i -= 1) {
+    const top = activeOverlays[i];
+    if (!top.hasHistoryEntry) {
+      continue;
+    }
+    if (top.overlayId === currentOverlayId) {
+      return;
+    }
+    if (top.onPopState) {
+      const allowed = top.onPopState();
+      if (allowed === false) {
+        if (top.pushedState && typeof window !== 'undefined' && window.history?.pushState) {
+          try {
+            window.history.pushState(top.pushedState, '', top.pushedUrl);
+          } catch {
+            // ignore restore failure
+          }
+        }
+        return;
+      }
+      top.closedByPopState = true;
+    }
+    return;
+  }
+}
 
 function handleGlobalKeydown(event: KeyboardEvent) {
   const top = activeOverlays[activeOverlays.length - 1];
@@ -39,10 +134,26 @@ export function registerOverlay(entry: OverlayEntry): () => void {
     return () => {};
   }
 
-  activeOverlays.push(entry);
+  const internalEntry: InternalOverlayEntry = {
+    ...entry,
+    overlayId: `wm-overlay-${++overlayIdSeq}`,
+    hasHistoryEntry: false,
+    closedByPopState: false,
+    pushedState: null,
+    pushedUrl: '',
+  };
+
+  activeOverlays.push(internalEntry);
   if (!keydownListenerAttached) {
     document.addEventListener('keydown', handleGlobalKeydown);
     keydownListenerAttached = true;
+  }
+  if (!popstateListenerAttached && typeof window !== 'undefined') {
+    window.addEventListener('popstate', handleGlobalPopState);
+    popstateListenerAttached = true;
+  }
+  if (internalEntry.onPopState && internalEntry.useHistory !== false) {
+    pushOverlayHistoryEntry(internalEntry);
   }
 
   let unregistered = false;
@@ -51,13 +162,37 @@ export function registerOverlay(entry: OverlayEntry): () => void {
       return;
     }
     unregistered = true;
-    const index = activeOverlays.indexOf(entry);
+    const index = activeOverlays.indexOf(internalEntry);
     if (index !== -1) {
       activeOverlays.splice(index, 1);
     }
-    if (activeOverlays.length === 0 && keydownListenerAttached) {
-      document.removeEventListener('keydown', handleGlobalKeydown);
-      keydownListenerAttached = false;
+    if (
+      internalEntry.hasHistoryEntry &&
+      !internalEntry.closedByPopState &&
+      typeof window !== 'undefined' &&
+      typeof window.history?.back === 'function'
+    ) {
+      const targetOverlayId = internalEntry.overlayId;
+      const targetUrl = internalEntry.pushedUrl;
+      void Promise.resolve().then(() => {
+        if (
+          !isNavigationInFlight() &&
+          readCurrentOverlayHistoryId() === targetOverlayId &&
+          window.location.href === targetUrl
+        ) {
+          window.history.back();
+        }
+      });
+    }
+    if (activeOverlays.length === 0) {
+      if (keydownListenerAttached) {
+        document.removeEventListener('keydown', handleGlobalKeydown);
+        keydownListenerAttached = false;
+      }
+      if (popstateListenerAttached && typeof window !== 'undefined') {
+        window.removeEventListener('popstate', handleGlobalPopState);
+        popstateListenerAttached = false;
+      }
     }
   };
 }

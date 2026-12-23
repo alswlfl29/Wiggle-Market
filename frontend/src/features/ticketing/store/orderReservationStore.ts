@@ -1,4 +1,5 @@
 import { ref } from 'vue';
+import { clearSaleOrderConsumed } from '../../../lib/navigation';
 import type {
   ActiveOrderReservationSession,
   OrderReservation,
@@ -89,6 +90,7 @@ export function setActiveOrderReservation(
   };
   activeSessionRef.value = session;
   saveToStorage(session);
+  clearSaleOrderConsumed(reservation.sale_id);
   return session;
 }
 

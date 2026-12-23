@@ -9,6 +9,7 @@ import type {
   MyTradePostItem,
 } from '../features/messages/types';
 import { ApiError } from '../types/apiError';
+import { goBack } from '../lib/navigation';
 import MessagesView from './MessagesView.vue';
 
 const {
@@ -365,7 +366,7 @@ describe('MessagesView (E01 / E01L / E01B)', () => {
     await router.push('/messages?perspective=AUTHOR&post_id=101');
     await flushPromises();
 
-    await wrapper.find('[data-testid="back-to-author-posts"]').trigger('click');
+    await goBack(router, '/');
     await flushPromises();
     expect(router.currentRoute.value.query.post_id).toBeUndefined();
     expect(wrapper.find('[data-testid="author-posts-list"]').exists()).toBe(true);

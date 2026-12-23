@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { RouterLink, useRoute, useRouter } from 'vue-router';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { onBeforeRouteLeave, RouterLink, useRoute, useRouter } from 'vue-router';
 import { UiBadge, UiButton, UiChip, UiSearchField, UiStateView } from '../components/ui';
 import { fetchMyProfile } from '../features/auth/api/authApi';
 import { useAuthSession } from '../features/auth/composables/useAuthSession';
@@ -22,6 +22,12 @@ import {
   getTradeTypeLabel,
   isSafeTradeImageUrl,
 } from '../features/trade/utils/tradeDetailState';
+import {
+  clearListScrollPosition,
+  consumeListScrollPosition,
+  restoreWindowScroll,
+  saveListScrollPosition,
+} from '../lib/navigation';
 import { isApiError } from '../types/apiError';
 
 const route = useRoute();
@@ -252,8 +258,21 @@ watch(
   },
 );
 
-onMounted(() => {
-  void loadInitial();
+onBeforeRouteLeave((to) => {
+  if (to.name === 'trade-detail' || to.name === 'trade-edit' || to.name === 'message-detail') {
+    saveListScrollPosition(route.fullPath);
+  } else {
+    clearListScrollPosition(route.fullPath);
+  }
+});
+
+onMounted(async () => {
+  const savedScrollY = consumeListScrollPosition(route.fullPath);
+  await loadInitial();
+  if (savedScrollY !== null && !loadError.value) {
+    await nextTick();
+    restoreWindowScroll(savedScrollY);
+  }
 });
 
 onBeforeUnmount(() => {

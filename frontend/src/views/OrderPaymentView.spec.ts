@@ -363,15 +363,15 @@ describe('OrderPaymentView', () => {
     expect(fetchPaymentSessionMock).not.toHaveBeenCalled();
     expect(requestTossTestCardPaymentMock).not.toHaveBeenCalled();
 
-    const pushSpy = vi.spyOn(router, 'push').mockResolvedValue(undefined);
+    const replaceSpy = vi.spyOn(router, 'replace').mockResolvedValue(undefined);
     await wrapper.find('[data-testid="completed-orders-link"]').trigger('click');
     await flushPromises();
-    expect(pushSpy).toHaveBeenCalledWith('/orders');
+    expect(replaceSpy).toHaveBeenCalledWith('/orders');
 
     await wrapper.find('[data-testid="view-order-detail-button"]').trigger('click');
     await flushPromises();
-    expect(pushSpy).toHaveBeenCalledWith('/orders/902');
-    pushSpy.mockRestore();
+    expect(replaceSpy).toHaveBeenCalledWith('/orders/902');
+    replaceSpy.mockRestore();
   });
 
   it.each([
